@@ -282,7 +282,9 @@ export function App() {
         <Layout>
           <Header
             style={{
-              padding: '0 24px',
+              padding: '16px 24px',
+              height: 'auto',
+              lineHeight: 'normal',
               background: isDarkMode ? '#141414' : '#fff',
               borderBottom: isDarkMode ? '1px solid #303030' : '1px solid #f0f0f0',
               display: 'flex',
@@ -291,7 +293,7 @@ export function App() {
             }}
           >
             <div>
-              <Title level={4} style={{ margin: 0 }}>
+              <Title level={4} style={{ margin: 0, lineHeight: 1.3 }}>
                 {boardMobData ? boardMobData.board.name : 'Kanban Board'}
               </Title>
               {boardMobData && (
