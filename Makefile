@@ -1,0 +1,33 @@
+.PHONY: dd up down build logs test clean help
+
+# Default command: build and run docker apps in one go
+dd:
+	docker compose up --build
+
+up:
+	docker compose up -d
+
+down:
+	docker compose down
+
+build:
+	docker compose build
+
+logs:
+	docker compose logs -f
+
+test:
+	cd backend && uv run python manage.py test
+	cd frontend && npm run build
+
+clean:
+	docker compose down -v
+
+help:
+	@echo "Available commands:"
+	@echo "  make dd     - Build and run all 3 docker containers in one go"
+	@echo "  make up     - Start containers in detached mode"
+	@echo "  make down   - Stop and remove containers"
+	@echo "  make logs   - Tail logs from containers"
+	@echo "  make test   - Run backend tests and verify frontend build"
+	@echo "  make clean  - Stop containers and remove volumes"
