@@ -5,6 +5,7 @@ export interface Transaction {
   name: string;
   amount: string; // decimal string e.g. "2000000.00" or "-42500.00"
   note: string;
+  type?: 'income' | 'expense';
   created_at: string;
   updated_at: string;
 }

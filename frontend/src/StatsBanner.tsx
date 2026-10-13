@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, Statistic, Row, Col, Progress, Typography, Space, theme } from 'antd';
+import { Card, Statistic, Row, Col, Typography, Space, theme } from 'antd';
 import {
   ArrowUpOutlined,
   ArrowDownOutlined,
@@ -31,6 +31,30 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
     }).format(num);
   };
 
+  // Determine remaining card fill color & border based on percentage:
+  // 0-30: red, 31-60: yellow, 61-100: green
+  const getRemainingStyle = (pct: number) => {
+    let color = 'rgba(82, 196, 26, 0.2)';
+    let borderColor = 'rgba(82, 196, 26, 0.35)';
+
+    if (pct <= 30) {
+      color = 'rgba(255, 77, 79, 0.2)';
+      borderColor = 'rgba(255, 77, 79, 0.35)';
+    } else if (pct <= 60) {
+      color = 'rgba(250, 173, 20, 0.2)';
+      borderColor = 'rgba(250, 173, 20, 0.35)';
+    }
+
+    const fillPercent = Math.max(0, Math.min(100, pct));
+
+    return {
+      background: `linear-gradient(to right, ${color} 0%, ${color} ${fillPercent}%, transparent ${fillPercent}%, transparent 100%)`,
+      borderColor,
+    };
+  };
+
+  const remainingStyle = getRemainingStyle(remainingPct);
+
   return (
     <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
       <Col xs={24} sm={12} md={6}>
@@ -43,10 +67,11 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               </Space>
             }
             value={formatNumber(startingBalance)}
-            valueStyle={{ fontSize: 20 }}
+            styles={{ content: { fontSize: 20 } }}
           />
           <Text type="secondary" style={{ fontSize: 12 }}>
-            Carried over from initial / ledger
+            {/* Carried over from initial / ledger */}
+            Carry-over from previous month
           </Text>
         </Card>
       </Col>
@@ -61,7 +86,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               </Space>
             }
             value={formatNumber(income)}
-            valueStyle={{ color: token.colorSuccess, fontSize: 20 }}
+            styles={{ content: { color: token.colorSuccess, fontSize: 20 } }}
           />
           <Text type="secondary" style={{ fontSize: 12 }}>
             Added in this MOB
@@ -79,7 +104,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               </Space>
             }
             value={formatNumber(expenses)}
-            valueStyle={{ color: token.colorError, fontSize: 20 }}
+            styles={{ content: { color: token.colorError, fontSize: 20 } }}
           />
           <Text type="secondary" style={{ fontSize: 12 }}>
             Net change: {formatNumber(netChange)}
@@ -88,7 +113,13 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
       </Col>
 
       <Col xs={24} sm={12} md={6}>
-        <Card size="small">
+        <Card
+          size="small"
+          style={{
+            ...remainingStyle,
+            transition: 'background-color 0.3s ease, border-color 0.3s ease',
+          }}
+        >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <Statistic
               title={
@@ -98,23 +129,28 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
                 </Space>
               }
               value={formatNumber(endingBalance)}
-              valueStyle={{
-                color: endingBalance >= 0 ? token.colorText : token.colorError,
-                fontSize: 20,
+              styles={{
+                content: {
+                  color: endingBalance >= 0 ? token.colorText : token.colorError,
+                  fontSize: 20,
+                },
               }}
             />
-            <div style={{ textAlign: 'right' }}>
-              <Progress
-                type="circle"
-                percent={Math.max(0, Math.min(100, Math.round(remainingPct)))}
-                size={48}
-                format={() => `${remainingPct}%`}
-                status={remainingPct < 20 ? 'exception' : 'normal'}
-              />
+            <div style={{ textAlign: 'right', paddingLeft: 8 }}>
+              <span
+                style={{
+                  fontSize: 28,
+                  fontWeight: 700,
+                  lineHeight: 1,
+                  display: 'inline-block',
+                }}
+              >
+                {remainingPct}%
+              </span>
             </div>
           </div>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            Remaining of available funds
+            Remaining funds
           </Text>
         </Card>
       </Col>

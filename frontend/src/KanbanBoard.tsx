@@ -1,57 +1,27 @@
-import React, { useState } from 'react';
-import {
-  Card,
-  Typography,
-  Tag,
-  Button,
-  Input,
-  InputNumber,
-  Space,
-  Modal,
-  DatePicker,
-  Popconfirm,
-  Tooltip,
-  theme,
-} from 'antd';
-import {
-  PlusOutlined,
-  CheckOutlined,
-  CloseOutlined,
-  CopyOutlined,
-  DragOutlined,
-  DeleteOutlined,
-} from '@ant-design/icons';
-import dayjs from 'dayjs';
+import React, { useState, useRef, useEffect } from 'react';
+import { Button, Form, theme } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
 import type { Category, Transaction } from './types';
-
-const { Text } = Typography;
-
-interface ActiveFormState {
-  categoryId: number;
-  date: string;
-  name: string;
-  amount: number | null;
-  note: string;
-}
-
-interface KanbanBoardProps {
-  categories: Category[];
-  dates: string[];
-  onAddTransaction: (catId: number, date: string, name: string, amount: number, note: string) => Promise<void>;
-  onMoveTransaction: (txId: number, targetDate: string) => Promise<void>;
-  onDeleteTransaction: (txId: number) => Promise<void>;
-  onAddCategoryClick: () => void;
-  // Retained form buffer passed across date changes
-  formBuffer: { name: string; amount: number | null; note: string };
-  setFormBuffer: React.Dispatch<React.SetStateAction<{ name: string; amount: number | null; note: string }>>;
-}
+import type {
+  ActiveFormState,
+  EditingTxState,
+  KanbanBoardProps,
+  DraggedTxData,
+} from './kanban/types';
+import { CategoryColumn } from './kanban/CategoryColumn';
+import { EditCategoryModal } from './kanban/EditCategoryModal';
+import { useColumnHeight } from './kanban/useColumnHeight';
 
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   categories,
   dates,
   onAddTransaction,
+  onEditTransaction,
   onMoveTransaction,
   onDeleteTransaction,
+  onDeleteCategory,
+  onUpdateCategory,
+  onReorderCategories,
   onAddCategoryClick,
   formBuffer,
   setFormBuffer,
@@ -60,32 +30,218 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const [activeForm, setActiveForm] = useState<ActiveFormState | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Move date modal state
-  const [moveModalVisible, setMoveModalVisible] = useState(false);
-  const [movingTx, setMovingTx] = useState<Transaction | null>(null);
-  const [targetMoveDate, setTargetMoveDate] = useState<string>('');
+  // Edit transaction state
+  const [editingTx, setEditingTx] = useState<EditingTxState | null>(null);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
+  const isDraggingRef = useRef(false);
+  const activeCardRef = useRef<HTMLDivElement | null>(null);
+  const activeFormRef = useRef(activeForm);
+  const editingTxRef = useRef(editingTx);
 
-  const formatCurrency = (val: string | number) => {
-    const num = Number(val);
-    return new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 2,
-    }).format(num);
+  useEffect(() => {
+    activeFormRef.current = activeForm;
+  }, [activeForm]);
+
+  useEffect(() => {
+    editingTxRef.current = editingTx;
+  }, [editingTx]);
+
+  // Editing category modal state
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [editCategorySubmitting, setEditCategorySubmitting] = useState(false);
+  const [editCatForm] = Form.useForm();
+
+  const handleOpenEditCategory = (cat: Category) => {
+    setEditingCategory(cat);
+    editCatForm.setFieldsValue({
+      name: cat.name,
+      category_type: cat.category_type,
+    });
+  };
+
+  const handleSaveCategoryModal = async (values: {
+    name: string;
+    category_type: 'income' | 'expense';
+  }) => {
+    if (!editingCategory) return;
+    const trimmedName = values.name.trim();
+    if (!trimmedName) return;
+    try {
+      setEditCategorySubmitting(true);
+      if (onUpdateCategory) {
+        await onUpdateCategory(editingCategory.id, {
+          name: trimmedName,
+          category_type: values.category_type,
+        });
+      }
+      setEditingCategory(null);
+      editCatForm.resetFields();
+    } finally {
+      setEditCategorySubmitting(false);
+    }
+  };
+
+  // Dynamic category column height calculation
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const columnHeight = useColumnHeight(boardRef, [categories, dates]);
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!activeFormRef.current && !editingTxRef.current) return;
+
+      const target = event.target as Node;
+      if (activeCardRef.current && !activeCardRef.current.contains(target)) {
+        const isPortal = (target as Element).closest?.(
+          '.ant-message, .ant-tooltip, .ant-popover, .ant-modal, .ant-dropdown'
+        );
+        if (isPortal) return;
+
+        if (activeFormRef.current) {
+          const form = activeFormRef.current;
+          setFormBuffer({
+            name: form.name,
+            amount: form.amount,
+            note: form.note,
+          });
+          setActiveForm(null);
+        } else if (editingTxRef.current) {
+          setEditingTx(null);
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [setFormBuffer]);
+
+  // Transaction Drag & Drop state
+  const [draggedTx, setDraggedTx] = useState<DraggedTxData | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+
+  const handleDragStart = (e: React.DragEvent, tx: Transaction, categoryId: number) => {
+    isDraggingRef.current = true;
+    e.dataTransfer.setData('text/plain', JSON.stringify({ txId: tx.id, sourceDate: tx.date, categoryId }));
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedTx({ id: tx.id, sourceDate: tx.date, categoryId });
+  };
+
+  const handleDragEnd = () => {
+    setDraggedTx(null);
+    setDragOverTarget(null);
+    setTimeout(() => {
+      isDraggingRef.current = false;
+    }, 100);
+  };
+
+  const handleDragOver = (e: React.DragEvent, categoryId: number, targetDate: string) => {
+    if (!draggedTx) return;
+    if (draggedTx.categoryId !== categoryId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const key = `${categoryId}-${targetDate}`;
+    if (dragOverTarget !== key) {
+      setDragOverTarget(key);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent, categoryId: number, targetDate: string) => {
+    const key = `${categoryId}-${targetDate}`;
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    if (dragOverTarget === key) {
+      setDragOverTarget(null);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent, categoryId: number, targetDate: string) => {
+    e.preventDefault();
+    setDragOverTarget(null);
+    try {
+      const dataStr = e.dataTransfer.getData('text/plain');
+      const data = dataStr ? JSON.parse(dataStr) : draggedTx;
+      if (!data) return;
+      const { txId, sourceDate, categoryId: srcCatId } = data;
+      if (srcCatId === categoryId && sourceDate !== targetDate) {
+        await onMoveTransaction(txId, targetDate);
+      }
+    } catch (err) {
+      console.error('Failed to parse drag data:', err);
+    } finally {
+      setDraggedTx(null);
+    }
+  };
+
+  // Category Drag and Drop state
+  const [draggedCatId, setDraggedCatId] = useState<number | null>(null);
+  const [dragOverCatId, setDragOverCatId] = useState<number | null>(null);
+
+  const handleCategoryDragStart = (e: React.DragEvent, categoryId: number) => {
+    e.dataTransfer.setData('text/category-id', String(categoryId));
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedCatId(categoryId);
+  };
+
+  const handleCategoryDragEnd = () => {
+    setDraggedCatId(null);
+    setDragOverCatId(null);
+  };
+
+  const handleCategoryDragOver = (e: React.DragEvent, targetCatId: number) => {
+    if (!draggedCatId || draggedCatId === targetCatId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverCatId !== targetCatId) {
+      setDragOverCatId(targetCatId);
+    }
+  };
+
+  const handleCategoryDragLeave = (e: React.DragEvent, targetCatId: number) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    if (dragOverCatId === targetCatId) {
+      setDragOverCatId(null);
+    }
+  };
+
+  const handleCategoryDrop = async (e: React.DragEvent, targetCatId: number) => {
+    e.preventDefault();
+    setDragOverCatId(null);
+    const sourceCatIdStr = e.dataTransfer.getData('text/category-id');
+    const sourceCatId = sourceCatIdStr ? Number(sourceCatIdStr) : draggedCatId;
+    if (!sourceCatId || sourceCatId === targetCatId) return;
+
+    if (onReorderCategories) {
+      const currentIds = categories.map((c) => c.id);
+      const fromIdx = currentIds.indexOf(sourceCatId);
+      const toIdx = currentIds.indexOf(targetCatId);
+      if (fromIdx !== -1 && toIdx !== -1) {
+        const nextIds = [...currentIds];
+        const [moved] = nextIds.splice(fromIdx, 1);
+        nextIds.splice(toIdx, 0, moved);
+        await onReorderCategories(nextIds);
+      }
+    }
+    setDraggedCatId(null);
   };
 
   const handleOpenAddForm = (categoryId: number, date: string) => {
+    const cat = categories.find((c) => c.id === categoryId);
+    const defaultType = cat?.category_type || 'expense';
     setActiveForm({
       categoryId,
       date,
+      type: defaultType,
       name: formBuffer.name,
       amount: formBuffer.amount,
       note: formBuffer.note,
     });
+    setEditingTx(null);
   };
 
   const handleCancelForm = () => {
     if (activeForm) {
-      // Retain the last input state in the buffer
       setFormBuffer({
         name: activeForm.name,
         amount: activeForm.amount,
@@ -96,17 +252,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   };
 
   const handleSubmitForm = async () => {
-    if (!activeForm || !activeForm.name || !activeForm.amount) return;
+    const form = activeFormRef.current || activeForm;
+    if (!form || !form.name || !form.amount || submitting) return;
     setSubmitting(true);
     try {
+      const rawAmount = Math.abs(form.amount);
+      const finalAmount = form.type === 'expense' ? -rawAmount : rawAmount;
       await onAddTransaction(
-        activeForm.categoryId,
-        activeForm.date,
-        activeForm.name,
-        activeForm.amount,
-        activeForm.note
+        form.categoryId,
+        form.date,
+        form.name,
+        finalAmount,
+        form.note,
+        form.type
       );
-      // Clear buffer on successful addition
       setFormBuffer({ name: '', amount: null, note: '' });
       setActiveForm(null);
     } finally {
@@ -114,8 +273,58 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     }
   };
 
+  const handleStartEdit = (tx: Transaction, categoryId: number) => {
+    const numAmount = Number(tx.amount);
+    const absAmount = Math.abs(numAmount);
+    const txType: 'income' | 'expense' =
+      tx.type ||
+      (numAmount < 0
+        ? 'expense'
+        : numAmount > 0
+        ? 'income'
+        : categories.find((c) => c.id === categoryId)?.category_type || 'expense');
+
+    setEditingTx({
+      id: tx.id,
+      categoryId,
+      date: tx.date,
+      type: txType,
+      name: tx.name,
+      amount: absAmount,
+      note: tx.note || '',
+    });
+    setActiveForm(null);
+  };
+
+  const handleSubmitEdit = async () => {
+    const tx = editingTxRef.current || editingTx;
+    if (!tx || !tx.name || !tx.amount || submittingEdit) return;
+    setSubmittingEdit(true);
+    try {
+      const rawAmount = Math.abs(tx.amount);
+      const finalAmount = tx.type === 'expense' ? -rawAmount : rawAmount;
+      await onEditTransaction(tx.id, {
+        name: tx.name,
+        amount: finalAmount,
+        note: tx.note,
+        type: tx.type,
+      });
+      setEditingTx(null);
+    } finally {
+      setSubmittingEdit(false);
+    }
+  };
+
   const handleCopyTransaction = (categoryId: number, tx: Transaction) => {
-    const absAmount = Math.abs(Number(tx.amount));
+    const numAmount = Number(tx.amount);
+    const absAmount = Math.abs(numAmount);
+    const defaultType =
+      numAmount < 0
+        ? 'expense'
+        : numAmount > 0
+        ? 'income'
+        : categories.find((c) => c.id === categoryId)?.category_type || 'expense';
+
     setFormBuffer({
       name: tx.name,
       amount: absAmount,
@@ -124,39 +333,47 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     setActiveForm({
       categoryId,
       date: tx.date,
+      type: defaultType,
       name: tx.name,
       amount: absAmount,
       note: tx.note || '',
     });
+    setEditingTx(null);
   };
 
-  const handleOpenMoveModal = (tx: Transaction) => {
-    setMovingTx(tx);
-    setTargetMoveDate(tx.date);
-    setMoveModalVisible(true);
-  };
-
-  const handleConfirmMove = async () => {
-    if (movingTx && targetMoveDate) {
-      await onMoveTransaction(movingTx.id, targetMoveDate);
-      setMoveModalVisible(false);
-      setMovingTx(null);
+  const handleActiveFormFieldChange = <K extends keyof ActiveFormState>(field: K, value: ActiveFormState[K]) => {
+    setActiveForm((prev) => {
+      const next = prev ? { ...prev, [field]: value } : null;
+      activeFormRef.current = next;
+      return next;
+    });
+    if (field === 'name' || field === 'amount' || field === 'note') {
+      setFormBuffer((prev) => ({ ...prev, [field]: value }));
     }
+  };
+
+  const handleEditingTxFieldChange = <K extends keyof EditingTxState>(field: K, value: EditingTxState[K]) => {
+    setEditingTx((prev) => {
+      const next = prev ? { ...prev, [field]: value } : null;
+      editingTxRef.current = next;
+      return next;
+    });
   };
 
   return (
     <div
+      ref={boardRef}
       style={{
         display: 'flex',
         gap: 16,
         overflowX: 'auto',
-        paddingBottom: 24,
+        paddingBottom: 12,
         alignItems: 'flex-start',
+        scrollbarWidth: 'thin',
+        scrollbarColor: `${token.colorTextPlaceholder} transparent`,
       }}
     >
       {categories.map((category) => {
-        const isIncome = category.category_type === 'income';
-
         // Group transactions by date
         const txByDate: { [dateStr: string]: Transaction[] } = {};
         category.transactions.forEach((tx) => {
@@ -166,247 +383,49 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           txByDate[tx.date].push(tx);
         });
 
+        const isCatDragged = draggedCatId === category.id;
+        const isCatDropTarget = dragOverCatId === category.id;
+
         return (
-          <Card
+          <CategoryColumn
             key={category.id}
-            style={{
-              width: 360,
-              minWidth: 360,
-              display: 'flex',
-              flexDirection: 'column',
-              maxHeight: 'calc(100vh - 210px)',
-            }}
-            styles={{
-              body: {
-                overflowY: 'auto',
-                padding: 12,
-                flex: 1,
-              },
-            }}
-            title={
-              <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Space>
-                  <Text strong>{category.name}</Text>
-                  <Tag color={isIncome ? 'success' : 'error'}>
-                    {isIncome ? 'Income' : 'Expense'}
-                  </Tag>
-                </Space>
-                <Text
-                  strong
-                  style={{
-                    color: isIncome ? token.colorSuccess : token.colorError,
-                  }}
-                >
-                  {formatCurrency(category.total)}
-                </Text>
-              </div>
-            }
-          >
-            {/* List of dates for this MOB period */}
-            <Space direction="vertical" size={10} style={{ width: '100%' }}>
-              {dates.map((dStr) => {
-                const dateTxs = txByDate[dStr] || [];
-                const isFormActive =
-                  activeForm &&
-                  activeForm.categoryId === category.id &&
-                  activeForm.date === dStr;
-
-                return (
-                  <Card
-                    key={dStr}
-                    size="small"
-                    style={{
-                      background: token.colorBgContainerDisabled,
-                      borderColor: token.colorBorderSecondary,
-                    }}
-                    styles={{
-                      body: { padding: '8px 10px' },
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginBottom: dateTxs.length > 0 || isFormActive ? 8 : 0,
-                      }}
-                    >
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {dayjs(dStr).format('ddd, YYYY-MM-DD')}
-                      </Text>
-
-                      {!isFormActive && (
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<PlusOutlined />}
-                          onClick={() => handleOpenAddForm(category.id, dStr)}
-                        />
-                      )}
-                    </div>
-
-                    {/* Existing transactions for this date */}
-                    {dateTxs.map((tx) => (
-                      <Card
-                        key={tx.id}
-                        size="small"
-                        style={{
-                          marginBottom: 6,
-                          background: token.colorBgContainer,
-                          border: `1px solid ${token.colorBorderSecondary}`,
-                        }}
-                        styles={{ body: { padding: 8 } }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <div>
-                            <Text strong style={{ fontSize: 13 }}>
-                              {tx.name}
-                            </Text>
-                            {tx.note && (
-                              <div>
-                                <Text type="secondary" style={{ fontSize: 11 }}>
-                                  {tx.note}
-                                </Text>
-                              </div>
-                            )}
-                          </div>
-                          <Text
-                            strong
-                            style={{
-                              color: isIncome ? token.colorSuccess : token.colorError,
-                              fontSize: 13,
-                            }}
-                          >
-                            {formatCurrency(tx.amount)}
-                          </Text>
-                        </div>
-
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'flex-end',
-                            gap: 4,
-                            marginTop: 4,
-                          }}
-                        >
-                          <Tooltip title="Copy transaction">
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<CopyOutlined style={{ fontSize: 12 }} />}
-                              onClick={() => handleCopyTransaction(category.id, tx)}
-                            />
-                          </Tooltip>
-                          <Tooltip title="Move date">
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<DragOutlined style={{ fontSize: 12 }} />}
-                              onClick={() => handleOpenMoveModal(tx)}
-                            />
-                          </Tooltip>
-                          <Popconfirm
-                            title="Delete transaction?"
-                            onConfirm={() => onDeleteTransaction(tx.id)}
-                            okText="Yes"
-                            cancelText="No"
-                          >
-                            <Tooltip title="Delete">
-                              <Button
-                                type="text"
-                                danger
-                                size="small"
-                                icon={<DeleteOutlined style={{ fontSize: 12 }} />}
-                              />
-                            </Tooltip>
-                          </Popconfirm>
-                        </div>
-                      </Card>
-                    ))}
-
-                    {/* In-place Input Card when '+' clicked */}
-                    {isFormActive && (
-                      <Card
-                        size="small"
-                        style={{
-                          borderColor: token.colorPrimary,
-                          background: token.colorBgContainer,
-                        }}
-                        styles={{ body: { padding: 8 } }}
-                      >
-                        <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                          <Input
-                            size="small"
-                            value={activeForm.date}
-                            disabled
-                            prefix={<Text type="secondary" style={{ fontSize: 11 }}>Date:</Text>}
-                          />
-                          <Input
-                            size="small"
-                            placeholder="Name (e.g. Dairy Queen)"
-                            value={activeForm.name}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setActiveForm((prev) => (prev ? { ...prev, name: val } : null));
-                              setFormBuffer((prev) => ({ ...prev, name: val }));
-                            }}
-                            autoFocus
-                          />
-                          <InputNumber
-                            size="small"
-                            placeholder="Amount (always positive)"
-                            style={{ width: '100%' }}
-                            min={0}
-                            step={1000}
-                            value={activeForm.amount}
-                            onChange={(val) => {
-                              setActiveForm((prev) => (prev ? { ...prev, amount: val } : null));
-                              setFormBuffer((prev) => ({ ...prev, amount: val }));
-                            }}
-                          />
-                          <Input
-                            size="small"
-                            placeholder="Note (optional)"
-                            value={activeForm.note}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setActiveForm((prev) => (prev ? { ...prev, note: val } : null));
-                              setFormBuffer((prev) => ({ ...prev, note: val }));
-                            }}
-                          />
-                          <Space style={{ justifyContent: 'flex-end', width: '100%' }}>
-                            <Button
-                              size="small"
-                              icon={<CloseOutlined />}
-                              onClick={handleCancelForm}
-                            >
-                              Cancel
-                            </Button>
-                            <Button
-                              type="primary"
-                              size="small"
-                              icon={<CheckOutlined />}
-                              loading={submitting}
-                              disabled={!activeForm.name || !activeForm.amount}
-                              onClick={handleSubmitForm}
-                            >
-                              Confirm
-                            </Button>
-                          </Space>
-                        </Space>
-                      </Card>
-                    )}
-                  </Card>
-                );
-              })}
-            </Space>
-          </Card>
+            category={category}
+            dates={dates}
+            txByDate={txByDate}
+            columnHeight={columnHeight}
+            isCatDragged={isCatDragged}
+            isCatDropTarget={isCatDropTarget}
+            activeForm={activeForm}
+            editingTx={editingTx}
+            draggedTxId={draggedTx?.id}
+            dragOverTarget={dragOverTarget}
+            activeCardRef={activeCardRef}
+            submittingForm={submitting}
+            submittingEdit={submittingEdit}
+            isDraggingRef={isDraggingRef}
+            onCategoryDragStart={handleCategoryDragStart}
+            onCategoryDragEnd={handleCategoryDragEnd}
+            onCategoryDragOver={handleCategoryDragOver}
+            onCategoryDragLeave={handleCategoryDragLeave}
+            onCategoryDrop={handleCategoryDrop}
+            onOpenEditCategory={handleOpenEditCategory}
+            onDeleteCategory={onDeleteCategory}
+            onTxDragOver={handleDragOver}
+            onTxDragLeave={handleDragLeave}
+            onTxDrop={handleDrop}
+            onTxDragStart={handleDragStart}
+            onTxDragEnd={handleDragEnd}
+            onOpenAddForm={handleOpenAddForm}
+            onStartEditTx={handleStartEdit}
+            onCopyTx={handleCopyTransaction}
+            onDeleteTx={onDeleteTransaction}
+            onActiveFormFieldChange={handleActiveFormFieldChange}
+            onEditingTxFieldChange={handleEditingTxFieldChange}
+            onSubmitForm={handleSubmitForm}
+            onCancelForm={handleCancelForm}
+            onSubmitEdit={handleSubmitEdit}
+            onCancelEdit={() => setEditingTx(null)}
+          />
         );
       })}
 
@@ -414,8 +433,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       <Button
         type="dashed"
         style={{
-          minWidth: 200,
-          height: 120,
+          width: 420,
+          minWidth: 420,
+          height: columnHeight,
+          maxHeight: columnHeight,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -427,32 +448,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         Add Category
       </Button>
 
-      {/* Modal to move transaction date */}
-      <Modal
-        title="Move Transaction Date"
-        open={moveModalVisible}
-        onOk={handleConfirmMove}
+      {/* Modal: Edit Category */}
+      <EditCategoryModal
+        open={!!editingCategory}
+        editingCategory={editingCategory}
+        form={editCatForm}
+        confirmLoading={editCategorySubmitting}
+        onOk={() => editCatForm.submit()}
         onCancel={() => {
-          setMoveModalVisible(false);
-          setMovingTx(null);
+          setEditingCategory(null);
+          editCatForm.resetFields();
         }}
-        okText="Move"
-      >
-        {movingTx && (
-          <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
-            <Text>
-              Move <strong>{movingTx.name}</strong> ({formatCurrency(movingTx.amount)}) to:
-            </Text>
-            <DatePicker
-              style={{ width: '100%' }}
-              value={targetMoveDate ? dayjs(targetMoveDate) : null}
-              onChange={(d) => {
-                if (d) setTargetMoveDate(d.format('YYYY-MM-DD'));
-              }}
-            />
-          </Space>
-        )}
-      </Modal>
+        onFinish={handleSaveCategoryModal}
+      />
     </div>
   );
 };
+export type { KanbanBoardProps };
