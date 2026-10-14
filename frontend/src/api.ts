@@ -14,8 +14,8 @@ export const getBoards = async (): Promise<Board[]> => {
 
 export const createBoard = async (data: {
   name: string;
-  reset_day: number;
-  initial_starting_balance?: string | number;
+  income?: string | number;
+  monthly_budget?: string | number;
 }): Promise<Board> => {
   const res = await api.post('/boards/', data);
   return res.data;
@@ -25,8 +25,8 @@ export const updateBoard = async (
   id: number,
   data: Partial<{
     name: string;
-    reset_day: number;
-    initial_starting_balance: string | number;
+    income: string | number;
+    monthly_budget: string | number;
   }>
 ): Promise<Board> => {
   const res = await api.patch(`/boards/${id}/`, data);
@@ -37,18 +37,27 @@ export const deleteBoard = async (id: number): Promise<void> => {
   await api.delete(`/boards/${id}/`);
 };
 
-export const getBoardMobData = async (boardId: number, mob: string): Promise<BoardMobData> => {
+export const getBoardMobData = async (
+  boardId: number,
+  mob: string,
+  autoCreate?: boolean
+): Promise<BoardMobData> => {
   const res = await api.get(`/boards/${boardId}/mob_data/`, {
-    params: { mob },
+    params: { mob, auto_create: autoCreate ? 'true' : undefined },
   });
   return res.data;
 };
 
+export const updateMobIncome = async (mobId: number, income: string | number): Promise<any> => {
+  const res = await api.patch(`/mobs/${mobId}/`, { income });
+  return res.data;
+};
+
 export const createCategory = async (data: {
-  board: number;
+  mob: number;
   name: string;
-  category_type: 'income' | 'expense';
   order?: number;
+  monthly_budget?: string | number;
 }): Promise<Category> => {
   const res = await api.post('/categories/', data);
   return res.data;
@@ -58,8 +67,8 @@ export const updateCategory = async (
   id: number,
   data: Partial<{
     name: string;
-    category_type: 'income' | 'expense';
     order: number;
+    monthly_budget: string | number;
   }>
 ): Promise<Category> => {
   const res = await api.patch(`/categories/${id}/`, data);
@@ -68,6 +77,16 @@ export const updateCategory = async (
 
 export const deleteCategory = async (id: number): Promise<void> => {
   await api.delete(`/categories/${id}/`);
+};
+
+export const getInsights = async (params: {
+  board_ids?: string;
+  start_mob?: string;
+  end_mob?: string;
+  mob?: string;
+}): Promise<import('./types').InsightsData> => {
+  const res = await api.get('/boards/insights/', { params });
+  return res.data;
 };
 
 export const reorderCategories = async (categoryIds: number[]): Promise<void> => {
@@ -84,6 +103,13 @@ export const importBoardCsv = async (
     headers: {
       'Content-Type': 'multipart/form-data',
     },
+  });
+  return res.data;
+};
+
+export const exportBoardCsv = async (boardId: number): Promise<Blob> => {
+  const res = await api.get(`/boards/${boardId}/export_csv/`, {
+    responseType: 'blob',
   });
   return res.data;
 };
@@ -107,6 +133,7 @@ export const createTransaction = async (data: {
   date: string;
   name: string;
   amount: number | string;
+  is_paid?: boolean;
   note?: string;
   type?: 'income' | 'expense';
 }): Promise<Transaction> => {
@@ -121,6 +148,7 @@ export const updateTransaction = async (
     date: string;
     name: string;
     amount: number | string;
+    is_paid: boolean;
     note: string;
     type: 'income' | 'expense';
   }>

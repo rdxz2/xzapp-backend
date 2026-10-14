@@ -1,233 +1,295 @@
+import csv
+import io
+from datetime import date
 from decimal import Decimal
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
-from .models import Board, Category, Transaction
+from rest_framework.test import APIClient
+from .models import Board, MOB, Category, Transaction
+from .serializers import TransactionSerializer
+
 
 class JajanModelAndPeriodTests(TestCase):
-    def test_mob_period_day_25(self):
-        board = Board.objects.create(name="Monthly Spending", reset_day=25)
-        # For 2026-10 MOB with reset_day 25:
-        # Start date should be 2026-09-25
-        # End date should be 2026-10-24
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_mob_period_standard(self):
+        board = Board.objects.create(name="Monthly Spending")
         start_date, end_date = board.get_period_for_mob("2026-10")
-        self.assertEqual(start_date.isoformat(), "2026-09-25")
-        self.assertEqual(end_date.isoformat(), "2026-10-24")
+        self.assertEqual(start_date.isoformat(), "2026-10-01")
+        self.assertEqual(end_date.isoformat(), "2026-10-31")
 
-    def test_mob_period_day_1(self):
-        board = Board.objects.create(name="Monthly Spending", reset_day=1)
-        start_date, end_date = board.get_period_for_mob("2026-02")
-        self.assertEqual(start_date.isoformat(), "2026-02-01")
-        self.assertEqual(end_date.isoformat(), "2026-02-28")
+        start_feb, end_feb = board.get_period_for_mob("2026-02")
+        self.assertEqual(start_feb.isoformat(), "2026-02-01")
+        self.assertEqual(end_feb.isoformat(), "2026-02-28")
 
-    def test_transaction_creation_and_sign(self):
-        board = Board.objects.create(name="Test Board", reset_day=25, initial_starting_balance=Decimal('100.00'))
-        inc_cat = Category.objects.create(board=board, name="Income", category_type=Category.CategoryType.INCOME)
-        exp_cat = Category.objects.create(board=board, name="Expenses", category_type=Category.CategoryType.EXPENSE)
+    def test_get_mob_for_date(self):
+        board = Board.objects.create(name="Standard Board")
+        self.assertEqual(board.get_mob_for_date(date(2026, 9, 25)), "2026-09")
+        self.assertEqual(board.get_mob_for_date(date(2026, 10, 24)), "2026-10")
+        self.assertEqual(board.get_mob_for_date(date(2026, 10, 25)), "2026-10")
+        self.assertEqual(board.get_mob_for_date(date(2026, 12, 25)), "2026-12")
+        self.assertEqual(board.get_mob_for_date(date(2027, 1, 5)), "2027-01")
 
-        # Post via serializer or api
-        from .serializers import TransactionSerializer
-        serializer_inc = TransactionSerializer(data={'category': inc_cat.id, 'date': '2026-09-26', 'name': 'Salary', 'amount': '2000000.00'})
-        self.assertTrue(serializer_inc.is_valid())
-        tx_inc = serializer_inc.save()
-        self.assertEqual(tx_inc.amount, Decimal('2000000.00'))
-
-        serializer_exp = TransactionSerializer(data={'category': exp_cat.id, 'date': '2026-09-26', 'name': 'Coffee', 'amount': '42500.00'})
-        self.assertTrue(serializer_exp.is_valid())
-        tx_exp = serializer_exp.save()
-        self.assertEqual(tx_exp.amount, Decimal('-42500.00'))
-
-    def test_transaction_type_toggle(self):
-        board = Board.objects.create(name="Test Board", reset_day=25)
-        inc_cat = Category.objects.create(board=board, name="Income", category_type=Category.CategoryType.INCOME)
-        exp_cat = Category.objects.create(board=board, name="Expenses", category_type=Category.CategoryType.EXPENSE)
-
-        from .serializers import TransactionSerializer
-
-        # Income toggle in Expense category -> must be positive
-        s1 = TransactionSerializer(data={
-            'category': exp_cat.id,
-            'date': '2026-09-26',
-            'name': 'Cashback / Refund',
-            'amount': '15000.00',
-            'type': 'income'
-        })
-        self.assertTrue(s1.is_valid())
-        tx1 = s1.save()
-        self.assertEqual(tx1.amount, Decimal('15000.00'))
-        self.assertEqual(s1.data['type'], 'income')
-
-        # Expense toggle in Income category -> must be negative
-        s2 = TransactionSerializer(data={
-            'category': inc_cat.id,
-            'date': '2026-09-26',
-            'name': 'Tax Deduction',
-            'amount': '25000.00',
-            'type': 'expense'
-        })
-        self.assertTrue(s2.is_valid())
-        tx2 = s2.save()
-        self.assertEqual(tx2.amount, Decimal('-25000.00'))
-        self.assertEqual(s2.data['type'], 'expense')
-
-    def test_category_csv_import(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        from rest_framework.test import APIClient
-
-        board = Board.objects.create(name="Test Board", reset_day=25)
-        exp_cat = Category.objects.create(board=board, name="Expenses", category_type=Category.CategoryType.EXPENSE)
-        client = APIClient()
-
-        csv_content = b"trx_date,name,amount,note\n2026-10-01,Groceries,50000,Supermarket\n2026-10-02,Coffee,25000,Cafe"
-        csv_file = SimpleUploadedFile("transactions.csv", csv_content, content_type="text/csv")
-
-        response = client.post(f"/api/categories/{exp_cat.id}/import_csv/", {"file": csv_file}, format="multipart")
+    def test_board_creation(self):
+        response = self.client.post("/api/boards/", {
+            "name": "My Main Board",
+            "income": "5000000.00"
+        }, format="json")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["count"], 2)
+        board_id = response.data["id"]
+        board = Board.objects.get(id=board_id)
+        self.assertEqual(board.name, "My Main Board")
 
-        txs = Transaction.objects.filter(category=exp_cat).order_by('date')
-        self.assertEqual(txs.count(), 2)
-        self.assertEqual(txs[0].name, "Groceries")
-        self.assertEqual(txs[0].amount, Decimal("-50000.00"))
-        self.assertEqual(txs[0].note, "Supermarket")
-        self.assertEqual(txs[1].name, "Coffee")
-        self.assertEqual(txs[1].amount, Decimal("-25000.00"))
+    def test_mob_current_day_direct_creation_and_category_clone(self):
+        res = self.client.post("/api/boards/", {"name": "Test Board", "income": "10000000.00"}, format="json")
+        board_id = res.data["id"]
+        board = Board.objects.get(id=board_id)
+        current_mob = board.get_mob_for_date(date.today())
 
-    def test_board_csv_import(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        from rest_framework.test import APIClient
+        # 1. Accessing current MOB directly creates it with initial Expenses category with budget 0
+        response1 = self.client.get(f"/api/boards/{board_id}/mob_data/?mob={current_mob}")
+        self.assertEqual(response1.status_code, 200)
+        self.assertTrue(response1.data.get("is_new_mob"))
+        self.assertEqual(Decimal(str(response1.data["income"])), Decimal("10000000.00"))
+        self.assertEqual(len(response1.data["categories"]), 1)
+        self.assertEqual(response1.data["categories"][0]["name"], "Expenses")
+        self.assertEqual(Decimal(str(response1.data["categories"][0]["monthly_budget"])), Decimal("0.00"))
 
-        board = Board.objects.create(name="Test Board", reset_day=25)
-        # Pre-existing category
-        inc_cat = Category.objects.create(board=board, name="Salary", category_type=Category.CategoryType.INCOME, order=0)
-        client = APIClient()
+        # Add another category to current MOB
+        cat_res = self.client.post("/api/categories/", {
+            "mob": response1.data["mob_id"],
+            "name": "Dining",
+            "monthly_budget": "2000000.00"
+        }, format="json")
+        self.assertEqual(cat_res.status_code, 201)
 
-        # CSV with existing category and new categories, positive and negative amounts
-        # Columns: trx_date, category, name, amount, note
+        # 2. Accessing a non-current MOB without auto_create=true asks user (exists: False)
+        other_mob = "2028-05"
+        check_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob={other_mob}")
+        self.assertEqual(check_res.status_code, 200)
+        self.assertFalse(check_res.data.get("exists", True))
+
+        # 3. Accessing with auto_create=true creates it, cloning categories from latest MOB
+        create_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob={other_mob}&auto_create=true")
+        self.assertEqual(create_res.status_code, 200)
+        self.assertTrue(create_res.data.get("is_new_mob"))
+        cats = create_res.data["categories"]
+        cat_names = [c["name"] for c in cats]
+        self.assertIn("Expenses", cat_names)
+        self.assertIn("Dining", cat_names)
+        dining_cat = next(c for c in cats if c["name"] == "Dining")
+        self.assertEqual(Decimal(str(dining_cat["monthly_budget"])), Decimal("2000000.00"))
+
+    def test_mob_income_definition_and_update(self):
+        res = self.client.post("/api/boards/", {
+            "name": "Budget Board",
+            "income": "5000000.00"
+        }, format="json")
+        board_id = res.data["id"]
+
+        # Create MOB 2026-10 with auto_create
+        mob_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10&auto_create=true")
+        mob_id = mob_res.data["mob_id"]
+        cat_id = mob_res.data["categories"][0]["id"]
+
+        # Update MOB income directly via MOBViewSet
+        patch_res = self.client.patch(f"/api/mobs/{mob_id}/", {"income": "6000000.00"}, format="json")
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(Decimal(str(patch_res.data["income"])), Decimal("6000000.00"))
+
+        # Add an expense (-2,000,000) and an extra income (+500,000)
+        self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-10-02",
+            "name": "Groceries",
+            "amount": "2000000.00",
+            "type": "expense"
+        }, format="json")
+
+        self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-10-05",
+            "name": "Freelance Bonus",
+            "amount": "500000.00",
+            "type": "income"
+        }, format="json")
+
+        # Verify stats
+        res_check = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10")
+        stats = res_check.data["stats"]
+
+        self.assertEqual(Decimal(str(stats["starting_balance"])), Decimal("0.00"))
+        self.assertEqual(Decimal(str(stats["defined_income"])), Decimal("6000000.00"))
+        self.assertEqual(Decimal(str(stats["total_income"])), Decimal("6500000.00"))
+        self.assertEqual(Decimal(str(stats["total_expenses"])), Decimal("-2000000.00"))
+        self.assertEqual(Decimal(str(stats["net_change"])), Decimal("4500000.00"))
+        self.assertEqual(Decimal(str(stats["ending_balance"])), Decimal("4500000.00"))
+
+    def test_ledger_chaining_with_mob_income(self):
+        res = self.client.post("/api/boards/", {
+            "name": "Chain Board",
+            "income": "5000000.00"
+        }, format="json")
+        board_id = res.data["id"]
+
+        # MOB 1: 2026-09
+        mob1_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-09&auto_create=true")
+        cat1_id = mob1_res.data["categories"][0]["id"]
+        # Expense: -1,500,000
+        self.client.post("/api/transactions/", {
+            "category": cat1_id,
+            "date": "2026-09-10",
+            "name": "Rent",
+            "amount": "1500000.00",
+            "type": "expense"
+        }, format="json")
+
+        # MOB 1 Ending balance = 0 + 5,000,000 - 1,500,000 = 3,500,000
+
+        # MOB 2: 2026-10 -> Starting balance must be 3,500,000!
+        mob2_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10&auto_create=true")
+        stats2 = mob2_res.data["stats"]
+        self.assertEqual(Decimal(str(stats2["starting_balance"])), Decimal("3500000.00"))
+
+    def test_transaction_type_toggle_and_amount_sign(self):
+        res = self.client.post("/api/boards/", {"name": "Sign Board"}, format="json")
+        board_id = res.data["id"]
+        mob_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10&auto_create=true")
+        cat_id = mob_res.data["categories"][0]["id"]
+
+        # Create expense
+        tx1_res = self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-10-01",
+            "name": "Coffee",
+            "amount": "40000.00",
+            "type": "expense"
+        }, format="json")
+        self.assertEqual(tx1_res.status_code, 201)
+        self.assertEqual(Decimal(str(tx1_res.data["amount"])), Decimal("-40000.00"))
+        self.assertEqual(tx1_res.data["type"], "expense")
+
+        # Create income
+        tx2_res = self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-10-02",
+            "name": "Refund",
+            "amount": "15000.00",
+            "type": "income"
+        }, format="json")
+        self.assertEqual(tx2_res.status_code, 201)
+        self.assertEqual(Decimal(str(tx2_res.data["amount"])), Decimal("15000.00"))
+        self.assertEqual(tx2_res.data["type"], "income")
+
+    def test_board_csv_import_across_mobs(self):
+        res = self.client.post("/api/boards/", {"name": "CSV Board"}, format="json")
+        board_id = res.data["id"]
+
         csv_content = (
             b"trx_date,category,name,amount,note\n"
-            b"2026-10-01,Salary,Monthly Paycheck,10000000,October Salary\n"
-            b"2026-10-02,Groceries,Supermarket,-150000,Weekly groceries\n"
-            b"2026-10-03,Groceries,Refund,20000,Returned damaged item\n"
-            b"2026-10-04,Utilities,Electric Bill,-350000,\n"
+            b"2026-09-26,Groceries,Supermarket,-150000,Weekly groceries\n"
+            b"2026-10-01,Food,Restaurant,-50000,Dinner\n"
+            b"2026-10-26,Groceries,Snacks,-30000,Snacks\n"
         )
         csv_file = SimpleUploadedFile("transactions.csv", csv_content, content_type="text/csv")
+        import_res = self.client.post(f"/api/boards/{board_id}/import_csv/", {"file": csv_file}, format="multipart")
+        self.assertEqual(import_res.status_code, 201)
+        self.assertEqual(import_res.data["count"], 3)
 
-        response = client.post(f"/api/boards/{board.id}/import_csv/", {"file": csv_file}, format="multipart")
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["count"], 4)
+        # 2026-09-26 belongs to MOB 2026-09
+        mob09_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-09")
+        cats09 = {c["name"]: len(c["transactions"]) for c in mob09_res.data["categories"]}
+        self.assertIn("Groceries", cats09)
+        self.assertEqual(cats09["Groceries"], 1)
 
-        # Check categories created
-        categories = Category.objects.filter(board=board).order_by('order')
-        self.assertEqual(categories.count(), 3)
-        self.assertEqual([c.name for c in categories], ["Salary", "Groceries", "Utilities"])
+        # 2026-10-01 and 2026-10-26 belong to MOB 2026-10
+        mob10_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10")
+        cats10 = {c["name"]: len(c["transactions"]) for c in mob10_res.data["categories"]}
+        self.assertIn("Groceries", cats10)
+        self.assertEqual(cats10["Groceries"], 1)
+        self.assertIn("Food", cats10)
+        self.assertEqual(cats10["Food"], 1)
 
-        # Check transactions
-        salary_txs = Transaction.objects.filter(category=inc_cat)
-        self.assertEqual(salary_txs.count(), 1)
-        self.assertEqual(salary_txs[0].amount, Decimal("10000000.00"))
+    def test_board_csv_export(self):
+        res = self.client.post("/api/boards/", {"name": "Export Board"}, format="json")
+        board_id = res.data["id"]
 
-        groceries_cat = Category.objects.get(board=board, name="Groceries")
-        groceries_txs = Transaction.objects.filter(category=groceries_cat).order_by('date')
-        self.assertEqual(groceries_txs.count(), 2)
-        # Negative preserved
-        self.assertEqual(groceries_txs[0].amount, Decimal("-150000.00"))
-        # Positive in expense category preserved
-        self.assertEqual(groceries_txs[1].amount, Decimal("20000.00"))
+        mob_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10&auto_create=true")
+        cat_id = mob_res.data["categories"][0]["id"]
 
-        utilities_cat = Category.objects.get(board=board, name="Utilities")
-        util_txs = Transaction.objects.filter(category=utilities_cat)
-        self.assertEqual(util_txs.count(), 1)
-        self.assertEqual(util_txs[0].amount, Decimal("-350000.00"))
-        self.assertEqual(util_txs[0].note, "")
-
-    def test_board_csv_import_shuffled_columns(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        from rest_framework.test import APIClient
-
-        board = Board.objects.create(name="Shuffled Board", reset_day=1)
-        client = APIClient()
-
-        # Shuffled columns: amount, note, name, trx_date, category
-        csv_content = (
-            b"amount,note,name,trx_date,category\n"
-            b"-50000,Dinner with friends,Resto,2026-10-05,Dining\n"
-            b"1500000,Bonus,Side Project,2026-10-06,Freelance\n"
-        )
-        csv_file = SimpleUploadedFile("transactions_shuffled.csv", csv_content, content_type="text/csv")
-
-        response = client.post(f"/api/boards/{board.id}/import_csv/", {"file": csv_file}, format="multipart")
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["count"], 2)
-
-        dining_tx = Transaction.objects.get(category__name="Dining")
-        self.assertEqual(dining_tx.amount, Decimal("-50000.00"))
-        self.assertEqual(dining_tx.name, "Resto")
-        self.assertEqual(dining_tx.note, "Dinner with friends")
-        self.assertEqual(dining_tx.date.isoformat(), "2026-10-05")
-
-        freelance_tx = Transaction.objects.get(category__name="Freelance")
-        self.assertEqual(freelance_tx.amount, Decimal("1500000.00"))
-        self.assertEqual(freelance_tx.name, "Side Project")
-        self.assertEqual(freelance_tx.note, "Bonus")
-        self.assertEqual(freelance_tx.date.isoformat(), "2026-10-06")
-
-    def test_category_delete(self):
-        from rest_framework.test import APIClient
-
-        board = Board.objects.create(name="Test Board", reset_day=25)
-        exp_cat = Category.objects.create(board=board, name="Expenses", category_type=Category.CategoryType.EXPENSE)
-        Transaction.objects.create(category=exp_cat, date="2026-10-01", name="Food", amount=Decimal("-10000"))
-
-        client = APIClient()
-        response = client.delete(f"/api/categories/{exp_cat.id}/")
-        self.assertEqual(response.status_code, 204)
-        self.assertFalse(Category.objects.filter(id=exp_cat.id).exists())
-        self.assertEqual(Transaction.objects.filter(category_id=exp_cat.id).count(), 0)
-
-    def test_category_reorder(self):
-        from rest_framework.test import APIClient
-
-        board = Board.objects.create(name="Test Board", reset_day=25)
-        cat1 = Category.objects.create(board=board, name="Cat 1", order=0)
-        cat2 = Category.objects.create(board=board, name="Cat 2", order=1)
-        cat3 = Category.objects.create(board=board, name="Cat 3", order=2)
-
-        client = APIClient()
-        response = client.post("/api/categories/reorder/", {"category_ids": [cat3.id, cat1.id, cat2.id]}, format="json")
-        self.assertEqual(response.status_code, 200)
-
-        self.assertEqual(Category.objects.get(id=cat3.id).order, 0)
-        self.assertEqual(Category.objects.get(id=cat1.id).order, 1)
-        self.assertEqual(Category.objects.get(id=cat2.id).order, 2)
-
-    def test_create_category_last_order(self):
-        from rest_framework.test import APIClient
-
-        board = Board.objects.create(name="Test Board", reset_day=25)
-        Category.objects.create(board=board, name="Income", order=0)
-        Category.objects.create(board=board, name="Expenses", order=1)
-
-        client = APIClient()
-        response = client.post("/api/categories/", {
-            "board": board.id,
-            "name": "Food",
-            "category_type": "expense"
+        self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-10-05",
+            "name": "Coffee",
+            "amount": "25000.00",
+            "type": "expense"
         }, format="json")
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["order"], 2)
 
-    def test_board_update(self):
-        from rest_framework.test import APIClient
+        export_res = self.client.get(f"/api/boards/{board_id}/export_csv/")
+        self.assertEqual(export_res.status_code, 200)
+        content = export_res.content.decode("utf-8")
+        reader = list(csv.reader(io.StringIO(content)))
+        self.assertEqual(len(reader), 2)
+        self.assertEqual(reader[0], ["trx_date", "category", "name", "amount", "note"])
+        self.assertEqual(reader[1], ["2026-10-05", "Expenses", "Coffee", "-25000", ""])
 
-        board = Board.objects.create(name="Original Name", reset_day=1, initial_starting_balance=Decimal('100.00'))
-        client = APIClient()
-        response = client.patch(f"/api/boards/{board.id}/", {
-            "name": "Updated Bucket",
-            "reset_day": 25,
-            "initial_starting_balance": "500000.00"
+    def test_insights_endpoint(self):
+        res1 = self.client.post("/api/boards/", {"name": "Board 1", "income": "10000000.00"}, format="json")
+        b1_id = res1.data["id"]
+
+        # Generate MOB 2026-10
+        mob_res = self.client.get(f"/api/boards/{b1_id}/mob_data/?mob=2026-10&auto_create=true")
+        cat_id = mob_res.data["categories"][0]["id"]
+
+        self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-10-05",
+            "name": "Groceries",
+            "amount": "1500000.00",
+            "type": "expense"
         }, format="json")
-        self.assertEqual(response.status_code, 200)
-        board.refresh_from_db()
-        self.assertEqual(board.name, "Updated Bucket")
-        self.assertEqual(board.reset_day, 25)
-        self.assertEqual(board.initial_starting_balance, Decimal('500000.00'))
 
+        insights_res = self.client.get(f"/api/boards/insights/?board_ids={b1_id}&mob=2026-10")
+        self.assertEqual(insights_res.status_code, 200)
+        data = insights_res.data
+        self.assertEqual(data["summary"]["total_income"], 10000000.0)
+        self.assertEqual(data["summary"]["total_expenses"], 1500000.0)
+        self.assertEqual(data["summary"]["net_savings"], 8500000.0)
+
+    def test_transactions_from_any_date_in_mob(self):
+        res = self.client.post("/api/boards/", {"name": "Free Date Board", "income": "1000000.00"}, format="json")
+        board_id = res.data["id"]
+
+        # MOB 2026-10
+        mob_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10&auto_create=true")
+        cat_id = mob_res.data["categories"][0]["id"]
+
+        # Add a transaction with a date from August (2026-08-15) and another from November (2026-11-20)
+        self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-11-20",
+            "name": "Late November Bill",
+            "amount": "100000.00",
+            "type": "expense"
+        }, format="json")
+
+        self.client.post("/api/transactions/", {
+            "category": cat_id,
+            "date": "2026-08-15",
+            "name": "Early August Receipt",
+            "amount": "50000.00",
+            "type": "expense"
+        }, format="json")
+
+        mob_data = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10").data
+        txs = mob_data["categories"][0]["transactions"]
+        self.assertEqual(len(txs), 2)
+        # Should be ordered by date asc
+        self.assertEqual(txs[0]["name"], "Early August Receipt")
+        self.assertEqual(txs[0]["date"], "2026-08-15")
+        self.assertEqual(txs[1]["name"], "Late November Bill")
+        self.assertEqual(txs[1]["date"], "2026-11-20")
+
+        # Stats must include both expenses (-150,000)
+        self.assertEqual(Decimal(str(mob_data["stats"]["total_expenses"])), Decimal("-150000.00"))

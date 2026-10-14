@@ -1,32 +1,45 @@
-# React + TypeScript + Vite
+# Jajan Frontend Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Web client for Jajan, a personal financial ledger tracking monthly income and expenses across customizable boards.
 
-Currently, two official plugins are available:
+## Features
+- **React 19 + TypeScript + Vite**: Ultra-fast build and reactive state updates.
+- **Ant Design (antd v6)**: Consistent component library, responsive grid, and built-in dark mode toggle (`darkAlgorithm`).
+- **Kanban Board Ledger (`/kanban`)**:
+  - Dynamic category columns with category reordering via drag-and-drop.
+  - Date-based transaction sections with HTML5 drag-and-drop date moving.
+  - In-place transaction creation and editing with form buffering.
+  - Paid/unpaid settlement toggles with visual status feedback.
+  - MOB period switcher with auto-generation and prompt confirmations.
+  - Stats banner displaying paid balance and expected cash forecast.
+- **Insights Dashboard (`/dashboard`)**:
+  - Multi-board filtering and time scope options (single MOB vs range).
+  - Visualization charts powered by `@ant-design/plots` (spending trends, category distribution, cumulative cycle pace).
+  - Category budget utilization table with progress tracking.
+- **CSV Import & Export**: One-click import and export directly from the header toolbar.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## Directory Structure
+```
+src/
+├── pages/
+│   ├── Kanban.tsx          # Main Kanban ledger view
+│   ├── Dashboard.tsx       # Analytics & insights view
+│   └── kanban/             # Specialized kanban subcomponents
+├── App.tsx                 # Main layout, router, sidebar, and theme provider
+├── api.ts                  # Axios API service
+└── types.ts                # TypeScript interfaces
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Development Commands
+```bash
+# Start local dev server
+npm run dev
+
+# Type check & production build
+npm run build
+
+# Code linting
+npm run lint
+```
+
+For complete architectural details and component mappings, see [CLAUDE.md](file:///Users/xz2/Documents/Personal/repos/jajan/frontend/CLAUDE.md).

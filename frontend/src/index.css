@@ -77,3 +77,9 @@ html, body, #root {
 [data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
   background-color: rgba(255, 255, 255, 0.45);
 }
+
+/* Ensure toast messages appear below the sticky top bar so header controls are never blocked */
+.ant-message {
+  top: 72px !important;
+}
+

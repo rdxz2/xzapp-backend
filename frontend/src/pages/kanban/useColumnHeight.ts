@@ -1,7 +1,6 @@
 import { useState, useLayoutEffect } from 'react';
-import type { Category } from '../types';
 
-export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>, deps: [Category[], string[]]) {
+export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>, deps: React.DependencyList = []) {
   const [columnHeight, setColumnHeight] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       return Math.max(window.innerHeight - 260, 250);

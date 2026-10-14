@@ -1,6 +1,7 @@
 import React from 'react';
-import { Card, Button, Input, InputNumber, Space, Radio, theme } from 'antd';
+import { Card, Button, Input, InputNumber, Space, DatePicker, theme } from 'antd';
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import type { EditingTxState } from './types';
 import { amountFormatter, amountParser, handleAmountKeyDown } from './formatters';
 
@@ -28,17 +29,10 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
       <Card
         size="small"
         style={{
-          marginBottom: 3,
-          borderColor:
-            editingTx.type === 'income'
-              ? token.colorSuccess
-              : token.colorError,
+          marginBottom: 6,
+          borderColor: token.colorError,
           background: token.colorBgContainer,
-          boxShadow: `0 0 0 1px ${
-            editingTx.type === 'income'
-              ? token.colorSuccess
-              : token.colorError
-          }`,
+          boxShadow: `0 0 0 1px ${token.colorError}`,
         }}
         styles={{ body: { padding: 8 } }}
       >
@@ -47,43 +41,23 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
             e.preventDefault();
             onSubmit();
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              onCancel();
+            }
+          }}
           style={{ width: '100%', margin: 0, padding: 0 }}
         >
           <Space vertical size={8} style={{ width: '100%' }}>
-            {/* Toggle between Expense / Income */}
-            <Radio.Group
+            <DatePicker
               size="small"
-              buttonStyle="solid"
-              optionType="button"
-              value={editingTx.type}
-              onChange={(e) => onFieldChange('type', e.target.value)}
-              style={{ width: '100%', display: 'flex' }}
-            >
-              <Radio.Button
-                value="expense"
-                style={{
-                  flex: 1,
-                  textAlign: 'center',
-                  backgroundColor: editingTx.type === 'expense' ? token.colorError : undefined,
-                  borderColor: editingTx.type === 'expense' ? token.colorError : undefined,
-                  color: editingTx.type === 'expense' ? '#ffffff' : undefined,
-                }}
-              >
-                Expense (-)
-              </Radio.Button>
-              <Radio.Button
-                value="income"
-                style={{
-                  flex: 1,
-                  textAlign: 'center',
-                  backgroundColor: editingTx.type === 'income' ? token.colorSuccess : undefined,
-                  borderColor: editingTx.type === 'income' ? token.colorSuccess : undefined,
-                  color: editingTx.type === 'income' ? '#ffffff' : undefined,
-                }}
-              >
-                Income (+)
-              </Radio.Button>
-            </Radio.Group>
+              style={{ width: '100%' }}
+              value={editingTx.date ? dayjs(editingTx.date) : dayjs()}
+              onChange={(d) => onFieldChange('date', d ? d.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'))}
+              allowClear={false}
+              format="YYYY-MM-DD"
+            />
 
             <Input
               size="small"
@@ -93,17 +67,39 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
               autoFocus
             />
 
-            <InputNumber
-              size="small"
-              placeholder="Amount"
-              style={{ width: '100%' }}
-              min={0}
-              formatter={amountFormatter}
-              parser={amountParser}
-              onKeyDown={handleAmountKeyDown}
-              value={editingTx.amount}
-              onChange={(val) => onFieldChange('amount', val)}
-            />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <InputNumber
+                size="small"
+                placeholder="Amount"
+                style={{ flex: 1 }}
+                min={0}
+                formatter={amountFormatter}
+                parser={amountParser}
+                onKeyDown={handleAmountKeyDown}
+                value={editingTx.amount}
+                onChange={(val) => onFieldChange('amount', val)}
+              />
+              <span
+                onClick={() => onFieldChange('is_paid', !editingTx.is_paid)}
+                title={editingTx.is_paid ? 'Paid (click to mark unpaid)' : 'Unpaid (click to mark paid)'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '3px 8px',
+                  borderRadius: 4,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                  transition: 'all 0.2s ease',
+                  backgroundColor: editingTx.is_paid ? token.colorPrimary : token.colorFillAlter,
+                  color: editingTx.is_paid ? '#ffffff' : token.colorTextQuaternary,
+                  border: `1px solid ${editingTx.is_paid ? token.colorPrimary : token.colorBorderSecondary}`,
+                }}
+              >
+                Paid
+              </span>
+            </div>
 
             <Input
               size="small"

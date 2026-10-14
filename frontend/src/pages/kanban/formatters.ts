@@ -1,20 +1,41 @@
 export const formatCurrency = (val: string | number) => {
   const num = Number(val);
+  if (isNaN(num)) return '0.00';
   return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 1,
     maximumFractionDigits: 2,
   }).format(num);
 };
 
+export const formatHumanAmount = (val: string | number): string => {
+  const num = Number(val);
+  if (isNaN(num)) return '0';
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+
+  if (abs >= 1_000_000_000) {
+    const formatted = (abs / 1_000_000_000).toFixed(abs >= 10_000_000_000 ? 1 : 2).replace(/\.?0+$/, '');
+    return `${sign}${formatted} Bio`;
+  }
+  if (abs >= 1_000_000) {
+    const formatted = (abs / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2).replace(/\.?0+$/, '');
+    return `${sign}${formatted} Mio`;
+  }
+  if (abs >= 1_000) {
+    const formatted = (abs / 1_000).toFixed(abs >= 10_000 ? 1 : 2).replace(/\.?0+$/, '');
+    return `${sign}${formatted} K`;
+  }
+  return `${sign}${new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+  }).format(abs)}`;
+};
+
 export const formatTransactionAmount = (val: string | number) => {
   const num = Number(val);
-  const formatted = new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 1,
     maximumFractionDigits: 2,
   }).format(Math.abs(num));
-  if (num > 0) return `+${formatted}`;
-  if (num < 0) return `-${formatted}`;
-  return formatted;
 };
 
 export const amountFormatter = (value?: number | string) => {

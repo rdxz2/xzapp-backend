@@ -1,6 +1,6 @@
 # Backend Service & Architecture Guide (`CLAUDE.md`)
 
-This guide outlines the backend architecture, service structure, API endpoints, database models, business logic (MOB and ledger chaining), and code locations for the Jajan API service. Use this lookup to instantly identify which file and class/method handles each functionality.
+This guide outlines the backend architecture, service structure, API endpoints, database models, business logic (MOB, ledger chaining, and insights aggregation), and code locations for the Jajan API service. Use this lookup to instantly identify which file and class/method handles each functionality.
 
 ---
 
@@ -9,6 +9,7 @@ This guide outlines the backend architecture, service structure, API endpoints, 
 - **Web Framework**: Django 6.x (`jajan_project`) + Django REST Framework (`djangorestframework`)
 - **Database**: PostgreSQL (`psycopg[binary]`) via Docker; SQLite fallback (`db.sqlite3`) for local testing
 - **CORS**: `django-cors-headers` allowing local Vite dev origin
+- **Architecture Pattern**: ViewSet controllers delegate heavy business calculations and file parsing to dedicated service modules under `jajan/services/`.
 
 ---
 
@@ -25,14 +26,19 @@ backend/
 │   ├── wsgi.py                 # WSGI entry point
 │   └── asgi.py                 # ASGI entry point
 └── jajan/                      # Main application module
-    ├── models.py               # Board, Category, Transaction models + MOB calculation logic
-    ├── serializers.py          # DRF Serializers, validation, and auto-sign handling
-    ├── views.py                # ViewSets (BoardViewSet with mob_data, CategoryViewSet, TransactionViewSet)
-    ├── urls.py                 # API router endpoints (/boards/, /categories/, /transactions/)
+    ├── models.py               # Board, MOB, Category, Transaction models + date calculations
+    ├── serializers.py          # DRF Serializers, validation, budget enforcement, and sign handling
+    ├── views.py                # ViewSets (BoardViewSet, MOBViewSet, CategoryViewSet, TransactionViewSet)
+    ├── urls.py                 # API router endpoints (/boards/, /mobs/, /categories/, /transactions/)
     ├── admin.py                # Django admin site configuration
     ├── apps.py                 # AppConfig declaration
     ├── migrations/             # Database migration files
-    └── tests.py                # Automated backend unit and integration tests
+    ├── tests.py                # Automated backend unit and integration tests
+    └── services/               # Dedicated domain business services
+        ├── __init__.py         # Service entry points
+        ├── mob_service.py      # Period calculation, auto-cloning categories, ledger chaining, paid/expected stats
+        ├── insight_service.py  # Multi-board & multi-MOB analytics, trend aggregations, and cycle pacing
+        └── csv_service.py      # Flexible CSV import with automatic MOB routing and CSV export
 ```
 
 ---
@@ -44,20 +50,31 @@ backend/
 - **Fields**:
   - `user`: Foreign key to `auth.User` (nullable for single-tenant mode).
   - `name`: CharField (max 100).
-  - `reset_day`: PositiveSmallIntegerField (1-28, default: 1).
-  - `initial_starting_balance`: DecimalField (default `0.00`).
+  - `income`: DecimalField (default `0.00`, default monthly income for this board).
+  - `monthly_budget`: DecimalField (default `0.00`, spending target limit per MOB).
   - `created_at`, `updated_at`: DateTimeField.
-- **Key Method**: `get_period_for_mob(mob_str: str) -> (date, date)`:
-  - If `reset_day == 1`: MOB `YYYY-MM` is the full calendar month (`YYYY-MM-01` to last day of month).
-  - If `reset_day > 1`: Period ends on `reset_day - 1` of MOB month and starts on `reset_day` of previous month (e.g. MOB `2026-02`, reset 25 -> `2026-01-25` to `2026-02-24`).
+- **Key Methods**:
+  - `get_period_for_mob(mob_str: str) -> (date, date)`: Calculates start and end dates for the calendar month.
+  - `get_mob_for_date(target_date: date) -> str`: Maps any date to its corresponding `YYYY-MM` string.
+
+### `MOB` (Month-Of-Book)
+- Represents an instance of a month period on a specific board.
+- **Fields**:
+  - `board`: ForeignKey to `Board` (`related_name='mobs'`).
+  - `mob_str`: CharField (max 7, e.g. `'2026-10'`).
+  - `start_date`, `end_date`: DateField (indexed).
+  - `income`: DecimalField (total defined income for this MOB, defaults to `board.income`).
+  - `created_at`, `updated_at`: DateTimeField.
+  - Unique together: `('board', 'mob_str')`.
 
 ### `Category`
-- Represents a grouping column within a board.
+- Represents a dynamic column within a specific MOB.
 - **Fields**:
-  - `board`: ForeignKey to `Board` (`related_name='categories'`).
+  - `mob`: ForeignKey to `MOB` (`related_name='categories'`).
   - `name`: CharField (max 100).
-  - `category_type`: TextChoices (`'income'` or `'expense'`).
   - `order`: PositiveIntegerField (for column display ordering).
+  - `monthly_budget`: DecimalField (default `0.00`, target spending limit).
+  - `created_at`: DateTimeField.
 
 ### `Transaction`
 - Represents individual monetary records assigned to a date and category.
@@ -65,41 +82,63 @@ backend/
   - `category`: ForeignKey to `Category` (`related_name='transactions'`).
   - `date`: DateField (indexed for query performance).
   - `name`: CharField (max 255).
-  - `amount`: DecimalField (stored as **positive** for income, **negative** for expenses).
+  - `amount`: DecimalField (positive for income, negative for expenses).
+  - `is_paid`: BooleanField (default `True`, denotes whether settled).
   - `note`: TextField (optional notes).
+  - `created_at`, `updated_at`: DateTimeField.
 
 ---
 
 ## 4. API Endpoints & ViewSets Lookup
 
-| Endpoint | HTTP Method | View / Action | Description & Business Logic | File & Location |
+| Endpoint | HTTP Method | View / Action | Description & Business Logic | Delegate Location |
 | :--- | :--- | :--- | :--- | :--- |
-| `/api/boards/` | `GET` | `BoardViewSet.list` | List all boards with nested category outlines | `jajan/views.py` (`BoardViewSet`) |
-| `/api/boards/` | `POST` | `BoardViewSet.create` | Create new board; automatically seeds default "Income" & "Expenses" categories | `jajan/serializers.py` (`BoardSerializer.create`) |
-| `/api/boards/{id}/` | `GET`, `PUT`, `DELETE` | `BoardViewSet` default | Retrieve, update, or delete board | `jajan/views.py` (`BoardViewSet`) |
-| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: calculates date range, ledger chained starting balance, period income/expenses, net change, ending balance, remaining percentage, and categorized transactions | `jajan/views.py` (`mob_data`) |
-| `/api/categories/` | `GET`, `POST` | `CategoryViewSet` | List categories or add dynamic custom category to a board | `jajan/views.py` (`CategoryViewSet`) |
-| `/api/categories/{id}/` | `GET`, `PUT`, `DELETE` | `CategoryViewSet` | Retrieve, update, or delete category | `jajan/views.py` (`CategoryViewSet`) |
-| `/api/transactions/` | `POST` | `TransactionViewSet.create` | Add transaction; automatically negates amount if category is expense or preserves positive if income | `jajan/serializers.py` (`TransactionSerializer.create`) |
-| `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, partial update (name, note, amount), or delete transaction | `jajan/views.py` (`TransactionViewSet`) |
-| `/api/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Update transaction `date` to a new date payload (`{ "date": "YYYY-MM-DD" }`) | `jajan/views.py` (`move_date`) |
+| `/api/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board | `BoardViewSet` |
+| `/api/boards/{id}/` | `GET`, `PATCH`, `DELETE` | `BoardViewSet` | Retrieve, update board properties, or delete board | `BoardViewSet` |
+| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: calculates dates, ledger chaining, paid ending balance, expected stats, and categorized transactions | `services/mob_service.py:get_mob_data` |
+| `/api/boards/{id}/import_csv/` | `POST` | `BoardViewSet.import_csv` | Multipart CSV upload; parses transactions and auto-assigns MOB/category | `services/csv_service.py:import_board_csv` |
+| `/api/boards/{id}/export_csv/` | `GET` | `BoardViewSet.export_csv` | Downloads CSV export of all transactions across all categories/MOBs for board | `services/csv_service.py:export_board_csv` |
+| `/api/boards/insights/` | `GET` | `BoardViewSet.insights` | Multi-board and multi-MOB analytics (trends, cumulative daily pacing, category breakdown) | `services/insight_service.py:calculate_insights` |
+| `/api/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records | `MOBViewSet` |
+| `/api/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve or update MOB defined income | `MOBViewSet` |
+| `/api/categories/` | `GET`, `POST` | `CategoryViewSet` | List categories or add category to an MOB | `CategoryViewSet` |
+| `/api/categories/{id}/` | `GET`, `PATCH`, `DELETE` | `CategoryViewSet` | Update category name/budget or delete category | `CategoryViewSet` |
+| `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV directly into a specific category | `services/csv_service.py:import_category_csv` |
+| `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates column ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
+| `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction with auto-sign assignment and budget validation | `TransactionSerializer.create` |
+| `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, note), or delete transaction | `TransactionViewSet` |
+| `/api/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Moves transaction date: `{ "date": "YYYY-MM-DD" }` | `TransactionViewSet.move_date` |
 
 ---
 
 ## 5. Key Business Logic Rules
 
-1. **Ledger Chaining Calculation (`jajan/views.py:53-59`)**:
-   - Starting balance for any MOB = `board.initial_starting_balance` + Sum of all transactions before `start_date` (`Transaction.objects.filter(category__board=board, date__lt=start_date)`).
-2. **Amount Signs & Normalization (`jajan/serializers.py:23-41`)**:
-   - Frontend passes positive amounts. `TransactionSerializer` converts amount to negative if `category.category_type == 'expense'`.
-3. **Board Seeding (`jajan/serializers.py:78-93`)**:
-   - Creating a board automatically creates two initial categories: `Income` (type income, order 0) and `Expenses` (type expense, order 1).
+1. **MOB Generation & Category Inheritance (`jajan/services/mob_service.py`)**:
+   - When a user views an MOB that does not exist:
+     - If it is the current calendar cycle (today falls within the period), it is automatically created.
+     - Otherwise, the frontend prompts the user to initialize (`auto_create=true`).
+   - Categories are cloned from the latest existing MOB on that board with identical names, orders, and monthly budgets.
+   - If no previous MOB exists, initializes a default `"Expenses"` category with budget `0.00`.
+
+2. **Ledger Chaining Calculation (`jajan/services/mob_service.py`)**:
+   - `starting_balance` = (Sum of all prior MOBs' defined incomes) + (Sum of all prior paid transactions before MOB `start_date`).
+   - Starting balance for the earliest MOB is always `0.00`.
+
+3. **Paid vs Expected Tracking (`jajan/services/mob_service.py`)**:
+   - `is_paid=True` transactions contribute to actual `total_income`, `total_expenses`, `net_change`, `ending_balance`, and `remaining_percentage`.
+   - All transactions (paid + unpaid) calculate `expected_income`, `expected_expenses`, `expected_net_change`, `expected_ending_balance`, and `expected_percentage`.
+
+4. **Category Budget Validation (`jajan/serializers.py`)**:
+   - Category budget cannot exceed unallocated MOB income.
+   - Category budget cannot be reduced below already recorded expenses for that category.
+   - Transaction expense cannot exceed the category's remaining budget.
 
 ---
 
 ## 6. Development & Test Commands
 - Run backend locally: `uv run python manage.py runserver 8000`
 - Run migrations: `uv run python manage.py migrate`
-- Create migrations: `uv run python manage.py makemigrations`
+- Create migrations: `uv run python manage.py makemigrations jajan`
 - Run test suite: `uv run python manage.py test`
+- Type / syntax check: `uv run python manage.py check`
 - Manage packages with uv: `uv add <package>` or `uv remove <package>`

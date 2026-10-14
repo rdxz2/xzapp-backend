@@ -1,4 +1,4 @@
-import type { Category } from '../types';
+import type { Category, Transaction } from '../../types';
 
 export interface ActiveFormState {
   categoryId: number;
@@ -6,6 +6,7 @@ export interface ActiveFormState {
   type: 'income' | 'expense';
   name: string;
   amount: number | null;
+  is_paid: boolean;
   note: string;
 }
 
@@ -16,6 +17,7 @@ export interface EditingTxState {
   type: 'income' | 'expense';
   name: string;
   amount: number | null;
+  is_paid: boolean;
   note: string;
 }
 
@@ -28,23 +30,26 @@ export interface KanbanBoardProps {
     name: string,
     amount: number,
     note: string,
-    type?: 'income' | 'expense'
+    type?: 'income' | 'expense',
+    is_paid?: boolean
   ) => Promise<void>;
   onEditTransaction: (
     txId: number,
     data: {
       name: string;
       amount: number;
+      is_paid?: boolean;
       note?: string;
       type?: 'income' | 'expense';
     }
   ) => Promise<void>;
   onMoveTransaction: (txId: number, targetDate: string) => Promise<void>;
   onDeleteTransaction: (txId: number) => Promise<void>;
+  onTogglePaid?: (tx: Transaction) => Promise<void>;
   onDeleteCategory: (catId: number) => Promise<void>;
   onUpdateCategory?: (
     catId: number,
-    data: { name: string; category_type?: 'income' | 'expense' }
+    data: { name: string; monthly_budget?: number }
   ) => Promise<void>;
   onReorderCategories?: (categoryIds: number[]) => Promise<void>;
   onAddCategoryClick: () => void;
