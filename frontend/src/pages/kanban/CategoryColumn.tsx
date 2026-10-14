@@ -16,6 +16,7 @@ interface CategoryColumnProps {
   columnHeight: number;
   isCatDragged: boolean;
   isCatDropTarget: boolean;
+  isMobile?: boolean;
   activeForm: ActiveFormState | null;
   editingTx: EditingTxState | null;
   activeCardRef: React.RefObject<HTMLDivElement | null>;
@@ -45,6 +46,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   columnHeight,
   isCatDragged,
   isCatDropTarget,
+  isMobile = false,
   activeForm,
   editingTx,
   activeCardRef,
@@ -109,8 +111,9 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
       onDragLeave={(e) => onCategoryDragLeave(e, category.id)}
       onDrop={(e) => onCategoryDrop(e, category.id)}
       style={{
-        width: 420,
-        minWidth: 420,
+        width: isMobile ? '100%' : 420,
+        minWidth: isMobile ? 0 : 420,
+        maxWidth: isMobile ? '100%' : 420,
         display: 'flex',
         flexDirection: 'column',
         height: columnHeight,
@@ -140,30 +143,32 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', width: '100%', gap: 6 }}>
           <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, marginRight: 8 }}>
-              <span
-                draggable
-                onDragStart={(e) => onCategoryDragStart(e, category.id)}
-                onDragEnd={onCategoryDragEnd}
-                style={{
-                  cursor: 'grab',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: token.colorTextSecondary,
-                  height: 20,
-                  width: 14,
-                  flexShrink: 0,
-                }}
-              >
-                <HolderOutlined style={{ fontSize: 13 }} />
-              </span>
+              {!isMobile && (
+                <span
+                  draggable
+                  onDragStart={(e) => onCategoryDragStart(e, category.id)}
+                  onDragEnd={onCategoryDragEnd}
+                  style={{
+                    cursor: 'grab',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: token.colorTextSecondary,
+                    height: 20,
+                    width: 14,
+                    flexShrink: 0,
+                  }}
+                >
+                  <HolderOutlined style={{ fontSize: 13 }} />
+                </span>
+              )}
               <Tooltip title={category.name}>
                 <Text
                   strong
                   ellipsis
                   style={{
                     fontSize: 15,
-                    maxWidth: 180,
+                    maxWidth: isMobile ? '100%' : 180,
                   }}
                 >
                   {category.name}

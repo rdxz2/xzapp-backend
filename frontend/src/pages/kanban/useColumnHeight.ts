@@ -16,8 +16,9 @@ export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>
       const scrollTop = scrollParent ? scrollParent.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
       const top = rect.top + scrollTop;
 
-      const bottomMargin = 24;
-      const boardPaddingBottom = 12;
+      const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+      const bottomMargin = isMobileScreen ? 12 : 24;
+      const boardPaddingBottom = isMobileScreen ? 8 : 12;
 
       const availableHeight = window.innerHeight - top - bottomMargin - boardPaddingBottom;
       setColumnHeight(Math.max(availableHeight, 200));

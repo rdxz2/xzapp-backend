@@ -1,7 +1,7 @@
 import React from 'react';
-import { Card, Typography, Dropdown, theme } from 'antd';
+import { Card, Typography, Dropdown, Button, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { CopyOutlined, DeleteOutlined, CheckOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Transaction } from '../../types';
 import { formatTransactionAmount } from './formatters';
@@ -140,6 +140,16 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             >
               Paid
             </span>
+            <Dropdown menu={{ items: menuItems }} trigger={['click']}>
+              <Button
+                type="text"
+                size="small"
+                icon={<EllipsisOutlined style={{ fontSize: 13, color: token.colorTextSecondary }} />}
+                onClick={(e) => e.stopPropagation()}
+                style={{ width: 18, height: 18, padding: 0 }}
+                aria-label="Transaction options"
+              />
+            </Dropdown>
           </div>
         </div>
       </Card>

@@ -169,7 +169,65 @@ export const Kanban: React.FC<KanbanProps> = ({
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const categories = boardMobData?.categories || [];
-  const columnHeight = useColumnHeight(boardRef, [categories]);
+  const columnHeight = useColumnHeight(boardRef, [categories, isMobile]);
+
+  // Mobile single column view state
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+
+  const activeCatId =
+    selectedCategoryId !== null && categories.some((c) => c.id === selectedCategoryId)
+      ? selectedCategoryId
+      : categories.length > 0
+      ? categories[0].id
+      : null;
+
+  const currentCatIndex = categories.findIndex((c) => c.id === activeCatId);
+  const activeCategory = categories.find((c) => c.id === activeCatId) || categories[0];
+
+  const handlePrevCategory = () => {
+    if (currentCatIndex > 0) {
+      setSelectedCategoryId(categories[currentCatIndex - 1].id);
+    }
+  };
+
+  const handleNextCategory = () => {
+    if (currentCatIndex < categories.length - 1) {
+      setSelectedCategoryId(categories[currentCatIndex + 1].id);
+    }
+  };
+
+  // Touch gesture support for mobile category swiping
+  const touchStartX = useRef<number | null>(null);
+  const touchEndX = useRef<number | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.targetTouches[0].clientX;
+    touchEndX.current = null;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    touchEndX.current = e.targetTouches[0].clientX;
+  };
+
+  const handleTouchEnd = () => {
+    if (touchStartX.current === null || touchEndX.current === null) return;
+    const distance = touchStartX.current - touchEndX.current;
+    const minSwipeDistance = 50;
+    if (distance > minSwipeDistance) {
+      handleNextCategory();
+    } else if (distance < -minSwipeDistance) {
+      handlePrevCategory();
+    }
+    touchStartX.current = null;
+    touchEndX.current = null;
+  };
+
+  const activeTabRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (isMobile && activeTabRef.current) {
+      activeTabRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }, [activeCatId, isMobile]);
 
   const totalMobIncome = boardMobData
     ? (boardMobData.stats.defined_income !== undefined
@@ -1026,73 +1084,204 @@ export const Kanban: React.FC<KanbanProps> = ({
               onUpdateMobIncome={handleUpdateMobIncome}
             />
 
-            <div
-              ref={boardRef}
-              style={{
-                display: 'flex',
-                gap: 16,
-                overflowX: 'auto',
-                paddingBottom: 12,
-                alignItems: 'flex-start',
-                scrollbarWidth: 'thin',
-                scrollbarColor: `${token.colorTextPlaceholder} transparent`,
-              }}
-            >
-              {boardMobData.categories.map((category) => {
-                const isCatDragged = draggedCatId === category.id;
-                const isCatDropTarget = dragOverCatId === category.id;
+            {isMobile ? (
+              categories.length === 0 ? (
+                <Button
+                  type="dashed"
+                  style={{
+                    width: '100%',
+                    height: 160,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  onClick={() => setIsCreateCatModalOpen(true)}
+                  icon={<PlusOutlined />}
+                >
+                  Add Category
+                </Button>
+              ) : activeCategory ? (
+                <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                  {/* Mobile Category Switcher Tab / Pill Bar */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      marginBottom: 10,
+                      width: '100%',
+                    }}
+                  >
+                    <Button
+                      size="middle"
+                      icon={<LeftOutlined />}
+                      disabled={currentCatIndex <= 0}
+                      onClick={handlePrevCategory}
+                      aria-label="Previous Category"
+                    />
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflowX: 'auto',
+                        whiteSpace: 'nowrap',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '2px 0',
+                        scrollbarWidth: 'none',
+                      }}
+                    >
+                      {categories.map((cat) => {
+                        const isSelected = cat.id === activeCatId;
+                        return (
+                          <Button
+                            key={cat.id}
+                            ref={isSelected ? (el) => { activeTabRef.current = el; } : undefined}
+                            size="small"
+                            type={isSelected ? 'primary' : 'default'}
+                            onClick={() => setSelectedCategoryId(cat.id)}
+                            style={{
+                              borderRadius: 16,
+                              fontWeight: isSelected ? 600 : 400,
+                              fontSize: 12,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {cat.name}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                    <Button
+                      size="middle"
+                      icon={<RightOutlined />}
+                      disabled={currentCatIndex >= categories.length - 1}
+                      onClick={handleNextCategory}
+                      aria-label="Next Category"
+                    />
+                    <Tooltip title="Add Category">
+                      <Button
+                        size="middle"
+                        icon={<PlusOutlined />}
+                        onClick={() => setIsCreateCatModalOpen(true)}
+                        aria-label="Add Category"
+                      />
+                    </Tooltip>
+                  </div>
 
-                return (
-                  <CategoryColumn
-                    key={category.id}
-                    category={category}
-                    columnHeight={columnHeight}
-                    isCatDragged={isCatDragged}
-                    isCatDropTarget={isCatDropTarget}
-                    activeForm={activeForm}
-                    editingTx={editingTx}
-                    activeCardRef={activeCardRef}
-                    submittingForm={submitting}
-                    submittingEdit={submittingEdit}
-                    onCategoryDragStart={handleCategoryDragStart}
-                    onCategoryDragEnd={handleCategoryDragEnd}
-                    onCategoryDragOver={handleCategoryDragOver}
-                    onCategoryDragLeave={handleCategoryDragLeave}
-                    onCategoryDrop={handleCategoryDrop}
-                    onOpenEditCategory={handleOpenEditCategory}
-                    onOpenAddForm={handleOpenAddForm}
-                    onStartEditTx={handleStartEdit}
-                    onCopyTx={handleCopyTransaction}
-                    onDeleteTx={handleDeleteTransaction}
-                    onTogglePaid={handleTogglePaid}
-                    onActiveFormFieldChange={handleActiveFormFieldChange}
-                    onEditingTxFieldChange={handleEditingTxFieldChange}
-                    onSubmitForm={handleSubmitForm}
-                    onCancelForm={handleCancelForm}
-                    onSubmitEdit={handleSubmitEdit}
-                    onCancelEdit={() => setEditingTx(null)}
-                  />
-                );
-              })}
-
-              <Button
-                type="dashed"
+                  {/* Single Mobile Column with Touch Swipe Navigation */}
+                  <div
+                    ref={boardRef}
+                    onTouchStart={handleTouchStart}
+                    onTouchMove={handleTouchMove}
+                    onTouchEnd={handleTouchEnd}
+                    style={{ width: '100%' }}
+                  >
+                    <CategoryColumn
+                      key={activeCategory.id}
+                      category={activeCategory}
+                      columnHeight={columnHeight}
+                      isCatDragged={false}
+                      isCatDropTarget={false}
+                      isMobile={true}
+                      activeForm={activeForm}
+                      editingTx={editingTx}
+                      activeCardRef={activeCardRef}
+                      submittingForm={submitting}
+                      submittingEdit={submittingEdit}
+                      onCategoryDragStart={handleCategoryDragStart}
+                      onCategoryDragEnd={handleCategoryDragEnd}
+                      onCategoryDragOver={handleCategoryDragOver}
+                      onCategoryDragLeave={handleCategoryDragLeave}
+                      onCategoryDrop={handleCategoryDrop}
+                      onOpenEditCategory={handleOpenEditCategory}
+                      onOpenAddForm={handleOpenAddForm}
+                      onStartEditTx={handleStartEdit}
+                      onCopyTx={handleCopyTransaction}
+                      onDeleteTx={handleDeleteTransaction}
+                      onTogglePaid={handleTogglePaid}
+                      onActiveFormFieldChange={handleActiveFormFieldChange}
+                      onEditingTxFieldChange={handleEditingTxFieldChange}
+                      onSubmitForm={handleSubmitForm}
+                      onCancelForm={handleCancelForm}
+                      onSubmitEdit={handleSubmitEdit}
+                      onCancelEdit={() => setEditingTx(null)}
+                    />
+                  </div>
+                </div>
+              ) : null
+            ) : (
+              <div
+                ref={boardRef}
                 style={{
-                  width: 420,
-                  minWidth: 420,
-                  height: columnHeight,
-                  maxHeight: columnHeight,
                   display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  gap: 16,
+                  overflowX: 'auto',
+                  paddingBottom: 12,
+                  alignItems: 'flex-start',
+                  scrollbarWidth: 'thin',
+                  scrollbarColor: `${token.colorTextPlaceholder} transparent`,
                 }}
-                onClick={() => setIsCreateCatModalOpen(true)}
-                icon={<PlusOutlined />}
               >
-                Add Category
-              </Button>
-            </div>
+                {boardMobData.categories.map((category) => {
+                  const isCatDragged = draggedCatId === category.id;
+                  const isCatDropTarget = dragOverCatId === category.id;
+
+                  return (
+                    <CategoryColumn
+                      key={category.id}
+                      category={category}
+                      columnHeight={columnHeight}
+                      isCatDragged={isCatDragged}
+                      isCatDropTarget={isCatDropTarget}
+                      isMobile={false}
+                      activeForm={activeForm}
+                      editingTx={editingTx}
+                      activeCardRef={activeCardRef}
+                      submittingForm={submitting}
+                      submittingEdit={submittingEdit}
+                      onCategoryDragStart={handleCategoryDragStart}
+                      onCategoryDragEnd={handleCategoryDragEnd}
+                      onCategoryDragOver={handleCategoryDragOver}
+                      onCategoryDragLeave={handleCategoryDragLeave}
+                      onCategoryDrop={handleCategoryDrop}
+                      onOpenEditCategory={handleOpenEditCategory}
+                      onOpenAddForm={handleOpenAddForm}
+                      onStartEditTx={handleStartEdit}
+                      onCopyTx={handleCopyTransaction}
+                      onDeleteTx={handleDeleteTransaction}
+                      onTogglePaid={handleTogglePaid}
+                      onActiveFormFieldChange={handleActiveFormFieldChange}
+                      onEditingTxFieldChange={handleEditingTxFieldChange}
+                      onSubmitForm={handleSubmitForm}
+                      onCancelForm={handleCancelForm}
+                      onSubmitEdit={handleSubmitEdit}
+                      onCancelEdit={() => setEditingTx(null)}
+                    />
+                  );
+                })}
+
+                <Button
+                  type="dashed"
+                  style={{
+                    width: 420,
+                    minWidth: 420,
+                    height: columnHeight,
+                    maxHeight: columnHeight,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  onClick={() => setIsCreateCatModalOpen(true)}
+                  icon={<PlusOutlined />}
+                >
+                  Add Category
+                </Button>
+              </div>
+            )}
           </>
         ) : (
           <div style={{ textAlign: 'center', padding: 50 }}>
