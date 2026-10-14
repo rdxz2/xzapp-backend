@@ -83,3 +83,22 @@ html, body, #root {
   top: 72px !important;
 }
 
+/* Responsive Sider & Mobile Header */
+@media (max-width: 767px) {
+  .app-desktop-sider {
+    display: none !important;
+  }
+  .app-mobile-header {
+    display: flex !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .app-desktop-sider {
+    display: block !important;
+  }
+  .app-mobile-header {
+    display: none !important;
+  }
+}
+

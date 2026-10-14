@@ -9,6 +9,8 @@ import {
   Tooltip,
   Button,
   Result,
+  Drawer,
+  Grid,
   App as AntdApp,
   theme as antdTheme,
   message as antdStaticMessage,
@@ -19,6 +21,7 @@ import {
   UserOutlined,
   CalendarOutlined,
   BarChartOutlined,
+  MenuOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Board } from './types';
@@ -31,8 +34,158 @@ antdStaticMessage.config({
   maxCount: 3,
 });
 
-const { Sider, Content } = Layout;
+const { Sider, Content, Header } = Layout;
 const { Title, Text } = Typography;
+const { useBreakpoint } = Grid;
+
+interface SidebarContentProps {
+  isDarkMode: boolean;
+  setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
+  currentRoute: 'kanban' | 'dashboard' | 'not_found';
+  onNavigate: (route: 'kanban' | 'dashboard') => void;
+  onCloseDrawer?: () => void;
+}
+
+function SidebarContent({
+  isDarkMode,
+  setIsDarkMode,
+  currentRoute,
+  onNavigate,
+  onCloseDrawer,
+}: SidebarContentProps) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        width: '100%',
+        background: isDarkMode ? '#141414' : '#ffffff',
+      }}
+    >
+      {/* Brand Header */}
+      <div
+        style={{
+          padding: '16px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderBottom: isDarkMode ? '1px solid #262626' : '1px solid #f5f5f5',
+        }}
+      >
+        <div
+          style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+          onClick={() => {
+            onNavigate('kanban');
+            onCloseDrawer?.();
+          }}
+        >
+          <div
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 8,
+              background: '#1677ff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#fff',
+              fontWeight: 700,
+              fontSize: 16,
+            }}
+          >
+            J
+          </div>
+          <div>
+            <Title level={4} style={{ margin: 0, fontSize: 16, lineHeight: 1.2 }}>
+              Jajan
+            </Title>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              Expense Tracker
+            </Text>
+          </div>
+        </div>
+        <Switch
+          checkedChildren={<BulbFilled />}
+          unCheckedChildren={<MoonOutlined />}
+          checked={isDarkMode}
+          onChange={setIsDarkMode}
+        />
+      </div>
+
+      {/* Navigation Menu */}
+      <div style={{ flex: 1, padding: '12px 8px', overflowY: 'auto' }}>
+        <div style={{ padding: '4px 12px 8px' }}>
+          <Text
+            type="secondary"
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: 0.5,
+              textTransform: 'uppercase',
+            }}
+          >
+            Menu
+          </Text>
+        </div>
+        <Menu
+          mode="inline"
+          selectedKeys={[currentRoute]}
+          onSelect={({ key }) => {
+            onNavigate(key as 'kanban' | 'dashboard');
+            onCloseDrawer?.();
+          }}
+          style={{ borderRight: 0 }}
+          items={[
+            {
+              key: 'kanban',
+              icon: <CalendarOutlined />,
+              label: 'Kanban',
+            },
+            {
+              key: 'dashboard',
+              icon: <BarChartOutlined />,
+              label: 'Dashboard',
+            },
+          ]}
+        />
+      </div>
+
+      {/* User Profile Section at bottom */}
+      <div
+        style={{
+          padding: '14px 16px',
+          borderTop: isDarkMode ? '1px solid #262626' : '1px solid #f0f0f0',
+          background: isDarkMode ? '#1a1a1a' : '#fafafa',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' }}>
+          <Avatar
+            size="default"
+            icon={<UserOutlined />}
+            style={{ backgroundColor: '#1677ff', flexShrink: 0 }}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <Text strong ellipsis style={{ fontSize: 13, lineHeight: 1.3 }}>
+              Demo User
+            </Text>
+            <Text type="secondary" ellipsis style={{ fontSize: 11 }}>
+              Free plan
+            </Text>
+          </div>
+        </div>
+        <Tooltip title="Sign out (available with login feature)">
+          <Button type="text" size="small" disabled style={{ fontSize: 12 }}>
+            Sign out
+          </Button>
+        </Tooltip>
+      </div>
+    </div>
+  );
+}
 
 function MainLayout({
   isDarkMode,
@@ -42,6 +195,9 @@ function MainLayout({
   setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
   const { message } = AntdApp.useApp();
+  const screens = useBreakpoint();
+  const isMobile = screens.md === false;
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   // Simple router based on window.location.pathname
   const getCurrentRoute = (): 'kanban' | 'dashboard' | 'not_found' => {
@@ -109,7 +265,7 @@ function MainLayout({
         colorScheme: isDarkMode ? 'dark' : 'light',
       }}
     >
-      {/* Left Side Menu Bar */}
+      {/* Desktop Left Side Menu Bar */}
       <Sider
         width={240}
         theme={isDarkMode ? 'dark' : 'light'}
@@ -119,45 +275,88 @@ function MainLayout({
           height: '100vh',
           maxHeight: '100vh',
         }}
-        className="app-sider"
+        className="app-sider app-desktop-sider"
       >
-        {/* Brand Header */}
-        <div
+        <SidebarContent
+          isDarkMode={isDarkMode}
+          setIsDarkMode={setIsDarkMode}
+          currentRoute={currentRoute}
+          onNavigate={navigateTo}
+        />
+      </Sider>
+
+      {/* Mobile Off-Canvas Drawer */}
+      <Drawer
+        open={mobileDrawerOpen}
+        onClose={() => setMobileDrawerOpen(false)}
+        placement="left"
+        width={260}
+        closable={false}
+        styles={{
+          body: {
+            padding: 0,
+            overflow: 'hidden',
+            background: isDarkMode ? '#141414' : '#ffffff',
+          },
+        }}
+      >
+        <SidebarContent
+          isDarkMode={isDarkMode}
+          setIsDarkMode={setIsDarkMode}
+          currentRoute={currentRoute}
+          onNavigate={navigateTo}
+          onCloseDrawer={() => setMobileDrawerOpen(false)}
+        />
+      </Drawer>
+
+      {/* Main Content Area */}
+      <Layout style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        {/* Mobile Top Header (hidden on desktop via CSS & responsive state) */}
+        <Header
+          className="app-mobile-header"
           style={{
-            padding: '16px 20px',
-            display: 'flex',
+            height: 52,
+            padding: '0 12px 0 8px',
+            lineHeight: '52px',
+            background: isDarkMode ? '#141414' : '#ffffff',
+            borderBottom: isDarkMode ? '1px solid #262626' : '1px solid #f0f0f0',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: isDarkMode ? '1px solid #262626' : '1px solid #f5f5f5',
+            zIndex: 10,
+            flexShrink: 0,
           }}
         >
-          <div
-            style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
-            onClick={() => navigateTo('kanban')}
-          >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Button
+              type="text"
+              icon={<MenuOutlined style={{ fontSize: 18 }} />}
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Open navigation menu"
+              style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            />
             <div
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                background: '#1677ff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#fff',
-                fontWeight: 700,
-                fontSize: 16,
-              }}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+              onClick={() => navigateTo('kanban')}
             >
-              J
-            </div>
-            <div>
-              <Title level={4} style={{ margin: 0, fontSize: 16, lineHeight: 1.2 }}>
+              <div
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 6,
+                  background: '#1677ff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#fff',
+                  fontWeight: 700,
+                  fontSize: 14,
+                }}
+              >
+                J
+              </div>
+              <Title level={4} style={{ margin: 0, fontSize: 16 }}>
                 Jajan
               </Title>
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                Expense Tracker
-              </Text>
             </div>
           </div>
           <Switch
@@ -166,79 +365,8 @@ function MainLayout({
             checked={isDarkMode}
             onChange={setIsDarkMode}
           />
-        </div>
+        </Header>
 
-        {/* Navigation Menu */}
-        <div style={{ flex: 1, padding: '12px 8px', overflowY: 'auto' }}>
-          <div style={{ padding: '4px 12px 8px' }}>
-            <Text
-              type="secondary"
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                letterSpacing: 0.5,
-                textTransform: 'uppercase',
-              }}
-            >
-              Menu
-            </Text>
-          </div>
-          <Menu
-            mode="inline"
-            selectedKeys={[currentRoute]}
-            onSelect={({ key }) => navigateTo(key as 'kanban' | 'dashboard')}
-            style={{ borderRight: 0 }}
-            items={[
-              {
-                key: 'kanban',
-                icon: <CalendarOutlined />,
-                label: 'Kanban',
-              },
-              {
-                key: 'dashboard',
-                icon: <BarChartOutlined />,
-                label: 'Dashboard',
-              },
-            ]}
-          />
-        </div>
-
-        {/* User Profile Section at bottom */}
-        <div
-          style={{
-            padding: '14px 16px',
-            borderTop: isDarkMode ? '1px solid #262626' : '1px solid #f0f0f0',
-            background: isDarkMode ? '#1a1a1a' : '#fafafa',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' }}>
-            <Avatar
-              size="default"
-              icon={<UserOutlined />}
-              style={{ backgroundColor: '#1677ff', flexShrink: 0 }}
-            />
-            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-              <Text strong ellipsis style={{ fontSize: 13, lineHeight: 1.3 }}>
-                Demo User
-              </Text>
-              <Text type="secondary" ellipsis style={{ fontSize: 11 }}>
-                Free plan
-              </Text>
-            </div>
-          </div>
-          <Tooltip title="Sign out (available with login feature)">
-            <Button type="text" size="small" disabled style={{ fontSize: 12 }}>
-              Sign out
-            </Button>
-          </Tooltip>
-        </div>
-      </Sider>
-
-      {/* Main Content Area */}
-      <Layout style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         {currentRoute === 'kanban' ? (
           <Kanban
             boards={boards}
@@ -250,7 +378,7 @@ function MainLayout({
             isDarkMode={isDarkMode}
           />
         ) : currentRoute === 'dashboard' ? (
-          <Content style={{ padding: 24, overflowY: 'auto', flex: 1 }}>
+          <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
             <Dashboard
               boards={boards}
               selectedBoardId={selectedBoardId}
@@ -261,7 +389,7 @@ function MainLayout({
         ) : (
           <Content
             style={{
-              padding: 24,
+              padding: isMobile ? 12 : 24,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
