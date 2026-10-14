@@ -1162,6 +1162,19 @@ export const Kanban: React.FC<KanbanProps> = ({
                           </Button>
                         );
                       })}
+                      <Button
+                        size="small"
+                        type="dashed"
+                        icon={<PlusOutlined />}
+                        onClick={() => setIsCreateCatModalOpen(true)}
+                        style={{
+                          borderRadius: 16,
+                          fontSize: 12,
+                          flexShrink: 0,
+                        }}
+                      >
+                        Add
+                      </Button>
                     </div>
                     <Button
                       size="small"
@@ -1170,14 +1183,6 @@ export const Kanban: React.FC<KanbanProps> = ({
                       onClick={handleNextCategory}
                       aria-label="Next Category"
                     />
-                    <Tooltip title="Add Category">
-                      <Button
-                        size="small"
-                        icon={<PlusOutlined />}
-                        onClick={() => setIsCreateCatModalOpen(true)}
-                        aria-label="Add Category"
-                      />
-                    </Tooltip>
                   </div>
 
                   {/* Single Mobile Column with Touch Swipe Navigation */}
