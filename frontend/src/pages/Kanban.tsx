@@ -13,6 +13,7 @@ import {
   Dropdown,
   App as AntdApp,
   theme as antdTheme,
+  Grid,
 } from 'antd';
 import {
   PlusOutlined,
@@ -55,6 +56,7 @@ import type {
 
 const { Content } = Layout;
 const { Text } = Typography;
+const { useBreakpoint } = Grid;
 
 export interface KanbanProps {
   boards: Board[];
@@ -77,6 +79,8 @@ export const Kanban: React.FC<KanbanProps> = ({
 }) => {
   const { message } = AntdApp.useApp();
   const { token } = antdTheme.useToken();
+  const screens = useBreakpoint();
+  const isMobile = screens.md === false;
 
   const [boardMobData, setBoardMobData] = useState<BoardMobData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -766,148 +770,249 @@ export const Kanban: React.FC<KanbanProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* Main Kanban Content Area */}
-      <Content style={{ padding: 24, overflowY: 'auto', flex: 1 }}>
+      <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
         {/* Navigation & Controls Section */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv"
+          style={{ display: 'none' }}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              await handleImportBoardCsv(file);
+              e.target.value = '';
+            }
+          }}
+        />
+
         <Card
           size="small"
           style={{ marginBottom: 16 }}
           styles={{
             body: {
-              padding: '12px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 16,
+              padding: isMobile ? '10px 12px' : '12px 16px',
             },
           }}
         >
-          {/* Left Controls: Board Selector & MOB Navigator */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <Space size={8} align="center">
-              <Text strong style={{ fontSize: 13 }}>
-                Board:
-              </Text>
-              <Select
-                style={{ minWidth: 160 }}
-                value={selectedBoardId}
-                onChange={(val) => setSelectedBoardId(val)}
-                placeholder="Select board"
-                options={boards.map((b) => ({
-                  label: b.name,
-                  value: b.id,
-                }))}
-              />
-              <Tooltip title="Create new board">
-                <Button
-                  icon={<PlusOutlined />}
-                  onClick={() => setIsCreateBoardModalOpen(true)}
+          {isMobile ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+              {/* Mobile Row 1: Board Selector + Add + Edit + More (Import/Export) */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+                <Select
+                  style={{ flex: 1, minWidth: 0 }}
+                  value={selectedBoardId}
+                  onChange={(val) => setSelectedBoardId(val)}
+                  placeholder="Select board"
+                  options={boards.map((b) => ({
+                    label: b.name,
+                    value: b.id,
+                  }))}
                 />
-              </Tooltip>
-              <Tooltip title="Edit board settings">
-                <Button
-                  icon={<EditOutlined />}
-                  disabled={!selectedBoardId}
-                  onClick={handleOpenEditBoard}
-                />
-              </Tooltip>
-            </Space>
+                <Tooltip title="Create new board">
+                  <Button
+                    icon={<PlusOutlined />}
+                    onClick={() => setIsCreateBoardModalOpen(true)}
+                  />
+                </Tooltip>
+                <Tooltip title="Edit board settings">
+                  <Button
+                    icon={<EditOutlined />}
+                    disabled={!selectedBoardId}
+                    onClick={handleOpenEditBoard}
+                  />
+                </Tooltip>
+                <Dropdown
+                  menu={{
+                    items: [
+                      {
+                        key: 'import-csv',
+                        icon: <UploadOutlined />,
+                        label: 'Import CSV',
+                        disabled: !selectedBoardId || importLoading,
+                        onClick: () => fileInputRef.current?.click(),
+                      },
+                      {
+                        key: 'download-sample',
+                        icon: <DownloadOutlined />,
+                        label: 'Download Sample CSV',
+                        onClick: downloadSampleCsv,
+                      },
+                      {
+                        key: 'export-transactions',
+                        icon: <DownloadOutlined />,
+                        label: 'Export All Transactions',
+                        disabled: !selectedBoardId || exportLoading,
+                        onClick: handleExportBoardCsv,
+                      },
+                    ],
+                  }}
+                  placement="bottomRight"
+                >
+                  <Button icon={<EllipsisOutlined />} aria-label="More options" />
+                </Dropdown>
+              </div>
 
+              {/* Mobile Row 2: MOB Navigator */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+                <Button
+                  size="middle"
+                  icon={<LeftOutlined />}
+                  onClick={handlePrevMob}
+                  aria-label="Previous Month"
+                />
+                <DatePicker
+                  picker="month"
+                  value={dayjs(selectedMob, 'YYYY-MM')}
+                  onChange={(date) => {
+                    if (date) {
+                      setSelectedMob(date.format('YYYY-MM'));
+                    }
+                  }}
+                  format="YYYY MMM"
+                  allowClear={false}
+                  style={{ flex: 1, minWidth: 0, textAlign: 'center' }}
+                />
+                <Button
+                  size="middle"
+                  icon={<RightOutlined />}
+                  onClick={handleNextMob}
+                  aria-label="Next Month"
+                />
+                <Button
+                  size="middle"
+                  disabled={selectedMob === dayjs().format('YYYY-MM')}
+                  onClick={() => setSelectedMob(dayjs().format('YYYY-MM'))}
+                >
+                  Current
+                </Button>
+              </div>
+            </div>
+          ) : (
             <div
               style={{
-                width: 1,
-                height: 24,
-                background: isDarkMode ? '#303030' : '#e8e8e8',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 16,
+                width: '100%',
               }}
-            />
+            >
+              {/* Left Controls: Board Selector & MOB Navigator */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <Space size={8} align="center">
+                  <Text strong style={{ fontSize: 13 }}>
+                    Board:
+                  </Text>
+                  <Select
+                    style={{ minWidth: 160 }}
+                    value={selectedBoardId}
+                    onChange={(val) => setSelectedBoardId(val)}
+                    placeholder="Select board"
+                    options={boards.map((b) => ({
+                      label: b.name,
+                      value: b.id,
+                    }))}
+                  />
+                  <Tooltip title="Create new board">
+                    <Button
+                      icon={<PlusOutlined />}
+                      onClick={() => setIsCreateBoardModalOpen(true)}
+                    />
+                  </Tooltip>
+                  <Tooltip title="Edit board settings">
+                    <Button
+                      icon={<EditOutlined />}
+                      disabled={!selectedBoardId}
+                      onClick={handleOpenEditBoard}
+                    />
+                  </Tooltip>
+                </Space>
 
-            <Space size={6} align="center">
-              <Text strong style={{ fontSize: 13 }}>
-                MOB:
-              </Text>
-              <Button
-                size="middle"
-                icon={<LeftOutlined />}
-                onClick={handlePrevMob}
-                aria-label="Previous Month"
-              />
-              <DatePicker
-                picker="month"
-                value={dayjs(selectedMob, 'YYYY-MM')}
-                onChange={(date) => {
-                  if (date) {
-                    setSelectedMob(date.format('YYYY-MM'));
-                  }
-                }}
-                format="YYYY MMM"
-                allowClear={false}
-                style={{ width: 130, textAlign: 'center' }}
-              />
-              <Button
-                size="middle"
-                icon={<RightOutlined />}
-                onClick={handleNextMob}
-                aria-label="Next Month"
-              />
-              <Button
-                size="middle"
-                disabled={selectedMob === dayjs().format('YYYY-MM')}
-                onClick={() => setSelectedMob(dayjs().format('YYYY-MM'))}
-              >
-                Current
-              </Button>
-            </Space>
-          </div>
+                <div
+                  style={{
+                    width: 1,
+                    height: 24,
+                    background: isDarkMode ? '#303030' : '#e8e8e8',
+                  }}
+                />
 
-          {/* Right Controls: Import/Export */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv"
-              style={{ display: 'none' }}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  await handleImportBoardCsv(file);
-                  e.target.value = '';
-                }
-              }}
-            />
+                <Space size={6} align="center">
+                  <Text strong style={{ fontSize: 13 }}>
+                    MOB:
+                  </Text>
+                  <Button
+                    size="middle"
+                    icon={<LeftOutlined />}
+                    onClick={handlePrevMob}
+                    aria-label="Previous Month"
+                  />
+                  <DatePicker
+                    picker="month"
+                    value={dayjs(selectedMob, 'YYYY-MM')}
+                    onChange={(date) => {
+                      if (date) {
+                        setSelectedMob(date.format('YYYY-MM'));
+                      }
+                    }}
+                    format="YYYY MMM"
+                    allowClear={false}
+                    style={{ width: 130, textAlign: 'center' }}
+                  />
+                  <Button
+                    size="middle"
+                    icon={<RightOutlined />}
+                    onClick={handleNextMob}
+                    aria-label="Next Month"
+                  />
+                  <Button
+                    size="middle"
+                    disabled={selectedMob === dayjs().format('YYYY-MM')}
+                    onClick={() => setSelectedMob(dayjs().format('YYYY-MM'))}
+                  >
+                    Current
+                  </Button>
+                </Space>
+              </div>
 
-            <Space.Compact>
-              <Button
-                icon={<UploadOutlined />}
-                loading={importLoading}
-                disabled={!selectedBoardId}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Import
-              </Button>
-              <Dropdown
-                menu={{
-                  items: [
-                    {
-                      key: 'download-sample',
-                      icon: <DownloadOutlined />,
-                      label: 'Download Sample CSV',
-                      onClick: downloadSampleCsv,
-                    },
-                    {
-                      key: 'export-transactions',
-                      icon: <DownloadOutlined />,
-                      label: 'Export All Transactions',
-                      disabled: !selectedBoardId || exportLoading,
-                      onClick: handleExportBoardCsv,
-                    },
-                  ],
-                }}
-                placement="bottomRight"
-              >
-                <Button icon={<EllipsisOutlined />} aria-label="More import options" />
-              </Dropdown>
-            </Space.Compact>
-          </div>
+              {/* Right Controls: Import/Export */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                <Space.Compact>
+                  <Button
+                    icon={<UploadOutlined />}
+                    loading={importLoading}
+                    disabled={!selectedBoardId}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Import
+                  </Button>
+                  <Dropdown
+                    menu={{
+                      items: [
+                        {
+                          key: 'download-sample',
+                          icon: <DownloadOutlined />,
+                          label: 'Download Sample CSV',
+                          onClick: downloadSampleCsv,
+                        },
+                        {
+                          key: 'export-transactions',
+                          icon: <DownloadOutlined />,
+                          label: 'Export All Transactions',
+                          disabled: !selectedBoardId || exportLoading,
+                          onClick: handleExportBoardCsv,
+                        },
+                      ],
+                    }}
+                    placement="bottomRight"
+                  >
+                    <Button icon={<EllipsisOutlined />} aria-label="More import options" />
+                  </Dropdown>
+                </Space.Compact>
+              </div>
+            </div>
+          )}
         </Card>
         {loading && !boardMobData ? (
           <div style={{ textAlign: 'center', padding: 50 }}>
