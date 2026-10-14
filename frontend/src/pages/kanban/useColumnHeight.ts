@@ -3,7 +3,8 @@ import { useState, useLayoutEffect } from 'react';
 export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>, deps: React.DependencyList = []) {
   const [columnHeight, setColumnHeight] = useState<number>(() => {
     if (typeof window !== 'undefined') {
-      return Math.max(window.innerHeight - 260, 250);
+      const isMobile = window.innerWidth < 768;
+      return isMobile ? Math.round(window.innerHeight * 0.72) : Math.max(window.innerHeight - 260, 250);
     }
     return 500;
   });
@@ -20,8 +21,9 @@ export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>
       const bottomMargin = isMobileScreen ? 12 : 24;
       const boardPaddingBottom = isMobileScreen ? 8 : 12;
 
+      const targetMinHeight = isMobileScreen ? Math.round(window.innerHeight * 0.72) : 200;
       const availableHeight = window.innerHeight - top - bottomMargin - boardPaddingBottom;
-      setColumnHeight(Math.max(availableHeight, 200));
+      setColumnHeight(Math.max(availableHeight, targetMinHeight));
     };
 
     updateColumnHeight();

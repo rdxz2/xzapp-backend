@@ -31,7 +31,12 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
   const isMobile = !isDesktop && !isTablet;
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
   const [incomeSubmitting, setIncomeSubmitting] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth < 768;
+    }
+    return false;
+  });
 
   const startingBalance = Number(stats.starting_balance);
   const totalIncome = stats.defined_income !== undefined ? Number(stats.defined_income) : Number(stats.total_income);
@@ -107,10 +112,10 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
       {isMobile && isCollapsed ? (
         <Card
           size="small"
-          style={{ marginBottom: 12 }}
+          style={{ marginBottom: 8 }}
           styles={{
             body: {
-              padding: '8px 12px',
+              padding: '6px 10px',
             },
           }}
         >
@@ -130,6 +135,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                 icon={<DownOutlined style={{ fontSize: 12 }} />}
                 onClick={() => setIsCollapsed(false)}
                 aria-label="Expand stats banner"
+                style={{ width: 22, height: 22, padding: 0 }}
               />
             </Tooltip>
           </div>
@@ -137,10 +143,10 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
       ) : (
         <Card
           size="small"
-          style={{ marginBottom: isMobile ? 12 : 20 }}
+          style={{ marginBottom: isMobile ? 8 : 20 }}
           styles={{
             body: {
-              padding: isMobile ? '10px 12px' : '16px 20px',
+              padding: isMobile ? '8px 10px' : '16px 20px',
             },
           }}
         >

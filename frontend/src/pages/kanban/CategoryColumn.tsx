@@ -128,12 +128,12 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
       }}
       styles={{
         header: {
-          padding: 12,
+          padding: isMobile ? '8px 10px' : 12,
           minHeight: 'auto',
         },
         body: {
           overflowY: 'auto',
-          padding: 12,
+          padding: isMobile ? '8px 10px' : 12,
           flex: 1,
           scrollbarWidth: 'thin',
           scrollbarColor: `${token.colorTextPlaceholder} ${token.colorBgContainer}`,
@@ -253,7 +253,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           onClick={() => onOpenAddForm(category.id)}
           style={{
             width: '100%',
-            marginBottom: 10,
+            marginBottom: isMobile ? 6 : 10,
             borderRadius: 6,
           }}
         >

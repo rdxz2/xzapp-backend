@@ -846,18 +846,19 @@ export const Kanban: React.FC<KanbanProps> = ({
 
         <Card
           size="small"
-          style={{ marginBottom: 16 }}
+          style={{ marginBottom: isMobile ? 8 : 16 }}
           styles={{
             body: {
-              padding: isMobile ? '10px 12px' : '12px 16px',
+              padding: isMobile ? '6px 10px' : '12px 16px',
             },
           }}
         >
           {isMobile ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
               {/* Mobile Row 1: Board Selector + Add + Edit + More (Import/Export) */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
                 <Select
+                  size="small"
                   style={{ flex: 1, minWidth: 0 }}
                   value={selectedBoardId}
                   onChange={(val) => setSelectedBoardId(val)}
@@ -869,12 +870,14 @@ export const Kanban: React.FC<KanbanProps> = ({
                 />
                 <Tooltip title="Create new board">
                   <Button
+                    size="small"
                     icon={<PlusOutlined />}
                     onClick={() => setIsCreateBoardModalOpen(true)}
                   />
                 </Tooltip>
                 <Tooltip title="Edit board settings">
                   <Button
+                    size="small"
                     icon={<EditOutlined />}
                     disabled={!selectedBoardId}
                     onClick={handleOpenEditBoard}
@@ -907,19 +910,20 @@ export const Kanban: React.FC<KanbanProps> = ({
                   }}
                   placement="bottomRight"
                 >
-                  <Button icon={<EllipsisOutlined />} aria-label="More options" />
+                  <Button size="small" icon={<EllipsisOutlined />} aria-label="More options" />
                 </Dropdown>
               </div>
 
               {/* Mobile Row 2: MOB Navigator */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
                 <Button
-                  size="middle"
+                  size="small"
                   icon={<LeftOutlined />}
                   onClick={handlePrevMob}
                   aria-label="Previous Month"
                 />
                 <DatePicker
+                  size="small"
                   picker="month"
                   value={dayjs(selectedMob, 'YYYY-MM')}
                   onChange={(date) => {
@@ -932,13 +936,13 @@ export const Kanban: React.FC<KanbanProps> = ({
                   style={{ flex: 1, minWidth: 0, textAlign: 'center' }}
                 />
                 <Button
-                  size="middle"
+                  size="small"
                   icon={<RightOutlined />}
                   onClick={handleNextMob}
                   aria-label="Next Month"
                 />
                 <Button
-                  size="middle"
+                  size="small"
                   disabled={selectedMob === dayjs().format('YYYY-MM')}
                   onClick={() => setSelectedMob(dayjs().format('YYYY-MM'))}
                 >
@@ -1109,12 +1113,17 @@ export const Kanban: React.FC<KanbanProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       gap: 6,
-                      marginBottom: 10,
+                      marginBottom: 8,
                       width: '100%',
+                      position: 'sticky',
+                      top: 0,
+                      zIndex: 5,
+                      background: token.colorBgLayout,
+                      padding: '4px 0',
                     }}
                   >
                     <Button
-                      size="middle"
+                      size="small"
                       icon={<LeftOutlined />}
                       disabled={currentCatIndex <= 0}
                       onClick={handlePrevCategory}
@@ -1155,7 +1164,7 @@ export const Kanban: React.FC<KanbanProps> = ({
                       })}
                     </div>
                     <Button
-                      size="middle"
+                      size="small"
                       icon={<RightOutlined />}
                       disabled={currentCatIndex >= categories.length - 1}
                       onClick={handleNextCategory}
@@ -1163,7 +1172,7 @@ export const Kanban: React.FC<KanbanProps> = ({
                     />
                     <Tooltip title="Add Category">
                       <Button
-                        size="middle"
+                        size="small"
                         icon={<PlusOutlined />}
                         onClick={() => setIsCreateCatModalOpen(true)}
                         aria-label="Add Category"
