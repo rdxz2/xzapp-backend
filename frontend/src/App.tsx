@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   ConfigProvider,
   Layout,
@@ -25,7 +25,6 @@ import {
   SettingOutlined,
   LogoutOutlined,
 } from '@ant-design/icons';
-import dayjs from 'dayjs';
 import type { Board } from './types';
 import { getBoards } from './api';
 import { Kanban } from './pages/Kanban';
@@ -34,6 +33,7 @@ import { Settings } from './pages/Settings';
 import { SettingsProvider } from './components/SettingsProvider';
 import { AmountModeProvider } from './components/AmountModeProvider';
 import { useFeedback } from './hooks/useFeedback';
+import { defaultMob, getLastBoardId, isKanbanPath, kanbanPath, parseKanbanPath } from './utils/kanbanLocation';
 
 antdStaticMessage.config({
   top: 72,
@@ -229,7 +229,7 @@ function MainLayout({
   // Simple router based on window.location.pathname
   const getCurrentRoute = (): Route | 'not_found' => {
     const path = window.location.pathname;
-    if (path === '/' || path === '/kanban') {
+    if (isKanbanPath(path)) {
       return 'kanban';
     }
     if (path === '/dashboard') {
@@ -243,20 +243,58 @@ function MainLayout({
 
   const [currentRoute, setCurrentRoute] = useState<Route | 'not_found'>(getCurrentRoute);
   const [boards, setBoards] = useState<Board[]>([]);
-  const [selectedBoardId, setSelectedBoardId] = useState<number | null>(null);
-  const [selectedMob, setSelectedMob] = useState<string>(dayjs().format('YYYY-MM'));
+  // Initial board/month come from the URL (`/kanban/<boardId>/<mob>`), else the last viewed ones on this device
+  const [selectedBoardId, setSelectedBoardId] = useState<number | null>(
+    () => parseKanbanPath(window.location.pathname)?.boardId ?? getLastBoardId()
+  );
+  const [selectedMob, setSelectedMob] = useState<string>(() => {
+    const fromUrl = parseKanbanPath(window.location.pathname);
+    return fromUrl?.mob ?? defaultMob(fromUrl?.boardId ?? getLastBoardId());
+  });
+  // Only pass a board that exists (the URL or storage may name a deleted one); falls back to the first board
+  const activeBoardId = boards.some((b) => b.id === selectedBoardId) ? selectedBoardId : (boards[0]?.id ?? null);
+  // Set when the next URL sync should replace the history entry instead of pushing one
+  const replaceUrlRef = useRef(false);
 
-  // Sync route changes via popstate (browser back/forward)
+  // Sync route and Kanban selection from the URL on browser back/forward
   useEffect(() => {
     const handlePopState = () => {
       setCurrentRoute(getCurrentRoute());
+      const fromUrl = parseKanbanPath(window.location.pathname);
+      if (fromUrl) {
+        setSelectedBoardId(fromUrl.boardId);
+        if (fromUrl.mob) setSelectedMob(fromUrl.mob);
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // Keep the Kanban URL on the selected board and month. Incomplete or invalid URLs (`/`, `/kanban`,
+  // unknown board, malformed month) and redirects replace the history entry; user navigation pushes one.
+  useEffect(() => {
+    if (currentRoute !== 'kanban' || !activeBoardId) return;
+    const target = kanbanPath(activeBoardId, selectedMob);
+    const path = window.location.pathname;
+    const replace = replaceUrlRef.current;
+    replaceUrlRef.current = false;
+    if (path === target) return;
+    const fromUrl = parseKanbanPath(path);
+    const urlWasValid = !!fromUrl?.mob && boards.some((b) => b.id === fromUrl.boardId);
+    if (replace || !urlWasValid) {
+      window.history.replaceState({}, '', target);
+    } else {
+      window.history.pushState({}, '', target);
+    }
+  }, [currentRoute, activeBoardId, selectedMob, boards]);
+
+  const replaceSelectedMob = useCallback((mob: string) => {
+    replaceUrlRef.current = true;
+    setSelectedMob(mob);
+  }, []);
+
   const navigateTo = (route: Route) => {
-    const targetPath = `/${route}`;
+    const targetPath = route === 'kanban' && activeBoardId ? kanbanPath(activeBoardId, selectedMob) : `/${route}`;
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
@@ -408,17 +446,18 @@ function MainLayout({
         {currentRoute === 'kanban' ? (
           <Kanban
             boards={boards}
-            selectedBoardId={selectedBoardId}
+            selectedBoardId={activeBoardId}
             setSelectedBoardId={setSelectedBoardId}
             selectedMob={selectedMob}
             setSelectedMob={setSelectedMob}
+            replaceSelectedMob={replaceSelectedMob}
             onBoardsChange={loadBoards}
           />
         ) : currentRoute === 'dashboard' ? (
           <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
             <Dashboard
               boards={boards}
-              selectedBoardId={selectedBoardId}
+              selectedBoardId={activeBoardId}
               selectedMob={selectedMob}
               isDarkMode={isDarkMode}
             />

@@ -10,7 +10,7 @@ This guide outlines the frontend architecture, file structure, component hierarc
 - **Styling Paradigm**: Pure Ant Design standard components and Design Tokens via `theme.useToken()`. No raw CSS hacking; global styles in `src/index.css` configure base resets. Supports dark mode toggle via `antdTheme.darkAlgorithm`.
 - **Date Management**: Day.js (`dayjs`)
 - **HTTP Client**: Axios (`axios`)
-- **Navigation**: Kanban Ledger at `/` or `/kanban`, Insights Dashboard at `/dashboard`, Settings at `/settings` (Settings button in the sidebar profile section).
+- **Navigation**: Kanban Ledger at `/kanban/<boardId>/<YYYY-MM>` (`/`, `/kanban`, `/kanban/<boardId>` or a malformed month are replaced in history by the last viewed board and month, else the first board and current month; an unknown board falls back to the first board), Insights Dashboard at `/dashboard`, Settings at `/settings` (Settings button in the sidebar profile section). Route and URL helpers live in `src/utils/kanbanLocation.ts`.
 
 ---
 
@@ -39,6 +39,7 @@ frontend/
     ├── utils/
     │   ├── formatters.ts       # Amount formatting & InputNumber helpers (formatCurrency, formatWholeAmount, formatHumanAmount, amountFormatter/Parser, handleAmountKeyDown)
     │   ├── apiError.ts         # firstFieldError(): first DRF validation message for given fields
+    │   ├── kanbanLocation.ts   # Kanban URL parse/build (`/kanban/<boardId>/<mob>`) and per-device memory of last board, month and mobile category (localStorage)
     │   ├── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
     │   └── expenseShade.ts     # getExpenseShadeColor() (red4->red8) / getIncomeShadeColor() (green4->green8): grey below min, ramp from min to max
     └── pages/
@@ -96,7 +97,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Compact / Full Amount Switch** | `src/pages/kanban/KanbanToolbar.tsx` | `amountModeToggle` (desktop: left of Import; mobile: row 1 before "...") | `1.2K` / `1,234` switch calling `setAmountMode` from `useAmountMode()`; applies app-wide to `HumanAmount` |
 | **Expected vs Paid Stats Display** | `src/pages/kanban/StatsBanner.tsx` | Banner metrics | Expected figures include unpaid (planned) rows |
 | **MOB Period Navigator (Prev / Next Month)** | `src/pages/kanban/KanbanToolbar.tsx` | `mobNavigator` (Control Panel) | `Space.Compact` group: Prev button, month DatePicker, "Current" button, Next button, updating `selectedMob` |
-| **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize a new period; the previous month's income and allocation rows are copied in as unpaid. Cancel returns to the last loaded month of the same board; with none, the board area shows "This month hasn't been created yet." |
+| **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize a new period; the previous month's income and allocation rows are copied in as unpaid. Shown for any month that does not exist, including one typed into the URL. Cancel replaces the URL with the board's default month (last viewed month on this device, else the current month); if that is the missing month too, the board area shows "This month hasn't been created yet." |
 | **Sidebar (Sider)** | `src/App.tsx` | `<Sider>` | Navigation menu (Kanban vs Dashboard), Board list, Add Board button, Dark mode toggle |
 | **Sidebar Profile Section** | `src/App.tsx` | Bottom of `SidebarContent` | Avatar, user name and plan on top; below them one row of two equal-width (50:50) borderless (`variant="text"`) icon-only buttons with tooltips: Settings gear (left, primary color when on `/settings`) and Sign out (right, disabled, tooltip "Sign out (coming soon)") |
 | **Dashboard Page** | `src/pages/Dashboard.tsx` | `<Dashboard>` | Multi-board selector, single MOB / range scope picker, summary cards, trend charts (Column, Pie, Line), category table with Allocated (allocation rows) vs expenses |
@@ -108,7 +109,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 - `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
 - `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks. The root `ConfigProvider` caps every `Tooltip`, `Popover` and `Popconfirm` at `calc(100vw - 32px)` so they wrap instead of overflowing the screen.
 - Control Panel (`KanbanToolbar`): controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
-- `MobileCategoryView`: one category at a time, sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (`CATEGORY_COLUMN_WIDTH` in `src/pages/kanban/CategoryColumn.tsx`, shared with the Add Category button) with drag reorder.
+- `MobileCategoryView`: one category at a time (the selected one is remembered per board in localStorage `kanban.lastCategoryByBoard`, falling back to the first category when it is not shown in the MOB), sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (`CATEGORY_COLUMN_WIDTH` in `src/pages/kanban/CategoryColumn.tsx`, shared with the Add Category button) with drag reorder.
 
 ---
 
@@ -116,7 +117,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 1. **Root State (`src/App.tsx`)**:
    - `currentRoute`: Active view (`'kanban'` or `'dashboard'`), synchronized with browser history (`pushState` / `popstate`).
-   - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`).
+   - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`). `activeBoardId` (the selected board if it exists, else the first) is what Kanban and Dashboard receive. On the Kanban route an effect keeps the URL at `/kanban/<activeBoardId>/<selectedMob>`: user navigation pushes a history entry, while incomplete/invalid URLs and `replaceSelectedMob` (missing-month redirect) replace it; back/forward restores board and month from the URL.
+   - Last viewed board and month (`kanban.lastBoardId`, `kanban.lastMobByBoard`) are saved by `useMobData` only when a month loads and exists, and seed the initial selection when the URL names none.
    - `SettingsProvider` wraps the layout; read settings anywhere with `useSettings()` (backed by `/api/settings/`; defaults 0 / 1,000,000 for both expense and income shading are used until it loads).
    - `AmountModeProvider` wraps the layout; `useAmountMode()` returns `amountMode` (`'compact'` default, or `'full'`) and `setAmountMode`. Stored in localStorage, so it is per device, not synced.
 

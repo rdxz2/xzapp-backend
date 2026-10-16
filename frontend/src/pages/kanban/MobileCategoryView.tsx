@@ -3,8 +3,10 @@ import { Button, theme } from 'antd';
 import { LeftOutlined, LockOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import type { Category } from '../../types';
 import { useSwipe } from './useSwipe';
+import { getLastCategoryId, rememberCategory } from '../../utils/kanbanLocation';
 
 interface MobileCategoryViewProps {
+  boardId: number;
   categories: Category[];
   boardRef: React.RefObject<HTMLDivElement | null>;
   onAddCategory: () => void;
@@ -14,17 +16,23 @@ interface MobileCategoryViewProps {
 /**
  * Mobile layout: one category at a time, a sticky pill switcher (with a dashed "Add" pill
  * after the last category), and horizontal swipe to move between categories.
+ * The selected category is remembered per board on this device (mount with `key={boardId}`).
  */
 export const MobileCategoryView: React.FC<MobileCategoryViewProps> = ({
+  boardId,
   categories,
   boardRef,
   onAddCategory,
   renderColumn,
 }) => {
   const { token } = theme.useToken();
-  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [selectedCategoryId, setSelectedCategoryIdState] = useState<number | null>(() => getLastCategoryId(boardId));
+  const setSelectedCategoryId = (id: number) => {
+    setSelectedCategoryIdState(id);
+    rememberCategory(boardId, id);
+  };
 
-  // Fall back to the first category when the selection no longer exists (e.g. MOB change)
+  // Fall back to the first category when the selection is not shown in this MOB (the memory is kept)
   const activeCategory = categories.find((c) => c.id === selectedCategoryId) || categories[0];
   const currentIndex = categories.indexOf(activeCategory);
 

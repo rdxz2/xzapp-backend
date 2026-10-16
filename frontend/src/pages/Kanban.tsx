@@ -29,6 +29,7 @@ import { useTransactionForms } from './kanban/useTransactionForms';
 import { useCategoryDrag } from './kanban/useCategoryDrag';
 import { useFeedback } from '../hooks/useFeedback';
 import { firstFieldError } from '../utils/apiError';
+import { currentMob, defaultMob } from '../utils/kanbanLocation';
 
 const { Content } = Layout;
 const { Text } = Typography;
@@ -43,6 +44,8 @@ export interface KanbanProps {
   setSelectedBoardId: (id: number | null) => void;
   selectedMob: string;
   setSelectedMob: (mob: string | ((prev: string) => string)) => void;
+  /** Changes the month without adding a browser history entry (redirect away from a month that was not created). */
+  replaceSelectedMob: (mob: string) => void;
   onBoardsChange: () => Promise<void>;
 }
 
@@ -52,6 +55,7 @@ export const Kanban: React.FC<KanbanProps> = ({
   setSelectedBoardId,
   selectedMob,
   setSelectedMob,
+  replaceSelectedMob,
   onBoardsChange,
 }) => {
   const message = useFeedback();
@@ -264,6 +268,8 @@ export const Kanban: React.FC<KanbanProps> = ({
 
         {isMobile ? (
           <MobileCategoryView
+            key={boardMobData.board.id}
+            boardId={boardMobData.board.id}
             categories={categories}
             boardRef={boardRef}
             onAddCategory={openCreateCategory}
@@ -368,8 +374,11 @@ export const Kanban: React.FC<KanbanProps> = ({
         mob={missingMobPrompt?.mob ?? null}
         creating={creatingMissingMob}
         onCancel={() => {
-          const previousMob = dismissMissingMobPrompt();
-          if (previousMob) setSelectedMob(previousMob);
+          // Go to the month shown when the URL names none: the board's last viewed month, else the current one
+          const missing = missingMobPrompt?.mob;
+          dismissMissingMobPrompt();
+          const fallback = [defaultMob(selectedBoardId), currentMob()].find((mob) => mob !== missing);
+          if (fallback) replaceSelectedMob(fallback);
         }}
         onConfirm={confirmCreateMissingMob}
       />
