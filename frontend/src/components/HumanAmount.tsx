@@ -13,6 +13,8 @@ export interface HumanAmountProps {
   humanText?: string;
   /** Custom text for the full amount (full-mode display, tooltip, copy) instead of formatCurrency(value) */
   fullText?: string;
+  /** Always render the full amount, ignoring the global amount mode (default: false) */
+  alwaysFull?: boolean;
   /** Prefix displayed before the amount (inside the hoverable element) */
   prefix?: React.ReactNode;
   /** Suffix displayed after the amount (inside the hoverable element) */
@@ -60,6 +62,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
   value,
   humanText,
   fullText,
+  alwaysFull = false,
   prefix,
   suffix,
   placement = 'top',
@@ -82,7 +85,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
   const [copied, setCopied] = useState(false);
 
   const full = fullText ?? formatCurrency(value);
-  const isFull = amountMode === 'full';
+  const isFull = alwaysFull || amountMode === 'full';
   const display = isFull ? full : humanText ?? formatHumanAmount(value);
   const showCopyHint = copyable && !onClick;
 

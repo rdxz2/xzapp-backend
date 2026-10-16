@@ -5,6 +5,7 @@ import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@
 import dayjs from 'dayjs';
 import type { Transaction } from '../../types';
 import { formatTransactionAmount } from '../../utils/formatters';
+import { HumanAmount } from '../../components/HumanAmount';
 import { getExpenseShadeColor } from '../../utils/expenseShade';
 import { useSettings } from '../../hooks/useSettings';
 
@@ -108,16 +109,17 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            <Text
+            <HumanAmount
+              value={tx.amount}
+              fullText={formatTransactionAmount(tx.amount)}
+              alwaysFull
               strong
               style={{
                 color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : token.colorError,
                 fontSize: 13,
                 lineHeight: '18px',
               }}
-            >
-              {formatTransactionAmount(tx.amount)}
-            </Text>
+            />
             <span
               onClick={(e) => {
                 e.stopPropagation();
