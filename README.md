@@ -19,6 +19,7 @@ Personal financial ledger that tracks monthly income and expenses across customi
 make dd        # build and run all 3 containers
 make up        # start in background
 make down      # stop
+make migrate   # apply DB migrations in a one-shot backend container
 make test      # backend tests + frontend build
 ```
 Frontend: http://localhost:5173 (proxies `/api` to the backend on port 8000).
