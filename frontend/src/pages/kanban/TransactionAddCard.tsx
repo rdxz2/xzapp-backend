@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Card, Button, Input, InputNumber, Space, DatePicker, theme } from 'antd';
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { ActiveFormState } from './types';
 import { TransactionTypeToggle } from './TransactionTypeToggle';
+import { useCardDraft } from './useCardDraft';
 import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 interface TransactionAddCardProps {
@@ -26,12 +27,7 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
   isIncomeCategory = false,
 }) => {
   const { token } = theme.useToken();
-
-  useEffect(() => {
-    if (!activeForm.date) {
-      onFieldChange('date', dayjs().format('YYYY-MM-DD'));
-    }
-  }, [activeForm.date, onFieldChange]);
+  const [form, setField] = useCardDraft(activeForm, onFieldChange);
 
   return (
     <div ref={cardRef}>
@@ -39,7 +35,7 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
         size="small"
         style={{
           marginBottom: 6,
-          borderColor: activeForm.type === 'income' ? token.colorSuccess : token.colorError,
+          borderColor: form.type === 'income' ? token.colorSuccess : token.colorError,
           background: token.colorBgContainer,
         }}
         styles={{ body: { padding: 8 } }}
@@ -61,9 +57,9 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
             <DatePicker
               size="small"
               style={{ width: '100%' }}
-              value={activeForm.date ? dayjs(activeForm.date) : dayjs()}
+              value={form.date ? dayjs(form.date) : dayjs()}
               onChange={(d) => {
-                onFieldChange('date', d ? d.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'));
+                setField('date', d ? d.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'));
               }}
               allowClear={false}
               format="YYYY-MM-DD"
@@ -72,15 +68,15 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
             <Input
               size="small"
               placeholder="Name (e.g. Dairy Queen)"
-              value={activeForm.name}
-              onChange={(e) => onFieldChange('name', e.target.value)}
+              value={form.name}
+              onChange={(e) => setField('name', e.target.value)}
               autoFocus
             />
 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <TransactionTypeToggle
-                value={activeForm.type}
-                onChange={(val) => onFieldChange('type', val)}
+                value={form.type}
+                onChange={(val) => setField('type', val)}
                 isIncomeCategory={isIncomeCategory}
               />
               <InputNumber
@@ -91,12 +87,12 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
                 formatter={amountFormatter}
                 parser={amountParser}
                 onKeyDown={handleAmountKeyDown}
-                value={activeForm.amount}
-                onChange={(val) => onFieldChange('amount', val)}
+                value={form.amount}
+                onChange={(val) => setField('amount', val)}
               />
               <span
-                onClick={() => onFieldChange('is_paid', !activeForm.is_paid)}
-                title={activeForm.is_paid ? 'Paid (click to mark unpaid)' : 'Unpaid (click to mark paid)'}
+                onClick={() => setField('is_paid', !form.is_paid)}
+                title={form.is_paid ? 'Paid (click to mark unpaid)' : 'Unpaid (click to mark paid)'}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -107,9 +103,9 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
                   cursor: 'pointer',
                   userSelect: 'none',
                   transition: 'all 0.2s ease',
-                  backgroundColor: activeForm.is_paid ? token.colorPrimary : token.colorFillAlter,
-                  color: activeForm.is_paid ? '#ffffff' : token.colorTextQuaternary,
-                  border: `1px solid ${activeForm.is_paid ? token.colorPrimary : token.colorBorderSecondary}`,
+                  backgroundColor: form.is_paid ? token.colorPrimary : token.colorFillAlter,
+                  color: form.is_paid ? '#ffffff' : token.colorTextQuaternary,
+                  border: `1px solid ${form.is_paid ? token.colorPrimary : token.colorBorderSecondary}`,
                 }}
               >
                 Paid
@@ -119,8 +115,8 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
             <Input
               size="small"
               placeholder="Note (optional)"
-              value={activeForm.note}
-              onChange={(e) => onFieldChange('note', e.target.value)}
+              value={form.note}
+              onChange={(e) => setField('note', e.target.value)}
             />
 
             <Space style={{ justifyContent: 'flex-end', width: '100%' }}>
@@ -138,7 +134,7 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
                 htmlType="submit"
                 icon={<CheckOutlined />}
                 loading={submitting}
-                disabled={!activeForm.name || !activeForm.amount || submitting}
+                disabled={!form.name || !form.amount || submitting}
               >
                 Save
               </Button>

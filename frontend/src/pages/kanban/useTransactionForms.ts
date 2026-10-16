@@ -19,27 +19,32 @@ const transactionType = (tx: Transaction): 'income' | 'expense' => (Number(tx.am
  * New transactions are created in `mobId` (the MOB on screen).
  */
 export function useTransactionForms(reload: () => Promise<void>, message: FeedbackApi, mobId: number | null) {
-  const [activeForm, setActiveForm] = useState<ActiveFormState | null>(null);
-  const [editingTx, setEditingTx] = useState<EditingTxState | null>(null);
-  const [formBuffer, setFormBuffer] = useState<FormBuffer>(EMPTY_BUFFER);
+  // `activeForm` / `editingTx` are the values a card opens with; the card keeps its own draft while typing
+  // and mirrors it into the refs below, so keystrokes re-render only the card, not the whole board.
+  const [activeForm, setActiveFormState] = useState<ActiveFormState | null>(null);
+  const [editingTx, setEditingTxState] = useState<EditingTxState | null>(null);
   const [submittingForm, setSubmittingForm] = useState(false);
   const [submittingEdit, setSubmittingEdit] = useState(false);
   // Newly created transaction: its row scrolls into view and blinks, then this resets
   const [highlightedTxId, setHighlightedTxId] = useState<number | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Refs mirror state so submit/Esc handlers always see the latest field values
-  const activeFormRef = useRef(activeForm);
-  const editingTxRef = useRef(editingTx);
+  // Live field values of the open card, read by the submit/Esc handlers
+  const activeFormRef = useRef<ActiveFormState | null>(null);
+  const editingTxRef = useRef<EditingTxState | null>(null);
+  // Draft retained between closing and reopening the add form
+  const formBufferRef = useRef<FormBuffer>(EMPTY_BUFFER);
   const activeCardRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    activeFormRef.current = activeForm;
-  }, [activeForm]);
+  const setActiveForm = (form: ActiveFormState | null) => {
+    activeFormRef.current = form;
+    setActiveFormState(form);
+  };
 
-  useEffect(() => {
-    editingTxRef.current = editingTx;
-  }, [editingTx]);
+  const setEditingTx = (edit: EditingTxState | null) => {
+    editingTxRef.current = edit;
+    setEditingTxState(edit);
+  };
 
   // Esc closes the open card (keeping the add-form draft), unless a modal/popconfirm is open
   useEffect(() => {
@@ -48,12 +53,12 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
       if (!activeFormRef.current && !editingTxRef.current) return;
       if (document.querySelector('.ant-modal-root, .ant-popconfirm')) return;
 
-      const form = activeFormRef.current;
-      if (form) {
-        setFormBuffer({ name: form.name, amount: form.amount, note: form.note });
-        setActiveForm(null);
+      if (activeFormRef.current) {
+        activeFormRef.current = null;
+        setActiveFormState(null);
       } else {
-        setEditingTx(null);
+        editingTxRef.current = null;
+        setEditingTxState(null);
       }
     };
 
@@ -73,6 +78,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
 
   // The income column defaults to income; spending columns default to expense
   const openAddForm = (categoryId: number, isIncomeCategory = false) => {
+    const formBuffer = formBufferRef.current;
     setEditingTx(null);
     setActiveForm({
       categoryId,
@@ -116,7 +122,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     }
     // The card closes and the draft clears even when the request failed
     setActiveForm(null);
-    setFormBuffer(EMPTY_BUFFER);
+    formBufferRef.current = EMPTY_BUFFER;
     // Set in the same render that removes the add card, so the scroll lands on the final layout
     if (createdId !== null) highlightTransaction(createdId);
   };
@@ -177,23 +183,18 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     setEditingTx(null);
   };
 
+  // Called by the open card on every edit: refs only, no re-render
   const changeActiveFormField = <K extends keyof ActiveFormState>(field: K, value: ActiveFormState[K]) => {
-    setActiveForm((prev) => {
-      const next = prev ? { ...prev, [field]: value } : null;
-      activeFormRef.current = next;
-      return next;
-    });
+    if (!activeFormRef.current) return;
+    activeFormRef.current = { ...activeFormRef.current, [field]: value };
     if (field === 'name' || field === 'amount' || field === 'note') {
-      setFormBuffer((prev) => ({ ...prev, [field]: value }));
+      formBufferRef.current = { ...formBufferRef.current, [field]: value };
     }
   };
 
   const changeEditingTxField = <K extends keyof EditingTxState>(field: K, value: EditingTxState[K]) => {
-    setEditingTx((prev) => {
-      const next = prev ? { ...prev, [field]: value } : null;
-      editingTxRef.current = next;
-      return next;
-    });
+    if (!editingTxRef.current) return;
+    editingTxRef.current = { ...editingTxRef.current, [field]: value };
   };
 
   const togglePaid = async (tx: Transaction) => {
