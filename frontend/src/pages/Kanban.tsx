@@ -62,6 +62,7 @@ export const Kanban: React.FC<KanbanProps> = ({
     loading,
     reload,
     missingMobPrompt,
+    missingMob,
     dismissMissingMobPrompt,
     creatingMissingMob,
     confirmCreateMissingMob,
@@ -242,6 +243,13 @@ export const Kanban: React.FC<KanbanProps> = ({
         </div>
       );
     }
+    if (!boardMobData && missingMob) {
+      return (
+        <div style={{ textAlign: 'center', padding: 50 }}>
+          <Text type="secondary">This month isn't yet created.</Text>
+        </div>
+      );
+    }
     if (!boardMobData) {
       return (
         <div style={{ textAlign: 'center', padding: 50 }}>
@@ -366,7 +374,10 @@ export const Kanban: React.FC<KanbanProps> = ({
       <MissingMobModal
         mob={missingMobPrompt?.mob ?? null}
         creating={creatingMissingMob}
-        onCancel={dismissMissingMobPrompt}
+        onCancel={() => {
+          const previousMob = dismissMissingMobPrompt();
+          if (previousMob) setSelectedMob(previousMob);
+        }}
         onConfirm={confirmCreateMissingMob}
       />
     </div>
