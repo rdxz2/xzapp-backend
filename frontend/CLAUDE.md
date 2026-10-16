@@ -63,6 +63,7 @@ frontend/
             ├── types.ts                # ActiveFormState, EditingTxState, FormBuffer
             ├── useMobData.ts           # Fetch MOB payload, derived loading, reload(), missing-MOB prompt
             ├── useTransactionForms.ts  # Inline add/edit card state, Esc handling, transaction CRUD; returns `columnProps`
+            ├── useCardDraft.ts         # Local field state of the add/edit cards, mirrored to useTransactionForms without re-rendering the board
             ├── useCategoryDrag.ts      # Category column reorder (desktop): dnd-kit sensors and drag start/end handlers for the DndContext in Kanban.tsx
             ├── useSwipe.ts             # Horizontal touch swipe detection
             └── useColumnHeight.ts      # Dynamic viewport height for Kanban columns
@@ -109,7 +110,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 - `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
 - `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks. The root `ConfigProvider` caps every `Tooltip`, `Popover` and `Popconfirm` at `calc(100vw - 32px)` so they wrap instead of overflowing the screen.
 - Control Panel (`KanbanToolbar`): controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
-- `MobileCategoryView`: one category at a time (the selected one is remembered per board in localStorage `kanban.lastCategoryByBoard`, falling back to the first category when it is not shown in the MOB), sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (`CATEGORY_COLUMN_WIDTH` in `src/pages/kanban/CategoryColumn.tsx`, shared with the Add Category button) with drag reorder.
+- `MobileCategoryView`: one category at a time (the selected one is remembered per board in localStorage `kanban.lastCategoryByBoard`, falling back to the first category when it is not shown in the MOB), sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`; only clearly horizontal gestures count, so a vertical scroll that drifts sideways does not switch category). Desktop shows all columns side by side (`CATEGORY_COLUMN_WIDTH` in `src/pages/kanban/CategoryColumn.tsx`, shared with the Add Category button) with drag reorder.
 
 ---
 
@@ -124,7 +125,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:
    - `useMobData`: `boardMobData` (board, period, visible categories with `carryover` and transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.
-   - `useTransactionForms(reload, message, mobId)`: `activeForm`, `editingTx`, `formBuffer` (draft prefilled into the next add form); returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card. After a successful add, `highlightedTxId` is set to the new row for 1 s, which `TransactionCard` uses to scroll to and highlight it.
+   - `useTransactionForms(reload, message, mobId)`: `activeForm` / `editingTx` hold the values a card opens with; while typing, the card keeps its own draft (`useCardDraft`) and reports each change into refs (`activeFormRef`, `editingTxRef`, `formBufferRef` = draft prefilled into the next add form) that submit and Esc read, so keystrokes re-render only the card, not the whole board. Returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card. After a successful add, `highlightedTxId` is set to the new row for 1 s, which `TransactionCard` uses to scroll to and highlight it.
    - `useCategoryDrag`: desktop column reorder with `@dnd-kit` (`DndContext` + horizontal `SortableContext` in `Kanban.tsx`, `useSortable` in `CategoryColumn` with the drag handle as activator). Neighbouring columns slide aside while dragging, movement is locked to the horizontal axis, the row auto-scrolls at its edges, and the handle also supports keyboard reorder. On drop: optimistic update then `reorderCategories` (reloads on failure). Transactions are not draggable.
    - Board/category modal state and handlers live in `Kanban.tsx`.
 
