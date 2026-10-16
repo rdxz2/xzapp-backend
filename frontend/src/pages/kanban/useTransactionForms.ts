@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { createTransaction, deleteTransaction, updateTransaction } from '../../api';
 import type { Transaction } from '../../types';
@@ -11,6 +11,17 @@ const EMPTY_BUFFER: FormBuffer = { name: '', amount: null, note: '' };
 const HIGHLIGHT_DURATION_MS = 1000;
 
 // Mirrors the backend: zero and positive amounts are income
+// Open modals/popconfirms own Esc and outside clicks
+const MODAL_SELECTOR = '.ant-modal-root, .ant-popconfirm';
+// Antd popups render outside the card (portals), so clicks in them do not count as outside
+const POPUP_SELECTOR = '.ant-picker-dropdown, .ant-select-dropdown, .ant-dropdown, .ant-popover, .ant-message, .ant-notification';
+// The first click outside an open date picker only closes the picker
+const OPEN_PICKER_SELECTOR = '.ant-picker-dropdown:not(.ant-picker-dropdown-hidden)';
+
+// Marks the history entry pushed while a card is open
+const CARD_HISTORY_KEY = 'transactionCard';
+const isCardHistoryEntry = () => !!(window.history.state as Record<string, unknown> | null)?.[CARD_HISTORY_KEY];
+
 const transactionType = (tx: Transaction): 'income' | 'expense' => (Number(tx.amount) < 0 ? 'expense' : 'income');
 
 /**
@@ -46,25 +57,80 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     setEditingTxState(edit);
   };
 
-  // Esc closes the open card (keeping the add-form draft), unless a modal/popconfirm is open
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (!activeFormRef.current && !editingTxRef.current) return;
-      if (document.querySelector('.ant-modal-root, .ant-popconfirm')) return;
+  // Closes the open card, keeping the add-form draft (Esc, click outside, back button)
+  const closeOpenCard = useCallback(() => {
+    activeFormRef.current = null;
+    editingTxRef.current = null;
+    setActiveFormState(null);
+    setEditingTxState(null);
+  }, []);
 
-      if (activeFormRef.current) {
-        activeFormRef.current = null;
-        setActiveFormState(null);
-      } else {
-        editingTxRef.current = null;
-        setEditingTxState(null);
-      }
+  // Esc and a click outside the open card close it, unless a modal/popconfirm is open
+  useEffect(() => {
+    const isCardOpen = () => !!activeFormRef.current || !!editingTxRef.current;
+    const isModalOpen = () => !!document.querySelector(MODAL_SELECTOR);
+    const isOutsideCard = (target: EventTarget | null) =>
+      target instanceof Node && !activeCardRef.current?.contains(target);
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !isCardOpen() || isModalOpen()) return;
+      closeOpenCard();
+    };
+
+    // Decided on pointerdown (before antd closes a popup or React opens another card) and acted on at click,
+    // so a scroll or swipe on mobile, which fires no click, keeps the card open
+    let outsidePress = false;
+    const handlePointerDown = (event: PointerEvent) => {
+      outsidePress =
+        isCardOpen() &&
+        isOutsideCard(event.target) &&
+        !(event.target instanceof Element && event.target.closest(POPUP_SELECTOR)) &&
+        !document.querySelector(OPEN_PICKER_SELECTOR) &&
+        !isModalOpen();
+    };
+    // Capture phase: closes before React handles the click, so clicking another row or Add opens that card
+    const handleClick = (event: MouseEvent) => {
+      if (!outsidePress) return;
+      outsidePress = false;
+      if (isCardOpen() && isOutsideCard(event.target)) closeOpenCard();
     };
 
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('click', handleClick, true);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('click', handleClick, true);
+    };
+  }, [closeOpenCard]);
+
+  // While a card is open an extra history entry (same URL) sits on top, so the browser or phone back button
+  // closes the card instead of leaving the month. Closing the card any other way removes that entry again.
+  const isCardOpen = activeForm !== null || editingTx !== null;
+  const historyBackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!isCardOpen) return;
+    // A card reopened right after closing (or a StrictMode remount) keeps the existing entry
+    if (historyBackTimerRef.current) {
+      clearTimeout(historyBackTimerRef.current);
+      historyBackTimerRef.current = null;
+    }
+    if (!isCardHistoryEntry()) window.history.pushState({ [CARD_HISTORY_KEY]: true }, '');
+
+    const handlePopState = () => {
+      if (!isCardHistoryEntry()) closeOpenCard();
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      historyBackTimerRef.current = setTimeout(() => {
+        historyBackTimerRef.current = null;
+        // Skipped when back already popped the entry, or another entry (month change) was pushed on top
+        if (isCardHistoryEntry()) window.history.back();
+      }, 0);
+    };
+  }, [isCardOpen, closeOpenCard]);
 
   useEffect(() => () => {
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
