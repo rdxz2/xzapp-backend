@@ -27,7 +27,7 @@ make down      # stop
 make migrate   # apply DB migrations in a one-shot backend container
 make test      # backend tests + frontend build
 ```
-Frontend: http://localhost:5173 (proxies `/api` to the backend on port 8000).
+Frontend: http://localhost:5173 (proxies `/api` to the backend on port 8000). `make dd` / `make ddd` also print the LAN URL (`http://<this machine's IP>:5173`) for opening the app from a phone on the same Wi-Fi; `make lan-url` prints it on its own.
 
 ## Layout
 ```

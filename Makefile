@@ -1,11 +1,20 @@
-.PHONY: dd ddd up down build logs migrate test clean help
+.PHONY: dd ddd up down build logs migrate test clean help lan-url
+
+# This machine's LAN IP (macOS en0/en1, then Linux), used to print URLs reachable from phones on the same Wi-Fi
+LAN_IP := $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $$1}')
+
+lan-url:
+	@echo ""
+	@echo "  Local:   http://localhost:5173"
+	@if [ -n "$(LAN_IP)" ]; then echo "  Network: http://$(LAN_IP):5173  (open this on devices in the same Wi-Fi)"; else echo "  Network: LAN IP not detected"; fi
+	@echo ""
 
 # Default command: build and run docker apps in one go
-dd:
+dd: lan-url
 	docker compose up --build
 
 # Like dd, but also refreshes node_modules / .venv volumes (run after adding dependencies)
-ddd:
+ddd: lan-url
 	docker compose up --build -V
 
 up:
@@ -34,7 +43,7 @@ clean:
 
 help:
 	@echo "Available commands:"
-	@echo "  make dd     - Build and run all 3 docker containers in one go"
+	@echo "  make dd     - Build and run all 3 docker containers in one go (prints the LAN URL for phones)"
 	@echo "  make ddd    - Same as dd, plus fresh node_modules/.venv volumes (after adding dependencies)"
 	@echo "  make up     - Start containers in detached mode"
 	@echo "  make down   - Stop and remove containers"
@@ -42,3 +51,4 @@ help:
 	@echo "  make migrate - Run DB migrations in a one-shot backend container"
 	@echo "  make test   - Run backend tests, frontend lint and build"
 	@echo "  make clean  - Stop containers and remove volumes"
+	@echo "  make lan-url - Print the frontend URL reachable from other devices on the same network"

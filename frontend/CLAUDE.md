@@ -20,7 +20,7 @@ frontend/
 ├── index.html                  # HTML entry point (title: "Jajan - Financial Ledger")
 ├── package.json                # Scripts & dependencies (antd, @ant-design/plots, @dnd-kit, dayjs, axios)
 ├── tsconfig.json / tsconfig.app.json / tsconfig.node.json
-├── vite.config.ts              # Vite configuration (proxies /api to http://localhost:8000)
+├── vite.config.ts              # Vite configuration (binds 0.0.0.0, proxies /api to VITE_BACKEND_URL, default http://backend:8000)
 └── src/
     ├── main.tsx                # React root mount (`<App />`)
     ├── index.css               # Global baseline styles & resets (html, body, #root height 100%)
