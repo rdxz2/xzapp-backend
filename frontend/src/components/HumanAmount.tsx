@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Tooltip, theme } from 'antd';
+import { Grid, Tooltip, theme } from 'antd';
 import type { TooltipProps } from 'antd';
 import { formatHumanAmount, formatCurrency } from '../utils/formatters';
 import { getThresholdColor, type ThresholdColorOptions } from '../utils/statusColor';
@@ -55,7 +55,7 @@ export interface HumanAmountProps {
  * Features:
  * - Hover and keyboard focus tooltips (`trigger={['hover', 'focus']}`).
  * - Standard 1px dashed underline affordance signaling interactive details.
- * - One-click copy of the exact formatted amount with user feedback.
+ * - One-click copy of the exact formatted amount with user feedback (no copy hint on mobile).
  * - Full Ant Design dark/light theme token compliance.
  */
 export const HumanAmount: React.FC<HumanAmountProps> = ({
@@ -83,11 +83,13 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
   const feedback = useFeedback();
   const { amountMode } = useAmountMode();
   const [copied, setCopied] = useState(false);
+  const isMobile = Grid.useBreakpoint().md === false;
 
   const full = fullText ?? formatCurrency(value);
   const isFull = alwaysFull || amountMode === 'full';
   const display = isFull ? full : humanText ?? formatHumanAmount(value);
-  const showCopyHint = copyable && !onClick;
+  // On mobile a tap copies straight away, so the "Click to copy" hint is not shown
+  const showCopyHint = copyable && !onClick && !isMobile;
 
   const computedColor =
     style?.color ?? (statusPct !== undefined ? getThresholdColor(statusPct, token, statusOptions) : undefined);
