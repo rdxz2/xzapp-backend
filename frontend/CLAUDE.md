@@ -76,14 +76,14 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | User Description / UI Element | File | Component / Section | Exact Details & Behavior |
 | :--- | :--- | :--- | :--- |
 | **Transaction Add Button ("Add")** | `src/pages/kanban/CategoryColumn.tsx` | Column header, next to the edit pencil | Small dashed button calling `onOpenAddForm(category.id)`, disabled while the add card is open; the add card renders at the top of the list and is scrolled into view |
-| **Category Grand Total Footer** | `src/pages/kanban/CategoryColumn.tsx` | Bottom of the column body, outside the scroll area (always visible) | `Grand total: <Realized> (<Unrealized>)` of expenses; the unrealized part is hidden when there are no unpaid expenses |
+| **Category Grand Total Footer** | `src/pages/kanban/CategoryColumn.tsx` | Bottom of the column body, outside the scroll area (always visible) | `Grand total: <Paid> (<Unpaid>)` of expenses; the unpaid part is hidden when there are no unpaid expenses |
 | **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | Inline card with inputs for date (auto-opened DatePicker), name, amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
 | **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline card with inputs to edit date, name, amount, and note directly |
 | **Transaction Item Card** | `src/pages/kanban/TransactionCard.tsx` | Item card | Card with date on secondary line above, name, amount, paid badge |
 | **Transaction Context Menu (Right Click)** | `src/pages/kanban/TransactionCard.tsx` | Dropdown menu | Actions: "Mark as Paid" / "Mark as Unpaid", "Copy transaction", "Delete transaction" |
 | **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | `formatTransactionAmount()`; expenses colored by `getExpenseShadeColor()` using the Settings min/max, positive amounts use the error token |
 | **Settings Page / Gear Icon** | `src/pages/Settings.tsx`, gear in `src/App.tsx` sidebar user section | `/settings` | Expense shading min/max (max must exceed min), live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |
-| **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name, remaining format (`Remaining: <Realized> (<Unrealized>) / <TotalBudget>`), hover Popover breakdown (Base Budget, Carryover, Total Quota), progress bar, edit pencil button, drag handle |
+| **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name, remaining format (`Remaining: <Paid> (<Unpaid>) / <TotalBudget>`), hover Popover breakdown (Base Budget, Carryover, Total Quota), progress bar, edit pencil button, drag handle |
 | **Create Category Modal** | `src/pages/kanban/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Allows creating a category for current MOB with Enter-to-submit, confirmLoading, optional `starting_balance`, total quota preview, and unallocated balance display |
 | **Edit Category Modal** | `src/pages/kanban/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Allows modifying category `name`, `monthly_budget`, `starting_balance` (carryover), total quota preview, or deleting the category with cascading transaction warnings |
 | **Create Board Modal** | `src/pages/kanban/CreateBoardModal.tsx` | `<Modal title="Create New Board">` | Allows creating a board with default income, Enter-to-submit, and confirmLoading |
@@ -104,7 +104,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 ## 4. Responsive / Mobile Behavior
 - `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
-- `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks.
+- `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks. The root `ConfigProvider` caps every `Tooltip`, `Popover` and `Popconfirm` at `calc(100vw - 32px)` so they wrap instead of overflowing the screen.
 - `KanbanToolbar`: controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
 - `MobileCategoryView`: one category at a time, sticky pill switcher with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (420px each) with drag reorder.
 

@@ -76,24 +76,24 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const carryover = category.starting_balance ? Number(category.starting_balance) : 0;
   const totalBudget = baseBudget + carryover;
 
-  // Realized spent: only paid transactions
-  const realizedSpent = Math.abs(
+  // Paid spent: only paid transactions
+  const paidSpent = Math.abs(
     (category.transactions || [])
       .filter((tx) => Number(tx.amount) < 0 && tx.is_paid)
       .reduce((acc, tx) => acc + Number(tx.amount), 0)
   );
-  // Unrealized spent: all expense transactions
-  const unrealizedSpent = Math.abs(
+  // Unpaid spent: all expense transactions
+  const unpaidSpent = Math.abs(
     (category.transactions || [])
       .filter((tx) => Number(tx.amount) < 0)
       .reduce((acc, tx) => acc + Number(tx.amount), 0)
   );
 
-  const remainingRealized = totalBudget > 0 ? (totalBudget - realizedSpent) : -realizedSpent;
-  const remainingUnrealized = totalBudget > 0 ? (totalBudget - unrealizedSpent) : -unrealizedSpent;
-  const hasUnrealized = Math.abs(remainingRealized - remainingUnrealized) >= 0.01;
-  const hasUnpaidSpent = Math.abs(unrealizedSpent - realizedSpent) >= 0.01;
-  const remainingPct = totalBudget > 0 ? Math.round((Math.max(0, remainingUnrealized) / totalBudget) * 100) : 0;
+  const remainingPaid = totalBudget > 0 ? (totalBudget - paidSpent) : -paidSpent;
+  const remainingUnpaid = totalBudget > 0 ? (totalBudget - unpaidSpent) : -unpaidSpent;
+  const hasUnpaid = Math.abs(remainingPaid - remainingUnpaid) >= 0.01;
+  const hasUnpaidSpent = Math.abs(unpaidSpent - paidSpent) >= 0.01;
+  const remainingPct = totalBudget > 0 ? Math.round((Math.max(0, remainingUnpaid) / totalBudget) * 100) : 0;
 
   const { token } = theme.useToken();
   const { amountMode } = useAmountMode();
@@ -294,13 +294,13 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                 <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   Remaining:{' '}
                   <HumanAmount
-                    value={remainingRealized}
+                    value={remainingPaid}
                     strong
                     style={{ fontSize: 11, color: progressStrokeColor }}
                   />
-                  {hasUnrealized && (
+                  {hasUnpaid && (
                     <HumanAmount
-                      value={remainingUnrealized}
+                      value={remainingUnpaid}
                       prefix="("
                       suffix=")"
                       strong
@@ -439,13 +439,13 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
         </Text>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <HumanAmount
-            value={realizedSpent}
+            value={paidSpent}
             strong
             style={{ color: token.colorError, fontSize: 13 }}
           />
           {hasUnpaidSpent && (
             <HumanAmount
-              value={unrealizedSpent}
+              value={unpaidSpent}
               prefix="("
               suffix=")"
               strong

@@ -47,42 +47,42 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
   }, 0);
   const unallocatedIncome = totalIncome - totalAllocatedBudget;
 
-  // Realized expenses (is_paid = true)
-  const realizedExpenses = Math.abs(Number(stats.total_expenses));
-  // Unrealized / total expenses (all transactions)
-  const unrealizedExpenses = stats.expected_expenses !== undefined
+  // Paid expenses (is_paid = true)
+  const paidExpenses = Math.abs(Number(stats.total_expenses));
+  // Unpaid / total expenses (all transactions)
+  const unpaidExpenses = stats.expected_expenses !== undefined
     ? Math.abs(Number(stats.expected_expenses))
-    : realizedExpenses;
+    : paidExpenses;
 
   // Ending balance / remaining funds:
-  const realizedEndingBalance = Number(stats.ending_balance);
-  const unrealizedEndingBalance = stats.expected_ending_balance !== undefined
+  const paidEndingBalance = Number(stats.ending_balance);
+  const unpaidEndingBalance = stats.expected_ending_balance !== undefined
     ? Number(stats.expected_ending_balance)
-    : realizedEndingBalance;
+    : paidEndingBalance;
 
-  const hasUnrealizedExpenses = Math.abs(realizedExpenses - unrealizedExpenses) >= 0.01;
-  const hasUnrealizedRemaining = Math.abs(realizedEndingBalance - unrealizedEndingBalance) >= 0.01;
+  const hasUnpaidExpenses = Math.abs(paidExpenses - unpaidExpenses) >= 0.01;
+  const hasUnpaidRemaining = Math.abs(paidEndingBalance - unpaidEndingBalance) >= 0.01;
 
   // Percentages
-  const realizedPct = stats.remaining_percentage;
-  const unrealizedPct = stats.expected_percentage !== undefined
+  const paidPct = stats.remaining_percentage;
+  const unpaidPct = stats.expected_percentage !== undefined
     ? stats.expected_percentage
-    : realizedPct;
+    : paidPct;
 
   const { getColor } = useStatusColor();
-  const primaryBarColor = getColor(realizedPct, { preset: 'banner' });
-  const secondaryBarColor = getColor(unrealizedPct, { preset: 'banner' });
+  const primaryBarColor = getColor(paidPct, { preset: 'banner' });
+  const secondaryBarColor = getColor(unpaidPct, { preset: 'banner' });
 
   // Clamped percentages for the visual bar (0 - 100%)
-  const clampedRealizedPct = Math.max(0, Math.min(100, realizedPct));
-  const clampedUnrealizedPct = Math.max(0, Math.min(100, unrealizedPct));
+  const clampedPaidPct = Math.max(0, Math.min(100, paidPct));
+  const clampedUnpaidPct = Math.max(0, Math.min(100, unpaidPct));
 
   // Determine width of base vs diff bar:
-  // Typically unrealizedPct <= realizedPct when expenses are positive.
-  // The darker/current bar represents Realized Remaining.
-  // The lighter/transparent portion represents the diff between Realized and Unrealized.
-  const baseBarWidth = Math.min(clampedRealizedPct, clampedUnrealizedPct);
-  const diffBarWidth = Math.abs(clampedRealizedPct - clampedUnrealizedPct);
+  // Typically unpaidPct <= paidPct when expenses are positive.
+  // The darker/current bar represents Paid Remaining.
+  // The lighter/transparent portion represents the diff between Paid and Unpaid.
+  const baseBarWidth = Math.min(clampedPaidPct, clampedUnpaidPct);
+  const diffBarWidth = Math.abs(clampedPaidPct - clampedUnpaidPct);
 
   // Income allocated vs unallocated
   const allocatedPct = totalIncome > 0
@@ -122,11 +122,11 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, flexWrap: 'wrap' }}>
               <span style={{ color: token.colorTextSecondary }}>Expenses:</span>
-              <HumanAmount value={realizedExpenses} style={{ color: token.colorError, fontWeight: 600 }} />
+              <HumanAmount value={paidExpenses} style={{ color: token.colorError, fontWeight: 600 }} />
               <span style={{ color: token.colorSplit }}>•</span>
               <span style={{ color: token.colorTextSecondary }}>Remaining:</span>
-              <HumanAmount value={realizedEndingBalance} style={{ color: primaryBarColor, fontWeight: 600 }} />
-              <Text strong style={{ color: primaryBarColor, fontSize: 12 }}>({realizedPct}%)</Text>
+              <HumanAmount value={paidEndingBalance} style={{ color: primaryBarColor, fontWeight: 600 }} />
+              <Text strong style={{ color: primaryBarColor, fontSize: 12 }}>({paidPct}%)</Text>
             </div>
             <Tooltip title="Expand monthly stats">
               <Button
@@ -309,7 +309,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
               </div>
             </Col>
 
-            {/* 3. Total Expenses (Realized vs Unrealized) - 23% desktop width / 50% on mobile */}
+            {/* 3. Total Expenses (Paid vs Unpaid) - 23% desktop width / 50% on mobile */}
             <Col
               xs={12}
               sm={12}
@@ -345,16 +345,16 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                   }}
                 >
                   <HumanAmount
-                    value={realizedExpenses}
+                    value={paidExpenses}
                     style={{ color: token.colorError }}
                   />
-                  {hasUnrealizedExpenses && (
+                  {hasUnpaidExpenses && (
                     <>
                       <span style={{ color: token.colorTextQuaternary, margin: '0 4px', fontWeight: 400 }}>
                         /
                       </span>
                       <HumanAmount
-                        value={unrealizedExpenses}
+                        value={unpaidExpenses}
                         style={{ color: token.colorError, opacity: 0.45 }}
                       />
                     </>
@@ -363,7 +363,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
               </div>
               <div style={{ marginTop: isMobile ? 4 : 6 }}>
                 <Text type="secondary" style={{ fontSize: 11 }}>
-                  {hasUnrealizedExpenses ? (isMobile ? 'Paid / Unpaid' : 'Realized (Paid) / Unrealized (Unpaid)') : 'Realized (Paid)'}
+                  {hasUnpaidExpenses ? 'Paid / Unpaid' : 'Paid'}
                 </Text>
               </div>
             </Col>
@@ -402,18 +402,18 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                   }}
                 >
                   <HumanAmount
-                    value={realizedEndingBalance}
+                    value={paidEndingBalance}
                     style={{
                       color: primaryBarColor,
                     }}
                   />
-                  {hasUnrealizedRemaining && (
+                  {hasUnpaidRemaining && (
                     <>
                       <span style={{ color: token.colorTextQuaternary, margin: '0 4px', fontWeight: 400 }}>
                         /
                       </span>
                       <HumanAmount
-                        value={unrealizedEndingBalance}
+                        value={unpaidEndingBalance}
                         style={{
                           color: secondaryBarColor,
                           opacity: 0.45,
@@ -427,17 +427,17 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
               <div>
                 <div style={{ marginTop: 2, display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                   <Text type="secondary" style={{ fontSize: 11 }}>
-                    {isMobile ? '' : 'Realized '}
+                    {isMobile ? '' : 'Paid '}
                     <Text strong style={{ color: primaryBarColor, fontSize: 11 }}>
-                      ({realizedPct}%)
+                      ({paidPct}%)
                     </Text>
                   </Text>
-                  {hasUnrealizedRemaining && (
+                  {hasUnpaidRemaining && (
                     <>
                       <span style={{ color: token.colorTextQuaternary }}>/</span>
                       <Text type="secondary" style={{ fontSize: 11 }}>
                         <Text style={{ color: secondaryBarColor, opacity: 0.65, fontWeight: 600, fontSize: 11 }}>
-                          ({unrealizedPct}%)
+                          ({unpaidPct}%)
                         </Text>
                       </Text>
                     </>
@@ -459,14 +459,14 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                     {/* Base bar */}
                     <div
                       style={{
-                        width: `${hasUnrealizedRemaining ? baseBarWidth : clampedRealizedPct}%`,
+                        width: `${hasUnpaidRemaining ? baseBarWidth : clampedPaidPct}%`,
                         height: '100%',
                         backgroundColor: primaryBarColor,
                         transition: 'width 0.3s ease',
                       }}
                     />
                     {/* Diff bar (lighter/more transparent) */}
-                    {hasUnrealizedRemaining && (
+                    {hasUnpaidRemaining && (
                       <div
                         style={{
                           width: `${diffBarWidth}%`,

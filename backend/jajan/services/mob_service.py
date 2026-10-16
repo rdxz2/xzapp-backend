@@ -70,7 +70,7 @@ def get_mob_data(
 
         if latest_mob and latest_mob.categories.exists():
             for cat in latest_mob.categories.all().order_by('order'):
-                # Carry over previous month's unrealized remaining balance
+                # Carry over previous month's unpaid remaining balance
                 cat_spent = abs(cat.transactions.filter(amount__lt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
                 cat_total_available = cat.monthly_budget + cat.starting_balance
                 cat_carryover = max(Decimal('0.00'), cat_total_available - cat_spent) if cat_total_available > Decimal('0.00') else Decimal('0.00')
