@@ -26,13 +26,15 @@ frontend/
     ├── index.css               # Global baseline styles & resets (html, body, #root height 100%)
     ├── types.ts                # TypeScript interfaces (Board, MOB, Category, Transaction, Insights, etc.)
     ├── api.ts                  # Axios API service functions (boards, mobs, categories, transactions, insights, csv)
-    ├── App.tsx                 # Main layout, view routing, dark mode toggle, sidebar, board list, SettingsProvider
+    ├── App.tsx                 # Main layout, view routing, dark mode toggle, sidebar, board list, SettingsProvider, AmountModeProvider
     ├── hooks/
     │   ├── useFeedback.ts      # Closeable toast wrapper around antd App message (success/error/warning/info/loading)
+    │   ├── useAmountMode.ts    # Amount display mode context/hook (`compact` | `full`)
     │   └── useSettings.ts      # Global user settings context/hook (AppSettings, defaults, API mapping)
     ├── components/
     │   ├── index.ts            # Shared component exports
-    │   ├── HumanAmount.tsx     # Compact amount display with tooltip popup, copy-on-click & a11y
+    │   ├── AmountModeProvider.tsx # Holds the amount display mode, persisted per device in localStorage (`amountMode`)
+    │   ├── HumanAmount.tsx     # Amount display honoring the amount mode, tooltip popup, copy-on-click & a11y
     │   └── SettingsProvider.tsx# Loads settings from `/api/settings/`, optimistic PATCH with revert on error
     ├── utils/
     │   ├── formatters.ts       # Amount formatting & InputNumber helpers (formatCurrency, formatWholeAmount, formatHumanAmount, amountFormatter/Parser, handleAmountKeyDown)
@@ -44,7 +46,7 @@ frontend/
         ├── Dashboard.tsx       # Analytics & insights dashboard (time scope, budget utilization, trends, breakdowns)
         ├── Settings.tsx        # Settings page: expense shading min/max with live preview
         └── kanban/
-            ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, CSV import/export
+            ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
             ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
             ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, budget progress, drag handle), scrollable list, pinned grand-total footer
             ├── TransactionCard.tsx     # Transaction item card, date on secondary line above, amount, paid badge, context menu
@@ -89,7 +91,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Edit Month Income Modal** | `src/pages/kanban/EditMonthIncomeModal.tsx` | `<Modal title="Define Total Income for this Month">` | Allows defining/updating base income for the active MOB with Enter-to-submit |
 | **Add Category Button** | `src/pages/Kanban.tsx` (desktop), `src/pages/kanban/MobileCategoryView.tsx` (mobile pill) | Right end of columns / end of pill bar | Dashed button opening Create Category modal for current MOB |
 | **Stats / Insights Banner** | `src/pages/kanban/StatsBanner.tsx` | `<StatsBanner>` | 4 main statistic cards: Starting Balance, Total Income (`<TotalIncome> (<TotalUnallocated> unallocated)` with editable MOB income button), Total Expenses, Remaining Balance & Circle |
-| **Truncated / Human Amount Display** | `src/components/HumanAmount.tsx` | `<HumanAmount>` | Displays compact abbreviated amounts (e.g. `1.5 Mio`, `200 K`) with full amount tooltip (`formatCurrency`), subtle dashed underline affordance, and click-to-copy |
+| **Truncated / Human Amount Display** | `src/components/HumanAmount.tsx` | `<HumanAmount>` | All non-transaction amounts. Compact mode: abbreviated (`formatHumanAmount`, e.g. `1.5 Mio`) with full amount tooltip (`formatCurrency`); full mode: `formatCurrency` with a "Click to copy" tooltip. Dashed underline affordance and click-to-copy of the full amount in both modes |
+| **Compact / Full Amount Switch** | `src/pages/kanban/KanbanToolbar.tsx` | `amountModeToggle` (desktop: left of Import; mobile: row 1 before "...") | `1.2K` / `1,234` switch calling `setAmountMode` from `useAmountMode()`; applies app-wide to `HumanAmount` |
 | **Expected vs Paid Stats Toggle / Display** | `src/pages/kanban/StatsBanner.tsx` | Banner sub-row / metrics | Displays Expected Remaining and Expected Net Change considering unpaid items |
 | **MOB Period Navigator (Prev / Next Month)** | `src/pages/kanban/KanbanToolbar.tsx` | `mobNavigator` | Prev/Next buttons, month DatePicker and "Current" button updating `selectedMob` |
 | **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize new period cloned from latest MOB |
@@ -113,6 +116,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
    - `currentRoute`: Active view (`'kanban'` or `'dashboard'`), synchronized with browser history (`pushState` / `popstate`).
    - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`).
    - `SettingsProvider` wraps the layout; read settings anywhere with `useSettings()` (backed by `/api/settings/`; defaults 0 / 1,000,000 are used until it loads).
+   - `AmountModeProvider` wraps the layout; `useAmountMode()` returns `amountMode` (`'compact'` default, or `'full'`) and `setAmountMode`. Stored in localStorage, so it is per device, not synced.
 
 2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:
    - `useMobData`: `boardMobData` (board, period, categories with transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.

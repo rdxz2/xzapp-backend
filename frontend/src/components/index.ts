@@ -1,4 +1,4 @@
-export { HumanAmount, CompactAmount } from './HumanAmount';
+export { HumanAmount } from './HumanAmount';
 export type { HumanAmountProps } from './HumanAmount';
 export {
   useStatusColor,

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Button, Card, DatePicker, Dropdown, Select, Space, Tooltip, Typography, theme } from 'antd';
+import { Button, Card, DatePicker, Dropdown, Select, Space, Switch, Tooltip, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   DownloadOutlined,
@@ -14,6 +14,7 @@ import dayjs from 'dayjs';
 import type { Board } from '../../types';
 import { exportBoardCsv, importBoardCsv } from '../../api';
 import type { FeedbackApi } from '../../hooks/useFeedback';
+import { useAmountMode } from '../../hooks/useAmountMode';
 
 const { Text } = Typography;
 
@@ -48,7 +49,7 @@ interface KanbanToolbarProps {
   onImported: () => Promise<void>;
 }
 
-/** Top control card: board selector, board create/edit, MOB navigator and CSV import/export. */
+/** Top control card: board selector, board create/edit, MOB navigator, amount display toggle and CSV import/export. */
 export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
   boards,
   selectedBoardId,
@@ -62,6 +63,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
   onImported,
 }) => {
   const { token } = theme.useToken();
+  const { amountMode, setAmountMode } = useAmountMode();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importLoading, setImportLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
@@ -149,6 +151,19 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
     </>
   );
 
+  const amountModeToggle = (
+    <Tooltip title={amountMode === 'full' ? 'Showing full amounts' : 'Showing compact amounts'}>
+      <Switch
+        size={isMobile ? 'small' : 'default'}
+        checkedChildren="1,234"
+        unCheckedChildren="1.2K"
+        checked={amountMode === 'full'}
+        onChange={(checked) => setAmountMode(checked ? 'full' : 'compact')}
+        aria-label="Toggle full amounts"
+      />
+    </Tooltip>
+  );
+
   const mobNavigator = (
     <>
       <Button size={size} icon={<LeftOutlined />} onClick={() => shiftMob(-1)} aria-label="Previous Month" />
@@ -203,6 +218,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
               options={boardOptions}
             />
             {boardButtons}
+            {amountModeToggle}
             <Dropdown
               menu={{
                 items: [
@@ -261,19 +277,22 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
             </Space>
           </div>
 
-          <Space.Compact>
-            <Button
-              icon={<UploadOutlined />}
-              loading={importLoading}
-              disabled={!selectedBoardId}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Import
-            </Button>
-            <Dropdown menu={{ items: csvMenuItems }} placement="bottomRight">
-              <Button icon={<EllipsisOutlined />} aria-label="More import options" />
-            </Dropdown>
-          </Space.Compact>
+          <Space size={12} align="center">
+            {amountModeToggle}
+            <Space.Compact>
+              <Button
+                icon={<UploadOutlined />}
+                loading={importLoading}
+                disabled={!selectedBoardId}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Import
+              </Button>
+              <Dropdown menu={{ items: csvMenuItems }} placement="bottomRight">
+                <Button icon={<EllipsisOutlined />} aria-label="More import options" />
+              </Dropdown>
+            </Space.Compact>
+          </Space>
         </div>
       )}
     </Card>

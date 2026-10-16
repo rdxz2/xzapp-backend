@@ -31,6 +31,7 @@ import { Kanban } from './pages/Kanban';
 import { Dashboard } from './pages/Dashboard';
 import { Settings } from './pages/Settings';
 import { SettingsProvider } from './components/SettingsProvider';
+import { AmountModeProvider } from './components/AmountModeProvider';
 import { useFeedback } from './hooks/useFeedback';
 
 antdStaticMessage.config({
@@ -493,7 +494,9 @@ export function App() {
         message={{ top: 72, maxCount: 3 }}
       >
         <SettingsProvider>
-          <MainLayout isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode} />
+          <AmountModeProvider>
+            <MainLayout isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode} />
+          </AmountModeProvider>
         </SettingsProvider>
       </AntdApp>
     </ConfigProvider>

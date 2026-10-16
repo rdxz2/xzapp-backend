@@ -9,6 +9,7 @@ import { TransactionEditCard } from './TransactionEditCard';
 import { HumanAmount } from '../../components/HumanAmount';
 import { useStatusColor } from '../../utils/statusColor';
 import { formatCurrency } from '../../utils/formatters';
+import { useAmountMode } from '../../hooks/useAmountMode';
 
 const { Text } = Typography;
 
@@ -95,6 +96,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const remainingPct = totalBudget > 0 ? Math.round((Math.max(0, remainingUnrealized) / totalBudget) * 100) : 0;
 
   const { token } = theme.useToken();
+  const { amountMode } = useAmountMode();
   const { getColor } = useStatusColor();
   const progressStrokeColor = getColor(remainingPct, { preset: 'category' });
 
@@ -117,9 +119,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           <Text strong style={{ fontSize: 12 }}>
             <HumanAmount value={baseBudget} underline={false} copyable={false} />
           </Text>
-          <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
-            ({formatCurrency(baseBudget)})
-          </span>
+          {amountMode === 'compact' && (
+            <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
+              ({formatCurrency(baseBudget)})
+            </span>
+          )}
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
@@ -128,9 +132,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           <Text strong style={{ fontSize: 12, color: carryover > 0 ? token.colorSuccess : undefined }}>
             <HumanAmount value={carryover} prefix={carryover > 0 ? '+' : ''} underline={false} copyable={false} />
           </Text>
-          <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
-            ({formatCurrency(carryover)})
-          </span>
+          {amountMode === 'compact' && (
+            <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
+              ({formatCurrency(carryover)})
+            </span>
+          )}
         </div>
       </div>
       <Divider style={{ margin: '6px 0' }} />
@@ -140,9 +146,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           <Text strong style={{ fontSize: 12, color: token.colorPrimary }}>
             <HumanAmount value={totalBudget} underline={false} copyable={false} />
           </Text>
-          <span style={{ fontSize: 11, color: token.colorTextSecondary, marginLeft: 4 }}>
-            ({formatCurrency(totalBudget)})
-          </span>
+          {amountMode === 'compact' && (
+            <span style={{ fontSize: 11, color: token.colorTextSecondary, marginLeft: 4 }}>
+              ({formatCurrency(totalBudget)})
+            </span>
+          )}
         </div>
       </div>
     </div>

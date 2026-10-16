@@ -4,17 +4,18 @@ import type { TooltipProps } from 'antd';
 import { formatHumanAmount, formatCurrency } from '../utils/formatters';
 import { getThresholdColor, type ThresholdColorOptions } from '../utils/statusColor';
 import { useFeedback } from '../hooks/useFeedback';
+import { useAmountMode } from '../hooks/useAmountMode';
 
 export interface HumanAmountProps {
   /** The numeric amount to format and display */
   value: number | string;
-  /** Custom text to display as the compact amount instead of formatHumanAmount(value) */
+  /** Custom text to display in compact mode instead of formatHumanAmount(value) */
   humanText?: string;
-  /** Custom text to display in the full amount tooltip instead of formatCurrency(value) */
+  /** Custom text for the full amount (full-mode display, tooltip, copy) instead of formatCurrency(value) */
   fullText?: string;
-  /** Prefix displayed before the human amount (inside the hoverable element) */
+  /** Prefix displayed before the amount (inside the hoverable element) */
   prefix?: React.ReactNode;
-  /** Suffix displayed after the human amount (inside the hoverable element) */
+  /** Suffix displayed after the amount (inside the hoverable element) */
   suffix?: React.ReactNode;
   /** Tooltip placement, defaults to 'top' */
   placement?: TooltipProps['placement'];
@@ -45,8 +46,9 @@ export interface HumanAmountProps {
 }
 
 /**
- * HumanAmount displays a compact, human-readable number (e.g. 1.5 K, 2.4 Mio, 1.2 Bio)
- * with a popup tooltip revealing the full exact amount (e.g. 1,500,000.00).
+ * HumanAmount displays an amount in the global display mode (`useAmountMode`):
+ * compact, human-readable (e.g. 1.5 K, 2.4 Mio, 1.2 Bio) with a tooltip revealing the
+ * full exact amount (e.g. 1,500,000.00), or the full amount directly.
  *
  * Features:
  * - Hover and keyboard focus tooltips (`trigger={['hover', 'focus']}`).
@@ -76,10 +78,13 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
 }) => {
   const { token } = theme.useToken();
   const feedback = useFeedback();
+  const { amountMode } = useAmountMode();
   const [copied, setCopied] = useState(false);
 
-  const human = humanText ?? formatHumanAmount(value);
   const full = fullText ?? formatCurrency(value);
+  const isFull = amountMode === 'full';
+  const display = isFull ? full : humanText ?? formatHumanAmount(value);
+  const showCopyHint = copyable && !onClick;
 
   const computedColor =
     style?.color ?? (statusPct !== undefined ? getThresholdColor(statusPct, token, statusOptions) : undefined);
@@ -115,10 +120,13 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
     }
   };
 
-  const tooltipTitle = (
+  // In full mode the amount is already visible, so the tooltip only carries the copy hint
+  const tooltipTitle = isFull ? (
+    showCopyHint ? <span style={{ fontSize: 12 }}>{copied ? 'Copied!' : 'Click to copy'}</span> : null
+  ) : (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, userSelect: 'none' }}>
       <span style={{ fontWeight: 600 }}>{full}</span>
-      {copyable && !onClick && (
+      {showCopyHint && (
         <span style={{ opacity: 0.75, fontSize: 11 }}>
           {copied ? '(Copied!)' : '(Click to copy)'}
         </span>
@@ -131,7 +139,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
       <span
         tabIndex={tabIndex}
         role={copyable || onClick ? 'button' : undefined}
-        aria-label={ariaLabel || `${human}, full amount: ${full}`}
+        aria-label={ariaLabel || (isFull ? full : `${display}, full amount: ${full}`)}
         onClick={handleCopy}
         onKeyDown={handleKeyDown}
         className={className}
@@ -154,14 +162,11 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
         }}
       >
         {prefix}
-        {human}
+        {display}
         {suffix}
       </span>
     </Tooltip>
   );
 };
-
-/** Alias for HumanAmount */
-export const CompactAmount = HumanAmount;
 
 export default HumanAmount;
