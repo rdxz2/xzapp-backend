@@ -20,7 +20,7 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
   - Visualization charts powered by `@ant-design/plots` (spending trends, category distribution, cumulative cycle pace).
   - Category table comparing expenses with allocations.
 - **CSV Import & Export**: One-click import and export directly from the Control Panel.
-- **Settings (`/settings`)**: Gear icon in the sidebar user section; configure separate min/max ranges for expense (red) and income (green) amount shading (auto-saved to the backend).
+- **Settings (`/settings`)**: Settings button in the sidebar profile section; configure separate min/max ranges for expense (red) and income (green) amount shading (auto-saved to the backend).
 
 ## Directory Structure
 ```

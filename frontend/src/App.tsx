@@ -23,6 +23,7 @@ import {
   BarChartOutlined,
   MenuOutlined,
   SettingOutlined,
+  LogoutOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Board } from './types';
@@ -158,15 +159,15 @@ function SidebarContent({
         />
       </div>
 
-      {/* User Profile Section at bottom */}
+      {/* Sidebar profile section at bottom */}
       <div
         style={{
           padding: '14px 16px',
           borderTop: isDarkMode ? '1px solid #262626' : '1px solid #f0f0f0',
           background: isDarkMode ? '#1a1a1a' : '#fafafa',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          gap: 12,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' }}>
@@ -184,19 +185,20 @@ function SidebarContent({
             </Text>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: 8 }}>
           <Button
-            type={currentRoute === 'settings' ? 'link' : 'text'}
-            size="small"
+            type={currentRoute === 'settings' ? 'primary' : 'default'}
             icon={<SettingOutlined />}
-            aria-label="Settings"
+            style={{ flex: 1 }}
             onClick={() => {
               onNavigate('settings');
               onCloseDrawer?.();
             }}
-          />
-          <Tooltip title="Sign out (coming soon)">
-            <Button type="text" size="small" disabled style={{ fontSize: 12 }}>
+          >
+            Settings
+          </Button>
+          <Tooltip title="Coming soon">
+            <Button icon={<LogoutOutlined />} disabled style={{ flex: 1 }}>
               Sign out
             </Button>
           </Tooltip>
