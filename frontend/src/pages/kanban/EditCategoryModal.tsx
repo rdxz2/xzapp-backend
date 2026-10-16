@@ -88,7 +88,7 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
               onConfirm={onDelete}
               okText="Yes"
               cancelText="No"
-              placement="topRight"
+              placement="topLeft"
               okButtonProps={{ danger: true, loading: deleteLoading }}
               disabled={confirmLoading || deleteLoading}
             >

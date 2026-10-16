@@ -448,6 +448,9 @@ function MainLayout({
   );
 }
 
+// Keep floating popups (tooltip, popover, popconfirm) inside the viewport on small screens.
+const floatingMaxWidth = { maxWidth: 'calc(100vw - 32px)' };
+
 export function App() {
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
@@ -484,6 +487,9 @@ export function App() {
           },
         },
       }}
+      tooltip={{ styles: { root: floatingMaxWidth } }}
+      popover={{ styles: { root: floatingMaxWidth } }}
+      popconfirm={{ styles: { root: floatingMaxWidth } }}
     >
       <AntdApp
         notification={{
