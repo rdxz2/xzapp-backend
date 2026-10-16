@@ -2,16 +2,14 @@ import React, { useRef, useState } from 'react';
 import { DatePicker, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import type { Category } from '../../../types';
-import { amountFormatter, amountParser, handleAmountKeyDown } from '../../../utils/formatters';
-import { effectiveType, typeLabel, type ColKey, type RowValues, type TxType } from './rows';
+import { amountFormatter, handleAmountKeyDown, signedAmountParser } from '../../../utils/formatters';
+import { effectiveType, signedAmount, type ColKey, type RowValues } from './rows';
 
 /** Where the selection goes after an edit: Enter moves down, Tab right, Shift+Tab left */
 export type Move = 'up' | 'down' | 'left' | 'right' | null;
 
-export type EditableCol = Exclude<ColKey, 'is_paid'>;
-
 interface CellEditorProps {
-  col: EditableCol;
+  col: ColKey;
   values: RowValues;
   category: Category | null;
   /** Categories a row can be moved to */
@@ -57,7 +55,13 @@ export const CellEditor: React.FC<CellEditorProps> = ({ col, values, category, c
     case 'note':
       return <TextEditor col={col} initial={values[col]} onKeys={handleKeys} onBlurCommit={(c) => finish(c, null)} />;
     case 'amount':
-      return <AmountEditor initial={values.amount} onKeys={handleKeys} onBlurCommit={(c) => finish(c, null)} />;
+      return (
+        <AmountEditor
+          initial={values.amount === null ? null : signedAmount(values.amount, effectiveType(values, category))}
+          onKeys={handleKeys}
+          onBlurCommit={(c) => finish(c, null)}
+        />
+      );
     case 'date':
       return (
         <DatePicker
@@ -96,27 +100,6 @@ export const CellEditor: React.FC<CellEditorProps> = ({ col, values, category, c
           onKeyDown={(e) => handleKeys(e, () => null, false)}
         />
       );
-    case 'type': {
-      const isIncomeCategory = !!category?.is_income;
-      const current = effectiveType(values, category);
-      return (
-        <Select<TxType>
-          size="small"
-          autoFocus
-          open
-          style={{ width: '100%' }}
-          popupMatchSelectWidth={false}
-          value={current}
-          options={[
-            { label: typeLabel('expense', isIncomeCategory), value: 'expense' },
-            { label: typeLabel('income', isIncomeCategory), value: 'income' },
-          ]}
-          onSelect={(type) => finish(type !== values.type ? { type } : null, null)}
-          onBlur={() => finish(null, null)}
-          onKeyDown={(e) => handleKeys(e, () => null, false)}
-        />
-      );
-    }
   }
 };
 
@@ -155,27 +138,26 @@ const AmountEditor: React.FC<{
   onBlurCommit: (change: Partial<RowValues> | null) => void;
 }> = ({ initial, onKeys, onBlurCommit }) => {
   const [amount, setAmount] = useState<number | null>(initial);
-  // Zero or empty is not saved
+  // Signed: a negative amount is an expense (or a deduction). Zero or empty is not saved.
   const commit = (): Partial<RowValues> | null => {
     const value = Number(amount);
-    if (amount === null || !(value > 0) || value === initial) return null;
-    return { amount: value };
+    if (amount === null || !value || value === initial) return null;
+    return { amount: Math.abs(value), type: value < 0 ? 'expense' : 'income' };
   };
   return (
     <InputNumber<number>
       size="small"
       autoFocus
       style={{ width: '100%' }}
-      min={0}
       placeholder="Amount"
       formatter={amountFormatter}
-      parser={amountParser}
+      parser={signedAmountParser}
       value={amount}
       onChange={(val) => setAmount(val)}
       onFocus={(e) => e.currentTarget.select()}
       onBlur={() => onBlurCommit(commit())}
       onKeyDown={(e) => {
-        handleAmountKeyDown(e);
+        handleAmountKeyDown(e, true);
         onKeys(e, commit, true);
       }}
     />

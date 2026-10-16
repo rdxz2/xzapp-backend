@@ -17,7 +17,7 @@ import { useSettings } from '../../../hooks/useSettings';
 import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
 import { useColumnHeight } from '../useColumnHeight';
-import { CellEditor, type EditableCol, type Move } from './CellEditor';
+import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
 import { TotalsBar } from './TotalsBar';
 import type { TransactionMutations } from './useTransactionMutations';
@@ -32,7 +32,6 @@ import {
   isSelectableCategory,
   orderRows,
   signedAmount,
-  typeLabel,
   type ColKey,
   type FilterState,
   type RowKind,
@@ -62,9 +61,7 @@ const COLUMN_TITLES: Record<ColKey, string> = {
   date: 'Date',
   category: 'Category',
   name: 'Name',
-  type: 'Type',
   amount: 'Amount',
-  is_paid: 'Paid',
   note: 'Note',
 };
 
@@ -72,12 +69,34 @@ const COLUMN_TITLES: Record<ColKey, string> = {
 const COLUMN_WIDTHS: Partial<Record<ColKey, number>> = {
   date: 130,
   category: 170,
-  type: 120,
-  amount: 160,
-  // Fits the title with its sort and filter icons on one line
-  is_paid: 100,
+  // Fits the amount and the paid badge
+  amount: 210,
   note: 240,
 };
+
+const KIND_FILTER_VALUES: RowKind[] = ['income', 'deduction', 'allocation', 'expense'];
+
+// Tree filter of the Amount column; only the leaf values are used (parent keys are ignored)
+const AMOUNT_FILTERS = [
+  {
+    text: 'Type',
+    value: 'type',
+    children: [
+      { text: 'Income', value: 'income' },
+      { text: 'Deduction', value: 'deduction' },
+      { text: 'Allocation', value: 'allocation' },
+      { text: 'Expense', value: 'expense' },
+    ],
+  },
+  {
+    text: 'Status',
+    value: 'status',
+    children: [
+      { text: 'Paid', value: 'paid' },
+      { text: 'Unpaid', value: 'unpaid' },
+    ],
+  },
+];
 
 const ARROW_MOVES: Record<string, Move> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
@@ -145,11 +164,14 @@ interface GridContextValue {
   store: SelectionStore;
   getCategoryOptions: () => { label: string; value: number }[];
   finishEdit: (cell: Cell, change: Partial<RowValues> | null, move: Move) => void;
+  /** Click on a row's paid badge: selects its amount cell and toggles paid */
+  clickPaid: (key: RowKey) => void;
 }
 
 const GridContext = createContext<GridContextValue | null>(null);
 
 const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col }) => {
+  const grid = useContext(GridContext);
   const { token } = theme.useToken();
   const { settings } = useSettings();
   const { values, category } = gridRow;
@@ -162,27 +184,29 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
       return category ? category.name : placeholder('Category');
     case 'name':
       return values.name ? <Text strong>{values.name}</Text> : placeholder('Name');
-    case 'type':
-      return <Text type={type === 'expense' ? 'danger' : 'success'}>{typeLabel(type, !!category?.is_income)}</Text>;
     case 'amount': {
-      if (values.amount === null) return placeholder('Amount');
-      const amount = signedAmount(values.amount, type);
+      const amount = values.amount === null ? null : signedAmount(values.amount, type);
       return (
-        <HumanAmount
-          value={amount}
-          fullText={formatTransactionAmount(amount)}
-          prefix={amount < 0 ? undefined : '+'}
-          alwaysFull
-          strong
-          tabIndex={-1}
-          style={{
-            color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
-          }}
-        />
+        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+          {amount === null ? (
+            placeholder('Amount')
+          ) : (
+            <HumanAmount
+              value={amount}
+              fullText={formatTransactionAmount(amount)}
+              prefix={amount < 0 ? undefined : '+'}
+              alwaysFull
+              strong
+              tabIndex={-1}
+              style={{
+                color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
+              }}
+            />
+          )}
+          <PaidBadge paid={values.is_paid} onToggle={grid ? () => grid.clickPaid(gridRow.key) : undefined} />
+        </span>
       );
     }
-    case 'is_paid':
-      return <PaidBadge paid={values.is_paid} />;
     case 'note':
       return <Text type="secondary">{values.note}</Text>;
   }
@@ -197,10 +221,10 @@ const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col })
     const state = grid?.store.get();
     return !!state?.editing && state.active?.row === gridRow.key && state.active.col === col;
   });
-  if (!grid || !isEditing || col === 'is_paid') return <CellDisplay gridRow={gridRow} col={col} />;
+  if (!grid || !isEditing) return <CellDisplay gridRow={gridRow} col={col} />;
   return (
     <CellEditor
-      col={col as EditableCol}
+      col={col}
       values={gridRow.values}
       category={gridRow.category}
       categoryOptions={grid.getCategoryOptions()}
@@ -320,7 +344,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
 
   const select = (next: Cell | null, edit = false) => {
     const prev = store.get().active;
-    setSelection({ active: next, editing: edit && next !== null && next.col !== 'is_paid' });
+    setSelection({ active: next, editing: edit && next !== null });
     if (prev?.row === 'draft' && next?.row !== 'draft') void saveDraft();
   };
 
@@ -361,7 +385,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     if (values) applyChange(key, { is_paid: !values.is_paid });
   };
 
-  // Tab keeps editing along the row; Enter (and Tab onto the next row or the Paid cell) only moves the selection
+  // Tab keeps editing along the row; Enter (and Tab onto the next row) only moves the selection
   const finishEdit = (cell: Cell, change: Partial<RowValues> | null, move: Move) => {
     if (change) applyChange(cell.row, change);
     if (!move) {
@@ -444,8 +468,10 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
       select(moveFrom(cell, e.shiftKey ? 'left' : 'right'));
     } else if (e.key === 'Enter' || e.key === 'F2') {
       e.preventDefault();
-      if (cell.col === 'is_paid') togglePaid(cell.row);
-      else setSelection({ active: cell, editing: true });
+      setSelection({ active: cell, editing: true });
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      togglePaid(cell.row);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       if (cell.row === 'draft') discardDraft();
@@ -516,24 +542,25 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     const isEditing = editing && active?.row === cell.row && active.col === cell.col;
     // Ignore clicks bubbling from portals (select options, date panel) and from the open editor
     if (!e.currentTarget.contains(e.target as Node) || isEditing) return;
-    if (cell.col === 'is_paid') {
-      select(cell);
-      togglePaid(cell.row);
-    } else {
-      select(cell, true);
-    }
+    select(cell, true);
+  };
+
+  const clickPaid = (key: RowKey) => {
+    select({ row: key, col: 'amount' });
+    togglePaid(key);
   };
 
   // Stable context for the cells; calls go to the latest render's handlers
-  const latestRef = useRef({ finishEdit, categoryOptions });
+  const latestRef = useRef({ finishEdit, clickPaid, categoryOptions });
   useLayoutEffect(() => {
-    latestRef.current = { finishEdit, categoryOptions };
+    latestRef.current = { finishEdit, clickPaid, categoryOptions };
   });
   const gridContext = useMemo<GridContextValue>(
     () => ({
       store,
       getCategoryOptions: () => latestRef.current.categoryOptions,
       finishEdit: (cell, change, move) => latestRef.current.finishEdit(cell, change, move),
+      clickPaid: (key) => latestRef.current.clickPaid(key),
     }),
     [store],
   );
@@ -549,21 +576,11 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
       filters: categories.map((c) => ({ text: c.name, value: c.id })),
       filteredValue: filters.category,
     }),
-    ...(col === 'type' && {
-      filters: [
-        { text: 'Income', value: 'income' },
-        { text: 'Deduction', value: 'deduction' },
-        { text: 'Allocation', value: 'allocation' },
-        { text: 'Expense', value: 'expense' },
-      ],
-      filteredValue: filters.type,
-    }),
-    ...(col === 'is_paid' && {
-      filters: [
-        { text: 'Paid', value: 'paid' },
-        { text: 'Unpaid', value: 'unpaid' },
-      ],
-      filteredValue: filters.is_paid,
+    // Amount filters both the type (from the sign) and paid status
+    ...(col === 'amount' && {
+      filters: AMOUNT_FILTERS,
+      filterMode: 'tree' as const,
+      filteredValue: [...filters.type, ...filters.is_paid],
     }),
     render: (_: unknown, gridRow: GridRow) => <GridCell gridRow={gridRow} col={col} />,
     onCell: (gridRow: GridRow) =>
@@ -580,10 +597,11 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
   const handleTableChange: TableProps<GridRow>['onChange'] = (_pagination, tableFilters, sorter) => {
     const s = Array.isArray(sorter) ? sorter[0] : sorter;
     const nextSort: SortState = s?.order && s.columnKey ? { field: s.columnKey as SortField, order: s.order } : null;
+    const amountFilters = (tableFilters.amount ?? []) as string[];
     const nextFilters: FilterState = {
       category: (tableFilters.category ?? []) as number[],
-      type: (tableFilters.type ?? []) as RowKind[],
-      is_paid: (tableFilters.is_paid ?? []) as FilterState['is_paid'],
+      type: amountFilters.filter((v): v is RowKind => (KIND_FILTER_VALUES as string[]).includes(v)),
+      is_paid: amountFilters.filter((v): v is 'paid' | 'unpaid' => v === 'paid' || v === 'unpaid'),
     };
     setSort(nextSort);
     setFilters(nextFilters);
@@ -599,8 +617,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
           Add transaction
         </Button>
         <Text type="secondary" style={{ fontSize: 12 }}>
-          Click a cell or press Enter to edit · Enter / Tab saves · Esc cancels · arrows move · Delete removes · right-click
-          for more
+          Click a cell or press Enter to edit · negative amount = expense · Enter / Tab saves · Esc cancels · arrows move ·
+          Space toggles paid · Delete removes · right-click for more
         </Text>
       </div>
       <div ref={gridRef} tabIndex={0} onKeyDown={handleGridKeyDown} style={{ outline: 'none' }}>

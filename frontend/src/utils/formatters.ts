@@ -59,7 +59,15 @@ export const amountParser = (displayValue?: string) => {
   return cleaned as unknown as number;
 };
 
-export const handleAmountKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+/** Like `amountParser`, but keeps a leading minus sign */
+export const signedAmountParser = (displayValue?: string) => {
+  if (!displayValue) return '' as unknown as number;
+  const cleaned = displayValue.replace(/[^\d.]/g, '');
+  return (displayValue.trim().startsWith('-') ? `-${cleaned}` : cleaned) as unknown as number;
+};
+
+/** Lets through digits, one dot and editing keys; with `allowNegative`, also a minus sign at the start */
+export const handleAmountKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, allowNegative = false) => {
   if (
     ['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) ||
     e.ctrlKey ||
@@ -73,6 +81,10 @@ export const handleAmountKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) =>
   }
   if (e.key === '.' && !currentVal.includes('.')) {
     return;
+  }
+  if (allowNegative && e.key === '-') {
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    if (selectionStart === 0 && (!currentVal.startsWith('-') || (selectionEnd ?? 0) > 0)) return;
   }
   e.preventDefault();
 };

@@ -3,9 +3,9 @@ import type { BoardMobData, Category, MobPeriod, Transaction } from '../../../ty
 
 export type TxType = 'income' | 'expense';
 
-/** Table columns, left to right (also the Tab / arrow key order) */
-export type ColKey = 'date' | 'category' | 'name' | 'type' | 'amount' | 'is_paid' | 'note';
-export const COLUMN_KEYS: ColKey[] = ['date', 'category', 'name', 'type', 'amount', 'is_paid', 'note'];
+/** Table columns, left to right (also the Tab / arrow key order). The amount's sign is the type; its cell holds the paid badge. */
+export type ColKey = 'date' | 'category' | 'name' | 'amount' | 'note';
+export const COLUMN_KEYS: ColKey[] = ['date', 'category', 'name', 'amount', 'note'];
 
 /**
  * Editable values of a row (an existing transaction or the draft). `amount` is positive; its sign is `type`.
@@ -28,18 +28,13 @@ export interface TableRow {
   values: RowValues;
 }
 
-/** Meaning of a row from its category and sign (filter values of the Type column) */
+/** Meaning of a row from its category and sign (type filter values of the Amount column) */
 export type RowKind = 'income' | 'deduction' | 'allocation' | 'expense';
 
 export const transactionType = (tx: Transaction): TxType => (Number(tx.amount) < 0 ? 'expense' : 'income');
 
 export const effectiveType = (values: RowValues, category: Category | null | undefined): TxType =>
   values.type ?? (category?.is_income ? 'income' : 'expense');
-
-export const typeLabel = (type: TxType, isIncomeCategory: boolean) => {
-  if (type === 'expense') return isIncomeCategory ? 'Deduction' : 'Expense';
-  return isIncomeCategory ? 'Income' : 'Allocation';
-};
 
 export const rowKind = (row: TableRow): RowKind => {
   const positive = Number(row.tx.amount) >= 0;
@@ -81,7 +76,7 @@ export const isDraftComplete = (values: RowValues) =>
 export const compareLedger = (a: TableRow, b: TableRow) =>
   a.tx.date.localeCompare(b.tx.date) || a.tx.created_at.localeCompare(b.tx.created_at);
 
-export type SortField = 'date' | 'category' | 'name' | 'type' | 'amount' | 'is_paid' | 'note';
+export type SortField = ColKey;
 export type SortState = { field: SortField; order: 'ascend' | 'descend' } | null;
 
 export interface FilterState {
@@ -91,8 +86,6 @@ export interface FilterState {
 }
 
 export const EMPTY_FILTERS: FilterState = { category: [], type: [], is_paid: [] };
-
-const KIND_ORDER: RowKind[] = ['income', 'deduction', 'allocation', 'expense'];
 
 /** Filtered and sorted row ids; without a sort the rows are in ledger order. Ties fall back to ledger order. */
 export const orderRows = (rows: TableRow[], sort: SortState, filters: FilterState, categories: Category[]) => {
@@ -105,12 +98,8 @@ export const orderRows = (rows: TableRow[], sort: SortState, filters: FilterStat
         return (categoryIndex.get(a.category.id) ?? 0) - (categoryIndex.get(b.category.id) ?? 0);
       case 'name':
         return a.tx.name.localeCompare(b.tx.name, undefined, { sensitivity: 'base' });
-      case 'type':
-        return KIND_ORDER.indexOf(rowKind(a)) - KIND_ORDER.indexOf(rowKind(b));
       case 'amount':
         return Number(a.tx.amount) - Number(b.tx.amount);
-      case 'is_paid':
-        return Number(b.values.is_paid) - Number(a.values.is_paid);
       case 'note':
         return a.values.note.localeCompare(b.values.note, undefined, { sensitivity: 'base' });
       default:
