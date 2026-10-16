@@ -4,11 +4,12 @@ import { DeleteOutlined } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { Category } from '../../types';
 import { HumanAmount } from '../../components/HumanAmount';
-import { amountFormatter, amountParser, handleAmountKeyDown } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown, formatCurrency } from './formatters';
 
 export interface CategoryFormValues {
   name: string;
   monthly_budget: number;
+  starting_balance?: number;
 }
 
 export interface EditCategoryModalProps {
@@ -49,6 +50,7 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
       form.setFieldsValue({
         name: categoryData.name,
         monthly_budget: categoryData.monthly_budget ? parseFloat(categoryData.monthly_budget) : undefined,
+        starting_balance: categoryData.starting_balance ? parseFloat(categoryData.starting_balance) : 0,
       });
     } else if (open) {
       form.resetFields();
@@ -174,6 +176,60 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
             parser={amountParser}
             onKeyDown={handleAmountKeyDown}
           />
+        </Form.Item>
+
+        <Form.Item
+          name="starting_balance"
+          label="Starting / Carryover Balance"
+          extra="Balance carried over from the previous month or manual starting amount."
+          rules={[
+            {
+              validator: (_, value) => {
+                if (value !== undefined && value !== null && Number(value) < 0) {
+                  return Promise.reject(new Error('Starting balance cannot be negative'));
+                }
+                return Promise.resolve();
+              },
+            },
+          ]}
+        >
+          <InputNumber
+            style={{ width: '100%' }}
+            step={50000}
+            min={0}
+            placeholder="0.00"
+            formatter={amountFormatter}
+            parser={amountParser}
+            onKeyDown={handleAmountKeyDown}
+          />
+        </Form.Item>
+
+        <Form.Item noStyle shouldUpdate>
+          {() => {
+            const mb = Number(form.getFieldValue('monthly_budget') || 0);
+            const sb = Number(form.getFieldValue('starting_balance') || 0);
+            const total = mb + sb;
+            return (
+              <div
+                style={{
+                  background: token.colorFillAlter,
+                  padding: '10px 14px',
+                  borderRadius: token.borderRadiusSM,
+                  marginBottom: 16,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span style={{ fontSize: 13, color: token.colorTextSecondary }}>
+                  Total Available Quota:
+                </span>
+                <span style={{ fontSize: 14, fontWeight: 600, color: token.colorPrimary }}>
+                  {formatCurrency(total)}
+                </span>
+              </div>
+            );
+          }}
         </Form.Item>
       </Form>
     </Modal>

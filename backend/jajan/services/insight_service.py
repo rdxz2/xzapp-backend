@@ -185,7 +185,7 @@ def calculate_insights(
                 'board_name': tx_board.name,
                 'income': Decimal('0.00'),
                 'expenses': Decimal('0.00'),
-                'budget': tx.category.monthly_budget * Decimal(len(mob_list)),
+                'budget': (tx.category.monthly_budget + tx.category.starting_balance) * Decimal(len(mob_list)),
                 'tx_count': 0,
             }
         if amt > 0:

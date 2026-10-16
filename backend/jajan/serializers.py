@@ -29,17 +29,32 @@ class TransactionSerializer(serializers.ModelSerializer):
         # Check if this transaction is an expense
         is_expense = (tx_type == 'expense') or (tx_type is None and Decimal(str(amount_val)) < Decimal('0.00'))
 
-        if is_expense and category and category.monthly_budget > Decimal('0.00'):
+        if is_expense and category:
             raw_amt = abs(Decimal(str(amount_val)))
-            tx_qs = category.transactions.filter(amount__lt=0)
-            if self.instance:
-                tx_qs = tx_qs.exclude(id=self.instance.id)
-            current_spent = abs(tx_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
-            if current_spent + raw_amt > category.monthly_budget:
-                remaining = max(Decimal('0.00'), category.monthly_budget - current_spent)
-                raise serializers.ValidationError({
-                    'amount': f"Transaction amount ({raw_amt}) exceeds remaining category budget ({remaining}). Category budget: {category.monthly_budget}, spent: {current_spent}."
-                })
+            effective_cat_budget = category.monthly_budget + category.starting_balance
+            if effective_cat_budget > Decimal('0.00'):
+                tx_qs = category.transactions.filter(amount__lt=0)
+                if self.instance:
+                    tx_qs = tx_qs.exclude(id=self.instance.id)
+                current_spent = abs(tx_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
+                if current_spent + raw_amt > effective_cat_budget:
+                    remaining = max(Decimal('0.00'), effective_cat_budget - current_spent)
+                    raise serializers.ValidationError({
+                        'amount': f"Transaction amount ({raw_amt}) exceeds remaining category budget ({remaining}). Category total budget: {effective_cat_budget}, spent: {current_spent}."
+                    })
+
+            # Check if board has a monthly_budget set (> 0)
+            board_budget = category.mob.board.monthly_budget
+            if board_budget > Decimal('0.00'):
+                mob_tx_qs = Transaction.objects.filter(category__mob=category.mob, amount__lt=0)
+                if self.instance:
+                    mob_tx_qs = mob_tx_qs.exclude(id=self.instance.id)
+                mob_current_spent = abs(mob_tx_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
+                if mob_current_spent + raw_amt > board_budget:
+                    mob_remaining = max(Decimal('0.00'), board_budget - mob_current_spent)
+                    raise serializers.ValidationError({
+                        'amount': f"Transaction amount ({raw_amt}) exceeds remaining monthly board budget ({mob_remaining}). Board monthly budget: {board_budget}, spent: {mob_current_spent}."
+                    })
 
         return data
 
@@ -77,7 +92,7 @@ class TransactionSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ['id', 'mob', 'name', 'order', 'monthly_budget', 'created_at']
+        fields = ['id', 'mob', 'name', 'order', 'monthly_budget', 'starting_balance', 'created_at']
         read_only_fields = ['id', 'created_at']
 
     def validate(self, data):
@@ -88,6 +103,17 @@ class CategorySerializer(serializers.ModelSerializer):
         if monthly_budget is not None and monthly_budget < Decimal('0.00'):
             raise serializers.ValidationError({
                 'monthly_budget': "Category budget cannot be negative."
+            })
+
+        starting_balance = data.get('starting_balance')
+        if starting_balance is None and self.instance:
+            starting_balance = self.instance.starting_balance
+        elif starting_balance is None:
+            starting_balance = Decimal('0.00')
+
+        if starting_balance is not None and starting_balance < Decimal('0.00'):
+            raise serializers.ValidationError({
+                'starting_balance': "Starting balance cannot be negative."
             })
 
         mob = data.get('mob') or (self.instance.mob if self.instance else None)
@@ -103,12 +129,16 @@ class CategorySerializer(serializers.ModelSerializer):
                     'monthly_budget': f"Total category budgets ({other_budgets + monthly_budget}) cannot exceed MOB income ({mob.income}). Available unallocated budget: {available}."
                 })
 
-        if self.instance and monthly_budget is not None and monthly_budget > Decimal('0.00'):
-            spent = abs(self.instance.transactions.filter(amount__lt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
-            if monthly_budget < spent:
-                raise serializers.ValidationError({
-                    'monthly_budget': f"Category budget ({monthly_budget}) cannot be less than already recorded expenses ({spent})."
-                })
+        if self.instance:
+            cur_mb = monthly_budget if monthly_budget is not None else self.instance.monthly_budget
+            cur_sb = starting_balance if starting_balance is not None else self.instance.starting_balance
+            total_quota = cur_mb + cur_sb
+            if total_quota > Decimal('0.00'):
+                spent = abs(self.instance.transactions.filter(amount__lt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
+                if total_quota < spent:
+                    raise serializers.ValidationError({
+                        'monthly_budget': f"Total category budget ({total_quota}) cannot be less than already recorded expenses ({spent})."
+                    })
 
         return data
 

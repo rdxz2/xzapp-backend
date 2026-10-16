@@ -81,6 +81,12 @@ class Category(models.Model):
         default=Decimal('0.00'),
         help_text="Target spending limit / budget for this category per MOB (0 for no limit)"
     )
+    starting_balance = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text="Carryover or starting balance for this category in this MOB"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

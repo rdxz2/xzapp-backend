@@ -13,9 +13,10 @@ from ..models import Board, MOB, Category, Transaction
 def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], int]:
     """
     Imports transactions from a CSV file into a board across MOBs and categories.
-    CSV format: trx_date, category, name, amount, note.
-    Automatically resolves or creates the MOB for each transaction based on reset_day,
-    and creates categories within each MOB as needed.
+    CSV format: mob_date (optional), trx_date, category, name, amount, note.
+    Automatically resolves or creates the MOB for each transaction based on mob_date
+    (paired with category), falling back to trx_date if mob_date is omitted.
+    Creates categories within each MOB as needed.
 
     Returns:
         (data_dict, error_dict, status_code)
@@ -47,7 +48,9 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
     col_map = {}
     for idx, col_name in enumerate(header):
         clean_name = col_name.lower().replace(' ', '_').replace('-', '_')
-        if clean_name in ['trx_date', 'date', 'transaction_date', 'tx_date']:
+        if clean_name in ['mob_date', 'mob', 'budget_month', 'budget_date', 'mob_str']:
+            col_map['mob_date'] = idx
+        elif clean_name in ['trx_date', 'date', 'transaction_date', 'tx_date']:
             col_map['trx_date'] = idx
         elif clean_name in ['category', 'cat', 'category_name']:
             col_map['category'] = idx
@@ -80,6 +83,7 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
             return default
 
         trx_date_str = get_val('trx_date')
+        mob_date_str = get_val('mob_date')
         cat_name = get_val('category')
         trx_name = get_val('name')
         trx_amount_str = get_val('amount')
@@ -108,7 +112,33 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
             errors.append(f"Row {row_idx}: Invalid amount '{trx_amount_str}'.")
             continue
 
-        mob_str = board.get_mob_for_date(trx_date)
+        mob_str = None
+        if mob_date_str:
+            clean_mob_str = mob_date_str.replace('/', '-')
+            if re.match(r'^\d{4}-\d{2}$', clean_mob_str):
+                try:
+                    y, m = map(int, clean_mob_str.split('-'))
+                    if 1 <= m <= 12:
+                        mob_str = f"{y:04d}-{m:02d}"
+                    else:
+                        errors.append(f"Row {row_idx}: Invalid month in mob_date '{mob_date_str}'. Expected YYYY-MM or YYYY-MM-DD.")
+                        continue
+                except ValueError:
+                    errors.append(f"Row {row_idx}: Invalid mob_date format '{mob_date_str}'. Expected YYYY-MM or YYYY-MM-DD.")
+                    continue
+            elif re.match(r'^\d{4}-\d{2}-\d{2}$', clean_mob_str):
+                try:
+                    mob_d = date.fromisoformat(clean_mob_str)
+                    mob_str = board.get_mob_for_date(mob_d)
+                except ValueError:
+                    errors.append(f"Row {row_idx}: Invalid mob_date format '{mob_date_str}'. Expected YYYY-MM or YYYY-MM-DD.")
+                    continue
+            else:
+                errors.append(f"Row {row_idx}: Invalid mob_date format '{mob_date_str}'. Expected YYYY-MM or YYYY-MM-DD.")
+                continue
+        else:
+            mob_str = board.get_mob_for_date(trx_date)
+
         parsed_entries.append({
             'row_idx': row_idx,
             'date': trx_date,
@@ -212,13 +242,13 @@ def export_board_csv(board: Board) -> Tuple[str, str]:
     """
     transactions = (
         Transaction.objects.filter(category__mob__board=board)
-        .select_related('category')
+        .select_related('category__mob')
         .order_by('date', 'created_at', 'id')
     )
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(['trx_date', 'category', 'name', 'amount', 'note'])
+    writer.writerow(['mob_date', 'trx_date', 'category', 'name', 'amount', 'note'])
 
     for tx in transactions:
         if tx.amount == tx.amount.to_integral():
@@ -226,6 +256,7 @@ def export_board_csv(board: Board) -> Tuple[str, str]:
         else:
             amt_str = f"{tx.amount:.2f}"
         writer.writerow([
+            tx.category.mob.mob_str,
             tx.date.isoformat(),
             tx.category.name,
             tx.name,

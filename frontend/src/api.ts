@@ -58,6 +58,7 @@ export const createCategory = async (data: {
   name: string;
   order?: number;
   monthly_budget?: string | number;
+  starting_balance?: string | number;
 }): Promise<Category> => {
   const res = await api.post('/categories/', data);
   return res.data;
@@ -69,6 +70,7 @@ export const updateCategory = async (
     name: string;
     order: number;
     monthly_budget: string | number;
+    starting_balance: string | number;
   }>
 ): Promise<Category> => {
   const res = await api.patch(`/categories/${id}/`, data);

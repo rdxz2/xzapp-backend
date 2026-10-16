@@ -11,7 +11,6 @@ import {
   Space,
   Tooltip,
   Dropdown,
-  App as AntdApp,
   theme as antdTheme,
   Grid,
 } from 'antd';
@@ -49,6 +48,7 @@ import { CreateCategoryModal } from './kanban/CreateCategoryModal';
 import { CreateBoardModal } from './kanban/CreateBoardModal';
 import { EditBoardModal } from './kanban/EditBoardModal';
 import { useColumnHeight } from './kanban/useColumnHeight';
+import { useFeedback } from '../hooks/useFeedback';
 import type {
   ActiveFormState,
   EditingTxState,
@@ -77,7 +77,7 @@ export const Kanban: React.FC<KanbanProps> = ({
   onBoardsChange,
   isDarkMode,
 }) => {
-  const { message } = AntdApp.useApp();
+  const message = useFeedback();
   const { token } = antdTheme.useToken();
   const screens = useBreakpoint();
   const isMobile = screens.md === false;
@@ -396,6 +396,7 @@ export const Kanban: React.FC<KanbanProps> = ({
   const handleCreateCategory = async (values: {
     name: string;
     monthly_budget: number;
+    starting_balance?: number;
   }) => {
     if (!boardMobData) return;
     try {
@@ -404,16 +405,28 @@ export const Kanban: React.FC<KanbanProps> = ({
         mob: boardMobData.mob_id,
         name: values.name,
         monthly_budget: values.monthly_budget,
+        starting_balance: values.starting_balance,
       });
       message.success(`Category "${values.name}" created!`);
       setIsCreateCatModalOpen(false);
       await loadMobData();
     } catch (err: unknown) {
       console.error(err);
-      const anyErr = err as { response?: { data?: { monthly_budget?: string | string[]; non_field_errors?: string[] } } };
+      const anyErr = err as {
+        response?: {
+          data?: {
+            monthly_budget?: string | string[];
+            starting_balance?: string | string[];
+            non_field_errors?: string[];
+          };
+        };
+      };
       const budgetErr = anyErr.response?.data?.monthly_budget;
+      const startErr = anyErr.response?.data?.starting_balance;
       if (budgetErr) {
         message.error(Array.isArray(budgetErr) ? budgetErr[0] : budgetErr);
+      } else if (startErr) {
+        message.error(Array.isArray(startErr) ? startErr[0] : startErr);
       } else {
         message.error('Failed to create category');
       }
@@ -503,7 +516,7 @@ export const Kanban: React.FC<KanbanProps> = ({
 
   const handleUpdateCategory = async (
     catId: number,
-    data: { name: string; monthly_budget?: number }
+    data: { name: string; monthly_budget?: number; starting_balance?: number }
   ) => {
     try {
       await updateCategory(catId, data);
@@ -511,10 +524,21 @@ export const Kanban: React.FC<KanbanProps> = ({
       await loadMobData();
     } catch (err: unknown) {
       console.error(err);
-      const anyErr = err as { response?: { data?: { monthly_budget?: string | string[]; non_field_errors?: string[] } } };
+      const anyErr = err as {
+        response?: {
+          data?: {
+            monthly_budget?: string | string[];
+            starting_balance?: string | string[];
+            non_field_errors?: string[];
+          };
+        };
+      };
       const budgetErr = anyErr.response?.data?.monthly_budget;
+      const startErr = anyErr.response?.data?.starting_balance;
       if (budgetErr) {
         message.error(Array.isArray(budgetErr) ? budgetErr[0] : budgetErr);
+      } else if (startErr) {
+        message.error(Array.isArray(startErr) ? startErr[0] : startErr);
       } else {
         message.error('Failed to update category');
       }
@@ -524,11 +548,11 @@ export const Kanban: React.FC<KanbanProps> = ({
 
   const downloadSampleCsv = () => {
     const sampleContent =
-      'trx_date,category,name,amount,note\n' +
-      '2026-10-01,Groceries,Supermarket,-150000,Weekly groceries\n' +
-      '2026-10-02,Salary,Monthly Paycheck,10000000,October Salary\n' +
-      '2026-10-03,Groceries,Refund,20000,Returned damaged item\n' +
-      '2026-10-04,Utilities,Electric Bill,-350000,PLN electricity\n';
+      'mob_date,trx_date,category,name,amount,note\n' +
+      '2026-10,2026-10-01,Groceries,Supermarket,-150000,Weekly groceries\n' +
+      '2026-10,2026-10-02,Salary,Monthly Paycheck,10000000,October Salary\n' +
+      '2026-10,2026-10-03,Groceries,Refund,20000,Returned damaged item\n' +
+      '2026-10,2026-10-04,Utilities,Electric Bill,-350000,PLN electricity\n';
     const blob = new Blob([sampleContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -639,6 +663,7 @@ export const Kanban: React.FC<KanbanProps> = ({
   const handleSaveCategoryModal = async (values: {
     name: string;
     monthly_budget?: number;
+    starting_balance?: number;
   }) => {
     if (!editingCategory) return;
     const trimmedName = values.name.trim();
@@ -648,6 +673,7 @@ export const Kanban: React.FC<KanbanProps> = ({
       await handleUpdateCategory(editingCategory.id, {
         name: trimmedName,
         monthly_budget: values.monthly_budget,
+        starting_balance: values.starting_balance,
       });
       setEditingCategory(null);
     } finally {

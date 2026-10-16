@@ -70,11 +70,17 @@ def get_mob_data(
 
         if latest_mob and latest_mob.categories.exists():
             for cat in latest_mob.categories.all().order_by('order'):
+                # Carry over previous month's unrealized remaining balance
+                cat_spent = abs(cat.transactions.filter(amount__lt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
+                cat_total_available = cat.monthly_budget + cat.starting_balance
+                cat_carryover = max(Decimal('0.00'), cat_total_available - cat_spent) if cat_total_available > Decimal('0.00') else Decimal('0.00')
+
                 Category.objects.create(
                     mob=mob_obj,
                     name=cat.name,
                     order=cat.order,
                     monthly_budget=cat.monthly_budget,
+                    starting_balance=cat_carryover,
                 )
         else:
             Category.objects.create(
@@ -82,6 +88,7 @@ def get_mob_data(
                 name="Expenses",
                 order=0,
                 monthly_budget=Decimal('0.00'),
+                starting_balance=Decimal('0.00'),
             )
 
     # Generate list of all date strings in this period [start_date, end_date]
@@ -120,6 +127,7 @@ def get_mob_data(
             'name': category.name,
             'order': category.order,
             'monthly_budget': category.monthly_budget,
+            'starting_balance': category.starting_balance,
             'total': cat_sum,
             'transactions': tx_serializer.data,
         })

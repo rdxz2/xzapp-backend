@@ -69,10 +69,14 @@ Jajan is a personal financial ledger tracking monthly income and expenses across
    - Standard calendar Month-Of-Book (e.g. `YYYY-MM`).
    - `reset_day` concept is completely removed.
    - Users are free to record transactions with any date within a specific MOB; transactions map directly to the Category and MOB they are recorded under.
-4. **Income & Budget Definition**:
+4. **Income, Category Budgets & Carryover**:
    - Board defines default monthly `income` and `monthly_budget`.
    - Each `MOB` has its own defined `income` (inherits board default, editable per MOB).
-   - Category has `monthly_budget` (must not exceed unallocated MOB income; cannot be reduced below already recorded expenses).
+   - Category has `monthly_budget` (base limit) and `starting_balance` (carryover from previous month or manual starting amount).
+   - Total available category quota = `monthly_budget + starting_balance`.
+   - **Carryover Rule**: When auto-creating a new MOB, previous month's unrealized remaining category balance is automatically carried over into `starting_balance`.
+   - **Overspending Prevention**: Hard-blocked by backend on transaction creation/update (`spent + new_expense <= total_quota`). Also validates board `monthly_budget` if configured.
+   - Category budgets must not exceed unallocated MOB income; cannot be reduced below already recorded expenses.
    - Category has no `category_type` (expense/income classification is stored on each transaction).
    - Stats banner allows direct editing of MOB total income.
    - Additional positive transactions in an MOB are added to extra income.

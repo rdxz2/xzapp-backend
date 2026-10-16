@@ -1,5 +1,4 @@
-import React from 'react';
-import { Card, Typography, Button, Tooltip, Progress, theme } from 'antd';
+import { Card, Typography, Button, Tooltip, Progress, Popover, Divider, theme } from 'antd';
 import { HolderOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { Category, Transaction } from '../../types';
 import type { ActiveFormState, EditingTxState } from './types';
@@ -8,6 +7,7 @@ import { TransactionAddCard } from './TransactionAddCard';
 import { TransactionEditCard } from './TransactionEditCard';
 import { HumanAmount } from '../../components/HumanAmount';
 import { useStatusColor } from '../../utils/statusColor';
+import { formatCurrency } from './formatters';
 
 const { Text } = Typography;
 
@@ -70,8 +70,9 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   onSubmitEdit,
   onCancelEdit,
 }) => {
-  const { token } = theme.useToken();
-  const budgetNum = category.monthly_budget ? Number(category.monthly_budget) : 0;
+  const baseBudget = category.monthly_budget ? Number(category.monthly_budget) : 0;
+  const carryover = category.starting_balance ? Number(category.starting_balance) : 0;
+  const totalBudget = baseBudget + carryover;
 
   // Realized spent: only paid transactions
   const realizedSpent = Math.abs(
@@ -86,15 +87,82 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
       .reduce((acc, tx) => acc + Number(tx.amount), 0)
   );
 
-  const remainingRealized = budgetNum > 0 ? (budgetNum - realizedSpent) : -realizedSpent;
-  const remainingUnrealized = budgetNum > 0 ? (budgetNum - unrealizedSpent) : -unrealizedSpent;
+  const remainingRealized = totalBudget > 0 ? (totalBudget - realizedSpent) : -realizedSpent;
+  const remainingUnrealized = totalBudget > 0 ? (totalBudget - unrealizedSpent) : -unrealizedSpent;
   const hasUnrealized = Math.abs(remainingRealized - remainingUnrealized) >= 0.01;
-  const remainingPct = budgetNum > 0 ? Math.round((Math.max(0, remainingUnrealized) / budgetNum) * 100) : 0;
+  const remainingPct = totalBudget > 0 ? Math.round((Math.max(0, remainingUnrealized) / totalBudget) * 100) : 0;
 
+  const { token } = theme.useToken();
   const { getColor } = useStatusColor();
   const progressStrokeColor = getColor(remainingPct, { preset: 'category' });
 
   const isFormActive = activeForm && activeForm.categoryId === category.id;
+
+  // Budget breakdown popover content when carryover exists
+  const budgetBreakdownContent = (
+    <div style={{ minWidth: 230, padding: '2px 0' }}>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Budget Breakdown</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, fontSize: 12 }}>
+        <Text type="secondary">Budget:</Text>
+        <div style={{ textAlign: 'right' }}>
+          <Text strong style={{ fontSize: 12 }}>
+            <HumanAmount value={baseBudget} underline={false} copyable={false} />
+          </Text>
+          <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
+            ({formatCurrency(baseBudget)})
+          </span>
+        </div>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
+        <Text type="secondary">Carryover:</Text>
+        <div style={{ textAlign: 'right' }}>
+          <Text strong style={{ fontSize: 12, color: carryover > 0 ? token.colorSuccess : undefined }}>
+            <HumanAmount value={carryover} prefix={carryover > 0 ? '+' : ''} underline={false} copyable={false} />
+          </Text>
+          <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
+            ({formatCurrency(carryover)})
+          </span>
+        </div>
+      </div>
+      <Divider style={{ margin: '6px 0' }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+        <Text strong>Total:</Text>
+        <div style={{ textAlign: 'right' }}>
+          <Text strong style={{ fontSize: 12, color: token.colorPrimary }}>
+            <HumanAmount value={totalBudget} underline={false} copyable={false} />
+          </Text>
+          <span style={{ fontSize: 11, color: token.colorTextSecondary, marginLeft: 4 }}>
+            ({formatCurrency(totalBudget)})
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderTotalBudget = () => {
+    if (carryover > 0) {
+      return (
+        <Popover
+          content={budgetBreakdownContent}
+          trigger="hover"
+          placement="bottomRight"
+        >
+          <span style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+            <HumanAmount
+              value={totalBudget}
+              style={{ fontSize: 11 }}
+            />
+          </span>
+        </Popover>
+      );
+    }
+    return (
+      <HumanAmount
+        value={totalBudget}
+        style={{ fontSize: 11 }}
+      />
+    );
+  };
 
   // Sort transactions by date asc, creation date asc, id asc
   const sortedTransactions = [...(category.transactions || [])].sort((a, b) => {
@@ -191,7 +259,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
             </div>
           </div>
 
-          {budgetNum > 0 && (
+          {totalBudget > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
                 <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -216,10 +284,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                     />
                   )}
                   {' / '}
-                  <HumanAmount
-                    value={budgetNum}
-                    style={{ fontSize: 11 }}
-                  />
+                  {renderTotalBudget()}
                 </Text>
                 <Text
                   style={{
@@ -318,6 +383,51 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           No transactions yet
         </div>
       )}
+
+      {/* Grand Total Footer Card */}
+      <Card
+        size="small"
+        style={{
+          marginTop: 10,
+          marginBottom: 4,
+          background: token.colorFillAlter,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          borderRadius: 6,
+        }}
+        styles={{
+          body: {
+            padding: '6px 10px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          },
+        }}
+      >
+        <Text
+          type="secondary"
+          style={{
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          Grand total:
+        </Text>
+        <div style={{ display: 'flex', alignItems: 'center' }}>
+          <HumanAmount
+            value={realizedSpent}
+            strong
+            style={{ color: token.colorError, fontSize: 13 }}
+          />
+          <span style={{ color: token.colorTextQuaternary, margin: '0 4px', fontWeight: 400 }}>
+            /
+          </span>
+          <HumanAmount
+            value={unrealizedSpent}
+            strong
+            style={{ color: token.colorError, opacity: 0.45, fontSize: 13 }}
+          />
+        </div>
+      </Card>
     </Card>
   );
 };

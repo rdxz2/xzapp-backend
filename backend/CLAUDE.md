@@ -73,8 +73,14 @@ backend/
   - `mob`: ForeignKey to `MOB` (`related_name='categories'`).
   - `name`: CharField (max 100).
   - `order`: PositiveIntegerField (for column display ordering).
-  - `monthly_budget`: DecimalField (default `0.00`, target spending limit).
+  - `monthly_budget`: DecimalField (default `0.00`, base target spending limit).
+  - `starting_balance`: DecimalField (default `0.00`, carryover from prior month or manual starting amount).
   - `created_at`: DateTimeField.
+- **Effective Budget & Overspend Protection**:
+  - Total effective budget limit = `monthly_budget + starting_balance`.
+  - On Transaction create/update, total category expenses cannot exceed this effective budget limit (blocked with HTTP 400).
+  - If board `monthly_budget` is configured (> 0), total expenses in the MOB cannot exceed board monthly budget.
+  - When cloning categories into a new MOB, previous month's unrealized remaining balance is automatically assigned to `starting_balance`.
 
 ### `Transaction`
 - Represents individual monetary records assigned to a date and category.

@@ -17,6 +17,7 @@ export interface Category {
   name: string;
   order: number;
   monthly_budget?: string;
+  starting_balance?: string;
   total: string;
   transactions: Transaction[];
 }

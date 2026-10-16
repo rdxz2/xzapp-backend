@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Tooltip, theme, App as AntdApp } from 'antd';
+import { Tooltip, theme } from 'antd';
 import type { TooltipProps } from 'antd';
 import { formatHumanAmount, formatCurrency } from '../pages/kanban/formatters';
 import { getThresholdColor, type ThresholdColorOptions } from '../utils/statusColor';
+import { useFeedback } from '../hooks/useFeedback';
 
 export interface HumanAmountProps {
   /** The numeric amount to format and display */
@@ -74,7 +75,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
   ariaLabel,
 }) => {
   const { token } = theme.useToken();
-  const { message } = AntdApp.useApp();
+  const feedback = useFeedback();
   const [copied, setCopied] = useState(false);
 
   const human = humanText ?? formatHumanAmount(value);
@@ -95,7 +96,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(textToCopy).then(() => {
         setCopied(true);
-        message.success({
+        feedback.success({
           content: `Copied ${textToCopy} to clipboard`,
           key: 'human-amount-copy',
           duration: 1.5,

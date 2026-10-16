@@ -28,6 +28,7 @@ import type { Board } from './types';
 import { getBoards } from './api';
 import { Kanban } from './pages/Kanban';
 import { Dashboard } from './pages/Dashboard';
+import { useFeedback } from './hooks/useFeedback';
 
 antdStaticMessage.config({
   top: 72,
@@ -194,7 +195,7 @@ function MainLayout({
   isDarkMode: boolean;
   setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { message } = AntdApp.useApp();
+  const message = useFeedback();
   const screens = useBreakpoint();
   const isMobile = screens.md === false;
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -450,7 +451,14 @@ export function App() {
         },
       }}
     >
-      <AntdApp message={{ top: 72, maxCount: 3 }}>
+      <AntdApp
+        notification={{
+          placement: 'topRight',
+          top: 72,
+          maxCount: 3,
+        }}
+        message={{ top: 72, maxCount: 3 }}
+      >
         <MainLayout isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode} />
       </AntdApp>
     </ConfigProvider>

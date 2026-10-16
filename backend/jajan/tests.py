@@ -231,8 +231,59 @@ class JajanModelAndPeriodTests(TestCase):
         content = export_res.content.decode("utf-8")
         reader = list(csv.reader(io.StringIO(content)))
         self.assertEqual(len(reader), 2)
-        self.assertEqual(reader[0], ["trx_date", "category", "name", "amount", "note"])
-        self.assertEqual(reader[1], ["2026-10-05", "Expenses", "Coffee", "-25000", ""])
+        self.assertEqual(reader[0], ["mob_date", "trx_date", "category", "name", "amount", "note"])
+        self.assertEqual(reader[1], ["2026-10", "2026-10-05", "Expenses", "Coffee", "-25000", ""])
+
+    def test_board_csv_import_with_mob_date(self):
+        res = self.client.post("/api/boards/", {"name": "MOB Date Board"}, format="json")
+        board_id = res.data["id"]
+
+        # Transaction 1: trx_date in September, but mob_date explicitly set to 2026-10 (YYYY-MM)
+        # Transaction 2: trx_date in October, mob_date set to 2026-10-01 (YYYY-MM-DD)
+        # Transaction 3: trx_date in November, no mob_date (fallback to 2026-11)
+        csv_content = (
+            b"mob_date,trx_date,category,name,amount,note\n"
+            b"2026-10,2026-09-28,Groceries,Late Sept Groceries,-45000,Belongs to October MOB\n"
+            b"2026-10-01,2026-10-05,Food,Lunch,-25000,Full date in mob_date\n"
+            b",2026-11-02,Groceries,Snacks,-15000,Fallback to trx_date MOB\n"
+        )
+        csv_file = SimpleUploadedFile("transactions_mob.csv", csv_content, content_type="text/csv")
+        import_res = self.client.post(f"/api/boards/{board_id}/import_csv/", {"file": csv_file}, format="multipart")
+        self.assertEqual(import_res.status_code, 201)
+        self.assertEqual(import_res.data["count"], 3)
+
+        # MOB 2026-10 should have both "Late Sept Groceries" and "Lunch"
+        mob10_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10")
+        cats10 = {c["name"]: c["transactions"] for c in mob10_res.data["categories"]}
+        self.assertIn("Groceries", cats10)
+        self.assertEqual(len(cats10["Groceries"]), 1)
+        # Verify transaction date is preserved as 2026-09-28 under MOB 2026-10!
+        self.assertEqual(cats10["Groceries"][0]["date"], "2026-09-28")
+        self.assertEqual(cats10["Groceries"][0]["name"], "Late Sept Groceries")
+
+        self.assertIn("Food", cats10)
+        self.assertEqual(len(cats10["Food"]), 1)
+        self.assertEqual(cats10["Food"][0]["date"], "2026-10-05")
+
+        # MOB 2026-11 should have "Snacks"
+        mob11_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-11")
+        cats11 = {c["name"]: c["transactions"] for c in mob11_res.data["categories"]}
+        self.assertIn("Groceries", cats11)
+        self.assertEqual(len(cats11["Groceries"]), 1)
+        self.assertEqual(cats11["Groceries"][0]["name"], "Snacks")
+
+    def test_board_csv_import_invalid_mob_date(self):
+        res = self.client.post("/api/boards/", {"name": "Invalid MOB Board"}, format="json")
+        board_id = res.data["id"]
+
+        csv_content = (
+            b"mob_date,trx_date,category,name,amount,note\n"
+            b"not-a-date,2026-10-01,Food,Lunch,-25000,Invalid\n"
+        )
+        csv_file = SimpleUploadedFile("invalid.csv", csv_content, content_type="text/csv")
+        import_res = self.client.post(f"/api/boards/{board_id}/import_csv/", {"file": csv_file}, format="multipart")
+        self.assertEqual(import_res.status_code, 400)
+        self.assertIn("Invalid mob_date format", import_res.data["details"][0])
 
     def test_insights_endpoint(self):
         res1 = self.client.post("/api/boards/", {"name": "Board 1", "income": "10000000.00"}, format="json")
@@ -293,3 +344,79 @@ class JajanModelAndPeriodTests(TestCase):
 
         # Stats must include both expenses (-150,000)
         self.assertEqual(Decimal(str(mob_data["stats"]["total_expenses"])), Decimal("-150000.00"))
+
+    def test_category_starting_balance_carryover_and_overspend_prevention(self):
+        res = self.client.post("/api/boards/", {"name": "Jajan Board", "income": "10000000.00"}, format="json")
+        board_id = res.data["id"]
+
+        # 1. MOB 2026-06
+        mob06_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-06&auto_create=true")
+        mob06_id = mob06_res.data["mob_id"]
+
+        # Create Category "Jajan" with 2,100,000 budget
+        cat_res = self.client.post("/api/categories/", {
+            "mob": mob06_id,
+            "name": "Jajan",
+            "monthly_budget": "2100000.00"
+        }, format="json")
+        self.assertEqual(cat_res.status_code, 201)
+        jajan06_id = cat_res.data["id"]
+
+        # Spend 1,978,205 in June (leaving exactly 121,795)
+        tx_res = self.client.post("/api/transactions/", {
+            "category": jajan06_id,
+            "date": "2026-06-15",
+            "name": "June Snacks",
+            "amount": "1978205.00",
+            "type": "expense"
+        }, format="json")
+        self.assertEqual(tx_res.status_code, 201)
+
+        # 2. MOB 2026-07 auto_create
+        mob07_res = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-07&auto_create=true")
+        self.assertEqual(mob07_res.status_code, 200)
+
+        jajan07 = next(c for c in mob07_res.data["categories"] if c["name"] == "Jajan")
+        # Check starting_balance carried over exactly 121,795.00
+        self.assertEqual(Decimal(str(jajan07["starting_balance"])), Decimal("121795.00"))
+        self.assertEqual(Decimal(str(jajan07["monthly_budget"])), Decimal("2100000.00"))
+
+        # Update July Jajan monthly_budget to 2,000,000
+        jajan07_id = jajan07["id"]
+        patch_cat_res = self.client.patch(f"/api/categories/{jajan07_id}/", {
+            "monthly_budget": "2000000.00"
+        }, format="json")
+        self.assertEqual(patch_cat_res.status_code, 200)
+
+        # Effective total budget for July = 2,000,000 + 121,795 = 2,121,795.00
+        # Try to spend 2,121,796 (1 rupiah over) -> must be blocked with 400!
+        overspend_res = self.client.post("/api/transactions/", {
+            "category": jajan07_id,
+            "date": "2026-07-02",
+            "name": "Too expensive",
+            "amount": "2121796.00",
+            "type": "expense"
+        }, format="json")
+        self.assertEqual(overspend_res.status_code, 400)
+        self.assertIn("exceeds remaining category budget", str(overspend_res.data))
+
+        # Spend exactly 2,121,795.00 -> should succeed
+        valid_res = self.client.post("/api/transactions/", {
+            "category": jajan07_id,
+            "date": "2026-07-02",
+            "name": "Exact total budget",
+            "amount": "2121795.00",
+            "type": "expense"
+        }, format="json")
+        self.assertEqual(valid_res.status_code, 201)
+
+        # Further expense is blocked because remaining is 0
+        extra_res = self.client.post("/api/transactions/", {
+            "category": jajan07_id,
+            "date": "2026-07-03",
+            "name": "One more candy",
+            "amount": "100.00",
+            "type": "expense"
+        }, format="json")
+        self.assertEqual(extra_res.status_code, 400)
+
