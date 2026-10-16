@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Layout, Typography, Spin, Grid, Empty } from 'antd';
+import { Layout, Typography, Spin, Grid } from 'antd';
 import type { Board, Category } from '../types';
 import { createBoard, updateBoard, deleteBoard, createCategory, updateCategory, deleteCategory } from '../api';
 import { StatsBanner } from './transactions/StatsBanner';
@@ -11,6 +11,7 @@ import { MissingMobModal } from './transactions/MissingMobModal';
 import { TransactionsToolbar } from './transactions/TransactionsToolbar';
 import { useMobData } from './transactions/useMobData';
 import { KanbanBoard } from './transactions/kanban/KanbanBoard';
+import { TableView } from './transactions/table/TableView';
 import { useFeedback } from '../hooks/useFeedback';
 import { firstFieldError } from '../utils/apiError';
 import { currentMob, defaultMob, type TransactionsView } from '../utils/transactionsLocation';
@@ -228,7 +229,14 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
             onAddCategory={openCreateCategory}
           />
         ) : (
-          <Empty description="Table view is not available yet" />
+          <TableView
+            key={`${boardMobData.board.id}:${boardMobData.mob}`}
+            boardMobData={boardMobData}
+            setBoardMobData={setBoardMobData}
+            reload={reload}
+            message={message}
+            isMobile={isMobile}
+          />
         )}
       </>
     );

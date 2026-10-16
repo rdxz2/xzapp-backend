@@ -9,7 +9,7 @@ import { reorderCategories } from '../../../api';
 import type { FeedbackApi } from '../../../hooks/useFeedback';
 import { CATEGORY_COLUMN_WIDTH, CategoryColumn } from './CategoryColumn';
 import { MobileCategoryView } from './MobileCategoryView';
-import { useColumnHeight } from './useColumnHeight';
+import { useColumnHeight } from '../useColumnHeight';
 import { useTransactionForms } from './useTransactionForms';
 import { useCategoryDrag } from './useCategoryDrag';
 

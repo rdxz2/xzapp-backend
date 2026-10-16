@@ -6,6 +6,7 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 - **React 19 + TypeScript + Vite**: Ultra-fast build and reactive state updates.
 - **Ant Design (antd v6)**: Consistent component library, responsive grid, and built-in dark mode toggle (`darkAlgorithm`).
 - **Monthly Transactions (`/transactions/<view>/<boardId>/<YYYY-MM>`)**, a Kanban or table view of one month, switched from the Control Panel:
+  - Table: spreadsheet-style grid where every cell is editable (keyboard navigation, sort, filters, totals); on mobile a compact list with an edit drawer.
   - Kanban: dynamic category columns with category reordering via drag-and-drop.
   - In-place transaction creation and editing with draft retention.
   - Mobile layout: single-column category switcher with swipe navigation.

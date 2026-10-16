@@ -1,0 +1,201 @@
+import React, { useMemo, useState } from 'react';
+import { Button, Card, Dropdown, Empty, Select, Typography, theme } from 'antd';
+import type { MenuProps } from 'antd';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import type { BoardMobData } from '../../../types';
+import { HumanAmount } from '../../../components/HumanAmount';
+import { useSettings } from '../../../hooks/useSettings';
+import { formatTransactionAmount } from '../../../utils/formatters';
+import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
+import { PaidBadge } from './PaidBadge';
+import { TotalsBar } from './TotalsBar';
+import { TransactionDrawer } from './TransactionDrawer';
+import type { TransactionMutations } from './useTransactionMutations';
+import {
+  compareLedger,
+  computeTotals,
+  defaultDraftDate,
+  flattenRows,
+  isSelectableCategory,
+  type RowValues,
+  type TableRow,
+} from './rows';
+
+const { Text } = Typography;
+
+type DrawerState = { row: TableRow | null; initial: RowValues } | null;
+
+interface MobileTransactionListProps {
+  boardMobData: BoardMobData;
+  mutations: TransactionMutations;
+}
+
+/**
+ * Mobile table view: compact list in ledger order (date, name, amount, paid) with a category filter and totals.
+ * Tapping a row opens the edit drawer; long press opens the same menu as the Kanban rows.
+ * Mount with a board/month `key` so the filter resets.
+ */
+export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ boardMobData, mutations }) => {
+  const { token } = theme.useToken();
+  const { settings } = useSettings();
+  const categories = boardMobData.categories;
+  const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
+  const [drawer, setDrawer] = useState<DrawerState>(null);
+  const [saving, setSaving] = useState(false);
+
+  const rows = useMemo(
+    () =>
+      flattenRows(boardMobData)
+        .filter((r) => categoryFilter === null || r.category.id === categoryFilter)
+        .sort(compareLedger),
+    [boardMobData, categoryFilter],
+  );
+  const categoryOptions = categories
+    .filter((c) => isSelectableCategory(c, boardMobData.mob))
+    .map((c) => ({ label: c.name, value: c.id }));
+
+  const openNew = (initial?: RowValues) =>
+    setDrawer({
+      row: null,
+      initial: initial ?? {
+        date: defaultDraftDate(boardMobData.period),
+        categoryId: categoryFilter,
+        name: '',
+        type: null,
+        amount: null,
+        is_paid: true,
+        note: '',
+      },
+    });
+
+  // Only changed fields are sent; a failed save closes the drawer too (the month reloads either way)
+  const handleSave = async (values: RowValues) => {
+    const cleaned = { ...values, name: values.name.trim(), note: values.note.trim() };
+    setSaving(true);
+    if (drawer?.row) {
+      const original = drawer.row.values;
+      const change = Object.fromEntries(
+        (Object.keys(cleaned) as (keyof RowValues)[])
+          .filter((field) => cleaned[field] !== original[field])
+          .map((field) => [field, cleaned[field]]),
+      ) as Partial<RowValues>;
+      await mutations.updateRow(drawer.row, change, 'Transaction updated');
+    } else {
+      await mutations.createRow(cleaned);
+    }
+    setSaving(false);
+    setDrawer(null);
+  };
+
+  const rowMenu = (row: TableRow): MenuProps => ({
+    items: [
+      {
+        key: 'toggle-paid',
+        icon: <CheckOutlined />,
+        label: row.values.is_paid ? 'Mark as Unpaid' : 'Mark as Paid',
+        onClick: () => void mutations.updateRow(row, { is_paid: !row.values.is_paid }),
+      },
+      { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openNew({ ...row.values }) },
+      { type: 'divider' },
+      { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void mutations.deleteRow(row) },
+    ],
+    onClick: ({ domEvent }) => domEvent.stopPropagation(),
+  });
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <Select<number>
+          style={{ flex: 1, minWidth: 0 }}
+          allowClear
+          placeholder="All categories"
+          value={categoryFilter ?? undefined}
+          onChange={(id) => setCategoryFilter(id ?? null)}
+          options={categories.map((c) => ({ label: c.name, value: c.id }))}
+        />
+        <Button type="dashed" icon={<PlusOutlined />} onClick={() => openNew()}>
+          Add
+        </Button>
+      </div>
+
+      <Card size="small" styles={{ body: { padding: 0 } }}>
+        {rows.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No transactions" style={{ padding: 16 }} />
+        ) : (
+          rows.map((row, i) => {
+            const amount = Number(row.tx.amount);
+            return (
+              <Dropdown key={row.key} menu={rowMenu(row)} trigger={['contextMenu']}>
+                <div
+                  onClick={() => setDrawer({ row, initial: row.values })}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 12px',
+                    cursor: 'pointer',
+                    borderTop: i === 0 ? undefined : `1px solid ${token.colorBorderSecondary}`,
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
+                      {row.tx.date} · {row.category.name}
+                    </Text>
+                    <Text strong style={{ fontSize: 13, display: 'block', wordBreak: 'break-word' }}>
+                      {row.tx.name}
+                    </Text>
+                    {row.tx.note && (
+                      <Text type="secondary" style={{ fontSize: 11, display: 'block', wordBreak: 'break-word' }}>
+                        {row.tx.note}
+                      </Text>
+                    )}
+                  </div>
+                  <HumanAmount
+                    value={row.tx.amount}
+                    fullText={formatTransactionAmount(row.tx.amount)}
+                    prefix={amount < 0 ? undefined : '+'}
+                    alwaysFull
+                    strong
+                    style={{
+                      fontSize: 13,
+                      flexShrink: 0,
+                      color:
+                        amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
+                    }}
+                  />
+                  <PaidBadge
+                    paid={row.values.is_paid}
+                    onToggle={() => void mutations.updateRow(row, { is_paid: !row.values.is_paid })}
+                  />
+                </div>
+              </Dropdown>
+            );
+          })
+        )}
+      </Card>
+
+      <Card size="small">
+        <TotalsBar totals={computeTotals(rows)} rowCount={rows.length} />
+      </Card>
+
+      <TransactionDrawer
+        initial={drawer?.initial ?? null}
+        isNew={!drawer?.row}
+        categories={categories}
+        categoryOptions={categoryOptions}
+        saving={saving}
+        onSave={handleSave}
+        onDelete={
+          drawer?.row
+            ? () => {
+                const row = drawer.row;
+                setDrawer(null);
+                if (row) void mutations.deleteRow(row);
+              }
+            : undefined
+        }
+        onClose={() => setDrawer(null)}
+      />
+    </div>
+  );
+};

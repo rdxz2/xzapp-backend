@@ -399,7 +399,7 @@ For transaction payment status toggles, reuse the established clickable pill bad
 </span>
 ```
 
-### F. Dynamic Column Height (`src/pages/transactions/kanban/useColumnHeight.ts`)
+### F. Dynamic Column Height (`src/pages/transactions/useColumnHeight.ts`)
 When building scrollable Kanban columns or viewport-constrained panels:
 ```tsx
 import { useColumnHeight } from './useColumnHeight';

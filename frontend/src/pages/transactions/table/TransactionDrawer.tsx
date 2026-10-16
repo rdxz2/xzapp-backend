@@ -1,0 +1,183 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Button, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space } from 'antd';
+import { DeleteOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
+import type { Category } from '../../../types';
+import { amountFormatter, amountParser, handleAmountKeyDown } from '../../../utils/formatters';
+import { TransactionTypeToggle } from '../TransactionTypeToggle';
+import { PaidBadge } from './PaidBadge';
+import { effectiveType, isDraftComplete, type RowValues } from './rows';
+
+// Marks the history entry pushed while the drawer is open
+const DRAWER_HISTORY_KEY = 'transactionDrawer';
+const isDrawerHistoryEntry = () => !!(window.history.state as Record<string, unknown> | null)?.[DRAWER_HISTORY_KEY];
+
+/**
+ * While open, an extra same-URL history entry sits on top, so the phone back button closes the drawer instead
+ * of leaving the month; closing it any other way removes that entry again (same approach as the Kanban cards).
+ */
+function useBackButtonClose(open: boolean, onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  const backTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    // Reopened right after closing (or a StrictMode remount): keep the existing entry
+    if (backTimerRef.current) {
+      clearTimeout(backTimerRef.current);
+      backTimerRef.current = null;
+    }
+    if (!isDrawerHistoryEntry()) window.history.pushState({ [DRAWER_HISTORY_KEY]: true }, '');
+    const handlePopState = () => {
+      if (!isDrawerHistoryEntry()) onCloseRef.current();
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      backTimerRef.current = setTimeout(() => {
+        backTimerRef.current = null;
+        if (isDrawerHistoryEntry()) window.history.back();
+      }, 0);
+    };
+  }, [open]);
+}
+
+interface TransactionDrawerProps {
+  /** Values the form opens with; null closes the drawer */
+  initial: RowValues | null;
+  isNew: boolean;
+  categories: Category[];
+  /** Categories a row can be created in or moved to */
+  categoryOptions: { label: string; value: number }[];
+  saving: boolean;
+  onSave: (values: RowValues) => void;
+  onDelete?: () => void;
+  onClose: () => void;
+}
+
+/** Mobile table view: bottom drawer with every field of one transaction, saved with the Save button. */
+export const TransactionDrawer: React.FC<TransactionDrawerProps> = ({
+  initial,
+  isNew,
+  categories,
+  categoryOptions,
+  saving,
+  onSave,
+  onDelete,
+  onClose,
+}) => {
+  const open = initial !== null;
+  useBackButtonClose(open, onClose);
+
+  return (
+    <Drawer
+      open={open}
+      placement="bottom"
+      size="auto"
+      title={isNew ? 'Add transaction' : 'Edit transaction'}
+      onClose={onClose}
+      destroyOnHidden
+      styles={{ body: { paddingTop: 12 } }}
+    >
+      {initial && (
+        <DrawerForm
+          initial={initial}
+          isNew={isNew}
+          categories={categories}
+          categoryOptions={categoryOptions}
+          saving={saving}
+          onSave={onSave}
+          onDelete={onDelete}
+          onClose={onClose}
+        />
+      )}
+    </Drawer>
+  );
+};
+
+const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: RowValues }> = ({
+  initial,
+  isNew,
+  categories,
+  categoryOptions,
+  saving,
+  onSave,
+  onDelete,
+  onClose,
+}) => {
+  const [form, setForm] = useState<RowValues>(initial);
+  const setField = <K extends keyof RowValues>(field: K, value: RowValues[K]) =>
+    setForm((prev) => ({ ...prev, [field]: value }));
+  const category = categories.find((c) => c.id === form.categoryId) ?? null;
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (isDraftComplete(form)) onSave(form);
+      }}
+    >
+      <Space vertical size={10} style={{ width: '100%' }}>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <DatePicker
+            style={{ flex: 1 }}
+            value={dayjs(form.date)}
+            onChange={(d) => d && setField('date', d.format('YYYY-MM-DD'))}
+            allowClear={false}
+            format="YYYY-MM-DD"
+            inputReadOnly
+          />
+          <Select<number>
+            style={{ flex: 1, minWidth: 0 }}
+            placeholder="Category"
+            value={form.categoryId ?? undefined}
+            options={categoryOptions}
+            onChange={(id) => setField('categoryId', id)}
+          />
+        </div>
+        <Input placeholder="Name (e.g. Dairy Queen)" value={form.name} onChange={(e) => setField('name', e.target.value)} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <TransactionTypeToggle
+            value={effectiveType(form, category)}
+            onChange={(type) => setField('type', type)}
+            isIncomeCategory={!!category?.is_income}
+          />
+          <InputNumber<number>
+            style={{ flex: 1 }}
+            placeholder="Amount"
+            min={0}
+            inputMode="decimal"
+            formatter={amountFormatter}
+            parser={amountParser}
+            onKeyDown={handleAmountKeyDown}
+            value={form.amount}
+            onChange={(val) => setField('amount', val === null ? null : Number(val))}
+          />
+          <PaidBadge paid={form.is_paid} onToggle={() => setField('is_paid', !form.is_paid)} />
+        </div>
+        <Input placeholder="Note (optional)" value={form.note} onChange={(e) => setField('note', e.target.value)} />
+        <div style={{ display: 'flex', gap: 8 }}>
+          {!isNew && onDelete && (
+            <Popconfirm title="Delete this transaction?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={onDelete}>
+              <Button danger icon={<DeleteOutlined />} aria-label="Delete transaction" />
+            </Popconfirm>
+          )}
+          <Button style={{ flex: 1 }} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            style={{ flex: 1 }}
+            type="primary"
+            htmlType="submit"
+            loading={saving}
+            disabled={!isDraftComplete(form) || saving}
+          >
+            Save
+          </Button>
+        </div>
+      </Space>
+    </form>
+  );
+};

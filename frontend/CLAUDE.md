@@ -57,6 +57,17 @@ frontend/
             ├── StatsBanner.tsx         # Summary banner (Starting carry-over, Expenses, Remaining; paid / expected); income lives in the income column
             ├── types.ts                # ActiveFormState, EditingTxState, FormBuffer
             ├── useMobData.ts           # Fetch MOB payload, derived loading, reload(), missing-MOB prompt
+            ├── useColumnHeight.ts      # Dynamic viewport height for Kanban columns and the table body
+            ├── table/
+            │   ├── TableView.tsx           # Table view: TransactionTable (desktop) or MobileTransactionList (mobile), shared useTransactionMutations
+            │   ├── TransactionTable.tsx    # Desktop spreadsheet grid: cell selection, keyboard navigation, draft row, sort/filter, right-click menu, pinned totals
+            │   ├── CellEditor.tsx          # In-cell editors (text, amount, date, category, type) with Enter/Tab/Esc/blur handling
+            │   ├── MobileTransactionList.tsx # Mobile compact list with category filter, long-press menu, totals and the edit drawer
+            │   ├── TransactionDrawer.tsx   # Mobile bottom drawer editing all fields of one transaction (Save button, back button closes it)
+            │   ├── TotalsBar.tsx           # Income / Allocated / Expenses / Net of the rows on screen, paid (expected)
+            │   ├── PaidBadge.tsx           # Paid badge of the table and mobile list
+            │   ├── useTransactionMutations.ts # Optimistic update/create/delete, one reload once no write is pending
+            │   └── rows.ts                 # Row model (RowValues), type labels, ordering, filters, totals
             └── kanban/
                 ├── KanbanBoard.tsx         # Kanban view: desktop column row with drag reorder and Add Category, or MobileCategoryView
                 ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
@@ -67,8 +78,7 @@ frontend/
                 ├── useTransactionForms.ts  # Inline add/edit card state, closing on Esc / click outside / back button, transaction CRUD; returns `columnProps`
                 ├── useCardDraft.ts         # Local field state of the add/edit cards, mirrored to useTransactionForms without re-rendering the board
                 ├── useCategoryDrag.ts      # Category column reorder (desktop): dnd-kit sensors and drag start/end handlers for the DndContext in KanbanBoard.tsx
-                ├── useSwipe.ts             # Horizontal touch swipe detection
-                └── useColumnHeight.ts      # Dynamic viewport height for Kanban columns
+                └── useSwipe.ts             # Horizontal touch swipe detection
 ```
 
 ---
@@ -98,6 +108,10 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Truncated / Human Amount Display** | `src/components/HumanAmount.tsx` | `<HumanAmount>` | All amounts (transaction cards pass `alwaysFull`). Compact mode: abbreviated (`formatHumanAmount`, e.g. `1.5 Mio`) with full amount tooltip (`formatCurrency`); full mode: `formatCurrency` with a "Click to copy" tooltip. Dashed underline affordance and click-to-copy of the full amount in both modes. On mobile the copy hint is dropped (so full mode has no tooltip) and a tap copies directly |
 | **Control Panel** | `src/pages/transactions/TransactionsToolbar.tsx` | `<TransactionsToolbar>` (top card of the Monthly Transactions page) | The card holding board selection (`boardSelector`: `Space.Compact` group of board `Select`, edit button, create button) and MOB selection (`mobNavigator`), plus the amount mode switch and CSV import/export |
 | **Kanban / Table View Switch** | `src/pages/transactions/TransactionsToolbar.tsx` | `viewToggle` (desktop: left of the amount switch; mobile: icon-only, right of the MOB navigator) | `Segmented` switching the `<view>` URL segment (pushes a history entry); the last view is remembered per device (`transactions.lastView`) for URLs that name none |
+| **Transactions Table (desktop)** | `src/pages/transactions/table/TransactionTable.tsx` | Table view on desktop | One flat grid of the month (Date, Category, Name, Type, Amount, Paid, Note), ledger order by default; header sort and filters (category, type = Income/Deduction/Allocation/Expense, paid). Rows keep their place while editing and are re-ordered only when a sort or filter changes (or the month is reloaded); rows created since show on top. Click a cell or press Enter/F2 to edit (`CellEditor`); each cell saves on its own (Enter saves and moves down, Tab/Shift+Tab save and keep editing along the row, blur saves, Esc cancels); an empty name or a zero amount is not saved. Arrow keys / Tab move the selection; Enter on Paid (or a click) toggles it; Delete clears a note, or deletes the row after a confirmation; Esc clears the selection. Changing Category moves the row. Right-click: Mark as Paid/Unpaid, Copy (prefilled draft), Delete. Clicking an amount copies it. Cell saves show no success toast |
+| **Add Transaction (table)** | `src/pages/transactions/table/TransactionTable.tsx` | "Add transaction" button above the grid | Inserts a draft row at the top (date: today if in the MOB, else its first day; type follows the category until set) and opens its Category cell; created once Category, Name and Amount are set and the selection leaves the row, then highlighted like a new Kanban row; Esc or Delete discards it; a failed create keeps the draft |
+| **Table Totals Row** | `src/pages/transactions/table/TotalsBar.tsx` | Pinned summary row of the grid / card below the mobile list | Row count, Income, Allocated, Expenses and Net (income - expenses) of the rows on screen, each `<Paid> (<All>)` |
+| **Transactions List (mobile table view)** | `src/pages/transactions/table/MobileTransactionList.tsx`, `TransactionDrawer.tsx` | Table view on mobile | Category filter + Add button, rows in ledger order (date · category, name, note, amount, paid badge that toggles), long-press menu like the Kanban rows; tapping a row opens a bottom drawer with every field (Save sends only changed fields, Delete with confirmation); the phone back button closes the drawer |
 | **Compact / Full Amount Switch** | `src/pages/transactions/TransactionsToolbar.tsx` | `amountModeToggle` (desktop: left of Import; mobile: row 1 before "...") | `1.2K` / `1,234` switch calling `setAmountMode` from `useAmountMode()`; applies app-wide to `HumanAmount` |
 | **Expected vs Paid Stats Display** | `src/pages/transactions/StatsBanner.tsx` | Banner metrics | Expected figures include unpaid (planned) rows |
 | **MOB Period Navigator (Prev / Next Month)** | `src/pages/transactions/TransactionsToolbar.tsx` | `mobNavigator` (Control Panel) | `Space.Compact` group: Prev button, month DatePicker, "Current" button, Next button, updating `selectedMob` |
@@ -131,6 +145,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
    - `useTransactionForms(reload, message, mobId)`: `activeForm` / `editingTx` hold the values a card opens with; while typing, the card keeps its own draft (`useCardDraft`) and reports each change into refs (`activeFormRef`, `editingTxRef`, `formBufferRef` = draft prefilled into the next add form) that submit and Esc read, so keystrokes re-render only the card, not the whole board. Returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card. Esc, a click outside the card (ignoring antd popups, the click that only closes an open date picker, and scroll/swipe gestures) and the browser or phone back button close the open card like Cancel, keeping the add-form draft; Esc and click outside do nothing while a modal or popconfirm is open. For the back button, opening a card pushes a same-URL history entry (`transactionCard` state), which closing the card any other way removes again with `history.back()`. After a successful add, `highlightedTxId` is set to the new row for 1 s, which `TransactionCard` uses to scroll to and highlight it.
    - `useCategoryDrag`: desktop column reorder with `@dnd-kit` (`DndContext` + horizontal `SortableContext` in `KanbanBoard.tsx`, `useSortable` in `CategoryColumn` with the drag handle as activator). Neighbouring columns slide aside while dragging, movement is locked to the horizontal axis, the row auto-scrolls at its edges, and the handle also supports keyboard reorder. On drop: optimistic update then `reorderCategories` (reloads on failure). Transactions are not draggable.
    - Board/category modal state and handlers live in `MonthlyTransactions.tsx`; Kanban-only state (`useTransactionForms`, `useCategoryDrag`, column height) lives in `KanbanBoard.tsx`.
+   - Table view (`table/TableView.tsx`, mounted with a `board:mob` key so sort, filters and drafts reset per month): `useTransactionMutations` applies each write to `boardMobData` at once (`setBoardMobData`), then calls `reload()` when no other write is pending, which also reverts a refused change. `TransactionTable` keeps the selected cell (`active`), `editing`, the draft row and the frozen row order in local state; editors hold their own value, so typing re-renders only the editor.
 
 3. **Dashboard State (`src/pages/Dashboard.tsx`)**:
    - `selectedBoardIds`: Filter for all boards or specific board subsets.
