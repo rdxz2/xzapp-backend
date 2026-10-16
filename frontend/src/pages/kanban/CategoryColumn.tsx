@@ -96,7 +96,9 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const remainingPaid = isIncome ? carryover + incomePaid - allocated : funds - spentPaid;
   const showBalance = Math.abs(funds) >= 0.01 || Math.abs(remainingUnpaid) >= 0.01;
   const hasUnpaid = Math.abs(remainingPaid - remainingUnpaid) >= 0.01;
-  const remainingPct = funds > 0 ? Math.round((Math.max(0, remainingUnpaid) / funds) * 100) : 0;
+  const toPct = (value: number) => (funds > 0 ? Math.round((Math.max(0, value) / funds) * 100) : 0);
+  const remainingPct = toPct(remainingUnpaid);
+  const remainingPaidPct = toPct(remainingPaid);
 
   // Footer: income received (income column) or money spent (spending column)
   const footerPaid = isIncome ? incomePaid : spentPaid;
@@ -329,7 +331,8 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                     marginLeft: 6,
                   }}
                 >
-                  {remainingPct}%
+                  {remainingPaidPct}%
+                  {hasUnpaid && <span style={{ opacity: 0.5, marginLeft: 4 }}>({remainingPct}%)</span>}
                 </Text>
               </div>
               <Progress
