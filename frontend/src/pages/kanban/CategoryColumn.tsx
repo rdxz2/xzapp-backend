@@ -111,7 +111,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const { token } = theme.useToken();
   const { amountMode } = useAmountMode();
   const { getColor } = useStatusColor();
-  const progressStrokeColor = getColor(remainingPct, { preset: 'category' });
+  // Income column: any non-negative unallocated amount is fine, only over-allocation (< 0) is an error.
+  // Spending column: colored by the remaining share of funds.
+  const progressStrokeColor = isIncome
+    ? (remainingUnpaid > -0.01 ? token.colorSuccess : token.colorError)
+    : getColor(remainingPct, { preset: 'category' });
 
   const isFormActive = activeForm && activeForm.categoryId === category.id;
 
