@@ -3,7 +3,7 @@ import { Card, Button, Input, InputNumber, Space, DatePicker, theme } from 'antd
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { ActiveFormState } from './types';
-import { amountFormatter, amountParser, handleAmountKeyDown } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 interface TransactionAddCardProps {
   cardRef: React.RefObject<HTMLDivElement | null>;

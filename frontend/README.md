@@ -7,8 +7,8 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 - **Ant Design (antd v6)**: Consistent component library, responsive grid, and built-in dark mode toggle (`darkAlgorithm`).
 - **Kanban Board Ledger (`/kanban`)**:
   - Dynamic category columns with category reordering via drag-and-drop.
-  - Date-based transaction sections with HTML5 drag-and-drop date moving.
-  - In-place transaction creation and editing with form buffering.
+  - In-place transaction creation and editing with draft retention.
+  - Mobile layout: single-column category switcher with swipe navigation.
   - Paid/unpaid settlement toggles with visual status feedback.
   - MOB period switcher with auto-generation and prompt confirmations.
   - Stats banner displaying paid balance and expected cash forecast.
@@ -42,4 +42,4 @@ npm run build
 npm run lint
 ```
 
-For complete architectural details and component mappings, see [CLAUDE.md](file:///Users/xz2/Documents/Personal/repos/jajan/frontend/CLAUDE.md).
+For complete architectural details and component mappings, see [CLAUDE.md](CLAUDE.md).

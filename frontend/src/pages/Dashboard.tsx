@@ -35,6 +35,7 @@ import { Column, Pie, Line } from '@ant-design/plots';
 import dayjs from 'dayjs';
 import type { Board, InsightsData } from '../types';
 import { getInsights } from '../api';
+import { formatWholeAmount } from '../utils/formatters';
 
 const { Text } = Typography;
 
@@ -80,49 +81,45 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Metric filter: 'expenses' | 'income' | 'both'
   const [metricFilter, setMetricFilter] = useState<'expenses' | 'income' | 'both'>('expenses');
 
-  // Loading & Data states
-  const [loading, setLoading] = useState<boolean>(true);
+  // Data states. Loading is derived: a request is pending until its key has been fetched.
   const [data, setData] = useState<InsightsData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [fetchedKey, setFetchedKey] = useState<string | null>(null);
 
-  // Fetch insights
-  const fetchInsightsData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const boardIdsParam = selectedBoardIds.length > 0 ? selectedBoardIds.join(',') : undefined;
-      const params =
-        timeScope === 'single'
-          ? {
-              board_ids: boardIdsParam,
-              mob: singleMob,
-            }
-          : {
-              board_ids: boardIdsParam,
-              start_mob: rangeStart,
-              end_mob: rangeEnd,
-            };
-
-      const res = await getInsights(params);
-      setData(res);
-    } catch (err: unknown) {
-      console.error(err);
-      setError('Failed to load insights. Please check backend connection.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchInsightsData();
+  const insightsParams = useMemo(() => {
+    const boardIdsParam = selectedBoardIds.length > 0 ? selectedBoardIds.join(',') : undefined;
+    return timeScope === 'single'
+      ? { board_ids: boardIdsParam, mob: singleMob }
+      : { board_ids: boardIdsParam, start_mob: rangeStart, end_mob: rangeEnd };
   }, [selectedBoardIds, timeScope, singleMob, rangeStart, rangeEnd]);
 
-  // Formatter with comma thousand separators for human readability
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: 0,
-    }).format(val || 0);
-  };
+  const requestKey = `${JSON.stringify(insightsParams)}#${refreshCount}`;
+  const loading = fetchedKey !== requestKey;
+
+  // Fetch insights whenever filters change or Refresh is clicked
+  useEffect(() => {
+    let ignore = false;
+    getInsights(insightsParams)
+      .then((res) => {
+        if (ignore) return;
+        setData(res);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (ignore) return;
+        console.error(err);
+        setError('Failed to load insights. Please check backend connection.');
+      })
+      .finally(() => {
+        if (!ignore) setFetchedKey(requestKey);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [insightsParams, requestKey]);
+
+  const handleRefresh = () => setRefreshCount((c) => c + 1);
 
   // Helper quick selections
   const handleSelectAllBoards = () => {
@@ -397,7 +394,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <Button
                   size="small"
                   icon={<ReloadOutlined />}
-                  onClick={fetchInsightsData}
+                  onClick={handleRefresh}
                   loading={loading}
                 >
                   Refresh
@@ -452,7 +449,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <span>Total Income</span>
                     </Space>
                   }
-                  value={formatCurrency(data.summary.total_income)}
+                  value={formatWholeAmount(data.summary.total_income)}
                   styles={{ content: { color: token.colorSuccess, fontSize: 22, fontWeight: 600 } }}
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
@@ -470,7 +467,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <span>Total Expenses</span>
                     </Space>
                   }
-                  value={formatCurrency(data.summary.total_expenses)}
+                  value={formatWholeAmount(data.summary.total_expenses)}
                   styles={{ content: { color: token.colorError, fontSize: 22, fontWeight: 600 } }}
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
@@ -488,7 +485,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <span>Net Savings</span>
                     </Space>
                   }
-                  value={formatCurrency(data.summary.net_savings)}
+                  value={formatWholeAmount(data.summary.net_savings)}
                   styles={{
                     content: {
                       color: data.summary.net_savings >= 0 ? token.colorSuccess : token.colorError,
@@ -537,7 +534,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {data.summary.total_budget > 0
-                    ? `Cap: ${formatCurrency(data.summary.total_budget)}`
+                    ? `Cap: ${formatWholeAmount(data.summary.total_budget)}`
                     : 'Set limits in Board Settings'}
                 </Text>
               </Card>
@@ -584,13 +581,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         items: [
                           (d: { series?: string; amount?: number; time?: string }) => ({
                             name: d.series || 'Amount',
-                            value: formatCurrency(d.amount || 0),
+                            value: formatWholeAmount(d.amount || 0),
                           }),
                         ],
                       }}
                       axis={{
                         y: {
-                          labelFormatter: (v: number) => formatCurrency(v),
+                          labelFormatter: (v: number) => formatWholeAmount(v),
                         },
                       }}
                     />
@@ -635,7 +632,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         items: [
                           (d: { type?: string; value?: number }) => ({
                             name: d.type || 'Total',
-                            value: formatCurrency(d.value || 0),
+                            value: formatWholeAmount(d.value || 0),
                           }),
                         ],
                       }}
@@ -694,7 +691,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         items: [
                           (d: { day?: string; amount?: number; daily?: number; isCurrentDay?: boolean }) => ({
                             name: d.isCurrentDay ? `${d.day} (Today - Cumulative)` : `${d.day} (Cumulative)`,
-                            value: `${formatCurrency(d.amount || 0)} (Daily: ${formatCurrency(d.daily || 0)})`,
+                            value: `${formatWholeAmount(d.amount || 0)} (Daily: ${formatWholeAmount(d.daily || 0)})`,
                           }),
                         ],
                       }}
@@ -725,7 +722,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       theme={isDarkMode ? 'dark' : 'light'}
                       axis={{
                         y: {
-                          labelFormatter: (v: number) => formatCurrency(v),
+                          labelFormatter: (v: number) => formatWholeAmount(v),
                         },
                       }}
                     />
@@ -770,7 +767,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       key: 'income',
                       align: 'right',
                       render: (val: number) => (
-                        <Text style={{ color: token.colorSuccess }}>{formatCurrency(val)}</Text>
+                        <Text style={{ color: token.colorSuccess }}>{formatWholeAmount(val)}</Text>
                       ),
                     },
                     {
@@ -779,7 +776,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       key: 'expenses',
                       align: 'right',
                       render: (val: number) => (
-                        <Text style={{ color: token.colorError }}>{formatCurrency(val)}</Text>
+                        <Text style={{ color: token.colorError }}>{formatWholeAmount(val)}</Text>
                       ),
                     },
                     {
@@ -789,7 +786,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       align: 'right',
                       render: (val: number) =>
                         val > 0 ? (
-                          <Text>{formatCurrency(val)}</Text>
+                          <Text>{formatWholeAmount(val)}</Text>
                         ) : (
                           <Text type="secondary">None</Text>
                         ),
@@ -869,7 +866,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       width: 110,
                       render: (val: number) => (
                         <Text strong style={{ color: token.colorError }}>
-                          {formatCurrency(val)}
+                          {formatWholeAmount(val)}
                         </Text>
                       ),
                     },

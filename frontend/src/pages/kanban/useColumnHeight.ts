@@ -1,6 +1,11 @@
 import { useState, useLayoutEffect } from 'react';
 
-export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>, deps: React.DependencyList = []) {
+// Recomputes when the layout mode or column content changes (refreshKey), plus on resize.
+export function useColumnHeight(
+  boardRef: React.RefObject<HTMLDivElement | null>,
+  isMobile: boolean,
+  refreshKey: unknown
+) {
   const [columnHeight, setColumnHeight] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       const isMobile = window.innerWidth < 768;
@@ -51,7 +56,7 @@ export function useColumnHeight(boardRef: React.RefObject<HTMLDivElement | null>
         resizeObserver.disconnect();
       }
     };
-  }, deps);
+  }, [boardRef, isMobile, refreshKey]);
 
   return columnHeight;
 }

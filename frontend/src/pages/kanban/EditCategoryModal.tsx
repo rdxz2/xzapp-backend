@@ -4,7 +4,7 @@ import { DeleteOutlined } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { Category } from '../../types';
 import { HumanAmount } from '../../components/HumanAmount';
-import { amountFormatter, amountParser, handleAmountKeyDown, formatCurrency } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown, formatCurrency } from '../../utils/formatters';
 
 export interface CategoryFormValues {
   name: string;

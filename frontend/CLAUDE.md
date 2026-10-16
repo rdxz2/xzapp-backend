@@ -1,6 +1,6 @@
 # Frontend Component & Architecture Guide (`CLAUDE.md`)
 
-This guide outlines the frontend architecture, file structure, component hierarchy, UI element mappings, and common tasks for the Jajan web client. When requested to modify UI components (styles, buttons, forms, cards, etc.), refer directly to the exact file and line mappings below.
+This guide outlines the frontend architecture, file structure, component hierarchy, UI element mappings, and common tasks for the Jajan web client. When requested to modify UI components (styles, buttons, forms, cards, etc.), use the file and component mappings below.
 
 ---
 
@@ -27,28 +27,38 @@ frontend/
     ├── types.ts                # TypeScript interfaces (Board, MOB, Category, Transaction, Insights, etc.)
     ├── api.ts                  # Axios API service functions (boards, mobs, categories, transactions, insights, csv)
     ├── App.tsx                 # Main layout, view routing, dark mode toggle, sidebar, board list
+    ├── hooks/
+    │   └── useFeedback.ts      # Closeable toast wrapper around antd App message (success/error/warning/info/loading)
     ├── components/
     │   ├── index.ts            # Shared component exports
     │   └── HumanAmount.tsx     # Compact amount display with tooltip popup, copy-on-click & a11y
     ├── utils/
+    │   ├── formatters.ts       # Amount formatting & InputNumber helpers (formatCurrency, formatWholeAmount, formatHumanAmount, amountFormatter/Parser, handleAmountKeyDown)
+    │   ├── apiError.ts         # firstFieldError(): first DRF validation message for given fields
     │   └── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
     └── pages/
-        ├── Kanban.tsx          # Full Kanban ledger view (MOB header, period navigation, board modals, drag-and-drop)
+        ├── Kanban.tsx          # Kanban page composition: board/category handlers, desktop column row, modals
         ├── Dashboard.tsx       # Analytics & insights dashboard (time scope, budget utilization, trends, breakdowns)
         └── kanban/
-            ├── CategoryColumn.tsx      # Kanban column, category title, budget progress bar, single Add Transaction button, reordering
+            ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, CSV import/export
+            ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
+            ├── CategoryColumn.tsx      # Kanban column, category title, budget progress bar, Add Transaction button, drag handle
             ├── TransactionCard.tsx     # Transaction item card, date on secondary line above, amount, paid badge, context menu
             ├── TransactionAddCard.tsx  # In-place inline transaction creation card (with auto-opened DatePicker)
-            ├── TransactionEditCard.tsx # In-place inline transaction editor card (with DatePicker, click to edit)
-            ├── CreateCategoryModal.tsx # Modal for creating new categories with Enter key submit & unallocated balance
-            ├── EditCategoryModal.tsx   # Modal for editing category name, monthly budget, and deletion
-            ├── CreateBoardModal.tsx    # Modal for creating new board with Enter key submit & default income
-            ├── EditBoardModal.tsx      # Modal for editing board name, default income, and board deletion
-            ├── EditMonthIncomeModal.tsx# Modal for defining/updating month base income
-            ├── StatsBanner.tsx         # Top summary banner (Starting Balance, Income, Expenses, Remaining, Expected stats)
-            ├── formatters.ts           # Number and currency formatting utilities (amountFormatter, formatCurrency)
-            ├── types.ts                # Kanban internal state types (ActiveFormState, EditingTxState)
-            └── useColumnHeight.ts      # Custom hook calculating dynamic viewport height for Kanban columns
+            ├── TransactionEditCard.tsx # In-place inline transaction editor card
+            ├── CreateCategoryModal.tsx # Create category with Enter submit & unallocated balance
+            ├── EditCategoryModal.tsx   # Edit category name, budget, carryover, or delete
+            ├── CreateBoardModal.tsx    # Create board with default income
+            ├── EditBoardModal.tsx      # Edit board name/income or delete board
+            ├── EditMonthIncomeModal.tsx# Define/update month base income
+            ├── MissingMobModal.tsx     # Prompt to initialize a non-current MOB
+            ├── StatsBanner.tsx         # Summary banner (Starting Balance, Income, Expenses, Remaining, Expected stats)
+            ├── types.ts                # ActiveFormState, EditingTxState, FormBuffer
+            ├── useMobData.ts           # Fetch MOB payload, derived loading, reload(), missing-MOB prompt
+            ├── useTransactionForms.ts  # Inline add/edit card state, Esc handling, transaction CRUD; returns `columnProps`
+            ├── useCategoryDrag.ts      # Category column drag-and-drop reorder (desktop)
+            ├── useSwipe.ts             # Horizontal touch swipe detection
+            └── useColumnHeight.ts      # Dynamic viewport height for Kanban columns
 ```
 
 ---
@@ -59,10 +69,10 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 | User Description / UI Element | File | Component / Section | Exact Details & Behavior |
 | :--- | :--- | :--- | :--- |
-| **Transaction Add Button ("Add transaction")** | `src/pages/kanban/CategoryColumn.tsx` | Top of Category column body | `<Button type="dashed" icon={<PlusOutlined />} onClick={() => onOpenAddForm(category.id)}>Add transaction</Button>` |
-| **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | `<Card size="small">` with inputs for date (auto-opened DatePicker), name, amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
-| **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline `<Card size="small">` with inputs to edit date, name, amount, and note directly |
-| **Transaction Item Card** | `src/pages/kanban/TransactionCard.tsx` | Item card | `<Card size="small">` with date on secondary line above, name, amount, paid badge |
+| **Transaction Add Button ("Add transaction")** | `src/pages/kanban/CategoryColumn.tsx` | Top of Category column body | Dashed button calling `onOpenAddForm(category.id)` |
+| **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | Inline card with inputs for date (auto-opened DatePicker), name, amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
+| **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline card with inputs to edit date, name, amount, and note directly |
+| **Transaction Item Card** | `src/pages/kanban/TransactionCard.tsx` | Item card | Card with date on secondary line above, name, amount, paid badge |
 | **Transaction Context Menu (Right Click)** | `src/pages/kanban/TransactionCard.tsx` | Dropdown menu | Actions: "Mark as Paid" / "Mark as Unpaid", "Copy transaction", "Delete transaction" |
 | **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | Colored by error token using `formatTransactionAmount()` |
 | **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name, remaining format (`Remaining: <Realized> (<Unrealized>) / <TotalBudget>`), hover Popover breakdown (Base Budget, Carryover, Total Quota), progress bar, edit pencil button, drag handle |
@@ -71,65 +81,56 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Create Board Modal** | `src/pages/kanban/CreateBoardModal.tsx` | `<Modal title="Create New Board">` | Allows creating a board with default income, Enter-to-submit, and confirmLoading |
 | **Edit Board Modal** | `src/pages/kanban/EditBoardModal.tsx` | `<Modal title="Edit Board">` | Allows updating board name/income or deleting the board with confirmation |
 | **Edit Month Income Modal** | `src/pages/kanban/EditMonthIncomeModal.tsx` | `<Modal title="Define Total Income for this Month">` | Allows defining/updating base income for the active MOB with Enter-to-submit |
-| **Add Category Button** | `src/pages/Kanban.tsx` | Right end of Kanban columns | Dashed button opening Create Category modal for current MOB |
+| **Add Category Button** | `src/pages/Kanban.tsx` (desktop), `src/pages/kanban/MobileCategoryView.tsx` (mobile pill) | Right end of columns / end of pill bar | Dashed button opening Create Category modal for current MOB |
 | **Stats / Insights Banner** | `src/pages/kanban/StatsBanner.tsx` | `<StatsBanner>` | 4 main statistic cards: Starting Balance, Total Income (`<TotalIncome> (<TotalUnallocated> unallocated)` with editable MOB income button), Total Expenses, Remaining Balance & Circle |
 | **Truncated / Human Amount Display** | `src/components/HumanAmount.tsx` | `<HumanAmount>` | Displays compact abbreviated amounts (e.g. `1.5 Mio`, `200 K`) with full amount tooltip (`formatCurrency`), subtle dashed underline affordance, and click-to-copy |
 | **Expected vs Paid Stats Toggle / Display** | `src/pages/kanban/StatsBanner.tsx` | Banner sub-row / metrics | Displays Expected Remaining and Expected Net Change considering unpaid items |
-| **MOB Period Navigator (Prev / Next Month)** | `src/pages/Kanban.tsx` | Main header row | Left/Right arrow buttons and MOB selector dropdown updating `selectedMob` |
-| **Missing MOB Creation Prompt** | `src/pages/Kanban.tsx` | Missing MOB banner/modal | Prompt asking user to initialize new period cloned from latest MOB |
+| **MOB Period Navigator (Prev / Next Month)** | `src/pages/kanban/KanbanToolbar.tsx` | `mobNavigator` | Prev/Next buttons, month DatePicker and "Current" button updating `selectedMob` |
+| **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize new period cloned from latest MOB |
 | **Sidebar (Sider)** | `src/App.tsx` | `<Sider>` | Navigation menu (Kanban vs Dashboard), Board list, Add Board button, Dark mode toggle |
 | **Dashboard Page** | `src/pages/Dashboard.tsx` | `<Dashboard>` | Multi-board selector, single MOB / range scope picker, summary cards, trend charts (Column, Pie, Line), category budget utilization table |
-| **CSV Import & Export Buttons** | `src/pages/Kanban.tsx` | Header actions | Upload and download buttons triggering `importBoardCsv` and `exportBoardCsv` |
+| **CSV Import & Export Buttons** | `src/pages/kanban/KanbanToolbar.tsx` | Right side (desktop) / "..." menu (mobile) | Import, sample CSV download, export via `importBoardCsv` / `exportBoardCsv` |
 
 ---
 
-## 4. State & Data Flow Summary
+## 4. Responsive / Mobile Behavior
+- `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
+- `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks.
+- `KanbanToolbar`: controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
+- `MobileCategoryView`: one category at a time, sticky pill switcher with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (420px each) with drag reorder.
+
+---
+
+## 5. State & Data Flow Summary
 
 1. **Root State (`src/App.tsx`)**:
    - `currentRoute`: Active view (`'kanban'` or `'dashboard'`), synchronized with browser history (`pushState` / `popstate`).
-   - `boards`: List of all user boards (`Board[]`).
-   - `selectedBoardId`: Current active board ID.
-   - `selectedMob`: Selected period string in `'YYYY-MM'` format.
-   - `isDarkMode`: Controls Ant Design theme (`darkAlgorithm` vs `defaultAlgorithm`).
+   - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`).
 
-2. **Kanban State & Interactions (`src/pages/Kanban.tsx` & subcomponents)**:
-   - `boardMobData`: Full payload for the selected board and MOB (`board`, `period`, `categories` with transactions, `stats`).
-   - `activeForm`: In-place transaction creation state targeting specific category and date.
-   - `editingTx`: In-place editing state for an existing transaction.
-   - `formBuffer`: Saved name/amount/note draft retained when clicking different date "+" buttons.
-   - HTML5 drag and drop:
-     - Transactions can be dragged between dates within a category.
-     - Category columns can be dragged to reorder (`reorderCategories`).
+2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:
+   - `useMobData`: `boardMobData` (board, period, categories with transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.
+   - `useTransactionForms`: `activeForm`, `editingTx`, `formBuffer` (draft prefilled into the next add form); returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card.
+   - `useCategoryDrag`: desktop column reorder, optimistic update then `reorderCategories` (reloads on failure). Transactions are not draggable.
+   - Board/category modal state and handlers live in `Kanban.tsx`.
 
 3. **Dashboard State (`src/pages/Dashboard.tsx`)**:
    - `selectedBoardIds`: Filter for all boards or specific board subsets.
    - `timeScope`: Toggle between single MOB analysis or multi-MOB historical trends.
-   - Powered by `getInsights(params)`.
+   - Fetches `getInsights(insightsParams)` inside an effect; `loading` is derived from a request key, and Refresh bumps a counter.
 
-4. **API Communications (`src/api.ts`)**:
-   - `getBoards()` -> `GET /api/boards/`
-   - `createBoard(payload)` -> `POST /api/boards/`
-   - `updateBoard(id, payload)` -> `PATCH /api/boards/{id}/`
-   - `deleteBoard(id)` -> `DELETE /api/boards/{id}/`
-   - `getBoardMobData(boardId, mob, autoCreate)` -> `GET /api/boards/{id}/mob_data/?mob={mob}&auto_create={bool}`
-   - `updateMobIncome(mobId, income)` -> `PATCH /api/mobs/{id}/`
-   - `createCategory(payload)` -> `POST /api/categories/`
-   - `updateCategory(id, payload)` -> `PATCH /api/categories/{id}/`
-   - `deleteCategory(id)` -> `DELETE /api/categories/{id}/`
-   - `reorderCategories(categoryIds)` -> `POST /api/categories/reorder/`
-   - `createTransaction(payload)` -> `POST /api/transactions/`
-   - `updateTransaction(id, payload)` -> `PATCH /api/transactions/{id}/`
-   - `moveTransactionDate(id, targetDate)` -> `POST /api/transactions/{id}/move_date/`
-   - `deleteTransaction(id)` -> `DELETE /api/transactions/{id}/`
-   - `importBoardCsv(boardId, file)` -> `POST /api/boards/{id}/import_csv/`
-   - `exportBoardCsv(boardId)` -> `GET /api/boards/{id}/export_csv/`
-   - `importCategoryCsv(categoryId, file)` -> `POST /api/categories/{id}/import_csv/`
-   - `getInsights(params)` -> `GET /api/boards/insights/`
+4. **API Communications (`src/api.ts`)**: one Axios function per backend endpoint (see `backend/CLAUDE.md` section 4 for the endpoint list); response/payload types live in `src/types.ts`.
 
 ---
 
-## 5. Development & Build Commands
+## 6. Conventions
+- Data fetching in effects: fetch inside the effect with `.then` and an `ignore` flag (oxlint `set-state-in-effect` flags effects that call local functions containing setState). Derive loading from a request key instead of `setLoading(true)` in the effect.
+- Shared formatting lives in `src/utils/formatters.ts`; do not define local formatters in pages.
+- Use theme tokens (`theme.useToken()`) for colors, never hex values.
+
+---
+
+## 7. Development & Build Commands
 - `npm run dev`: Launch Vite local dev server (port 5173).
 - `npm run build`: Run `tsc -b` type check and Vite production bundle.
-- `npm run lint`: Fast linting using `oxlint`.
+- `npm run lint`: `oxlint --deny-warnings` (must stay clean; part of `make test`).
 - `npm run preview`: Preview Vite build artifact.

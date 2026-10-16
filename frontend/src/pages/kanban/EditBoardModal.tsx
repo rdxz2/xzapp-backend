@@ -3,7 +3,7 @@ import { Modal, Form, Input, InputNumber, Button, Popconfirm } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { Board } from '../../types';
-import { amountFormatter, amountParser, handleAmountKeyDown } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 import type { BoardFormValues } from './CreateBoardModal';
 
 export interface EditBoardModalProps {

@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Modal, Form, InputNumber } from 'antd';
 import type { FormInstance } from 'antd';
-import { amountFormatter, amountParser, handleAmountKeyDown } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 export interface EditMonthIncomeModalProps {
   open: boolean;

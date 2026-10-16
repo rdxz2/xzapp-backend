@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Tooltip, theme } from 'antd';
 import type { TooltipProps } from 'antd';
-import { formatHumanAmount, formatCurrency } from '../pages/kanban/formatters';
+import { formatHumanAmount, formatCurrency } from '../utils/formatters';
 import { getThresholdColor, type ThresholdColorOptions } from '../utils/statusColor';
 import { useFeedback } from '../hooks/useFeedback';
 

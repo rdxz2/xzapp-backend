@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Modal, Form, Input, InputNumber, theme } from 'antd';
 import type { FormInstance } from 'antd';
 import { HumanAmount } from '../../components/HumanAmount';
-import { amountFormatter, amountParser, handleAmountKeyDown, formatCurrency } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown, formatCurrency } from '../../utils/formatters';
 import type { CategoryFormValues } from './EditCategoryModal';
 
 export interface CreateCategoryModalProps {

@@ -34,4 +34,4 @@ uv run python manage.py check
 uv run python manage.py migrate
 ```
 
-For complete architectural details, see [CLAUDE.md](file:///Users/xz2/Documents/Personal/repos/jajan/backend/CLAUDE.md).
+For complete architectural details, see [CLAUDE.md](CLAUDE.md).

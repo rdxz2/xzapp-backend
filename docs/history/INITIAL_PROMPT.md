@@ -1,3 +1,5 @@
+> **SUPERSEDED - historical only.** This is the original project prompt. Several rules below were later changed or removed (e.g. `reset_day`, default "Income" category, per-date "+" buttons). Do not implement from this file; see the root `CLAUDE.md` for current rules.
+
 init this folder as git repository called "jajan"
 
 

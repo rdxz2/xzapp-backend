@@ -123,11 +123,11 @@ backend/
    - When a user views an MOB that does not exist:
      - If it is the current calendar cycle (today falls within the period), it is automatically created.
      - Otherwise, the frontend prompts the user to initialize (`auto_create=true`).
-   - Categories are cloned from the latest existing MOB on that board with identical names, orders, and monthly budgets.
+   - Categories are cloned from the latest existing MOB on that board with identical names, orders, and monthly budgets; `starting_balance` = `max(0, prior quota - prior spent)` (spent counts paid and unpaid expenses).
    - If no previous MOB exists, initializes a default `"Expenses"` category with budget `0.00`.
 
 2. **Ledger Chaining Calculation (`jajan/services/mob_service.py`)**:
-   - `starting_balance` = (Sum of all prior MOBs' defined incomes) + (Sum of all prior paid transactions before MOB `start_date`).
+   - `starting_balance` = (Sum of `income` of MOBs with `mob_str` < current) + (Sum of paid transactions in those MOBs).
    - Starting balance for the earliest MOB is always `0.00`.
 
 3. **Paid vs Expected Tracking (`jajan/services/mob_service.py`)**:
@@ -141,9 +141,10 @@ backend/
 
 ---
 
-## 6. Development & Test Commands
+## 6. Tests & Commands
+- Tests: single file `jajan/tests.py`; run one with `uv run python manage.py test jajan.tests.<Class>.<test>`. Tests use SQLite.
 - Run backend locally: `uv run python manage.py runserver 8000`
-- Run migrations: `uv run python manage.py migrate`
+- Run migrations (user-run only): `uv run python manage.py migrate`
 - Create migrations: `uv run python manage.py makemigrations jajan`
 - Run test suite: `uv run python manage.py test`
 - Type / syntax check: `uv run python manage.py check`

@@ -235,27 +235,35 @@ function MainLayout({
   };
 
   // Load Boards
-  const loadBoards = useCallback(async () => {
-    try {
-      const data = await getBoards();
-      setBoards(data);
-      if (data.length > 0) {
-        setSelectedBoardId((prev) => {
-          if (!prev || !data.some((b) => b.id === prev)) {
-            return data[0].id;
-          }
-          return prev;
-        });
-      }
-    } catch (err: unknown) {
-      console.error(err);
-      message.error('Failed to load boards');
+  const applyBoards = useCallback((data: Board[]) => {
+    setBoards(data);
+    if (data.length > 0) {
+      setSelectedBoardId((prev) => {
+        if (!prev || !data.some((b) => b.id === prev)) {
+          return data[0].id;
+        }
+        return prev;
+      });
     }
+  }, []);
+
+  const handleLoadBoardsError = useCallback((err: unknown) => {
+    console.error(err);
+    message.error('Failed to load boards');
   }, [message]);
 
+  const loadBoards = useCallback(async () => {
+    try {
+      applyBoards(await getBoards());
+    } catch (err: unknown) {
+      handleLoadBoardsError(err);
+    }
+  }, [applyBoards, handleLoadBoardsError]);
+
+  // Initial load (fetched inline so setState only runs in the async callback)
   useEffect(() => {
-    loadBoards();
-  }, [loadBoards]);
+    getBoards().then(applyBoards).catch(handleLoadBoardsError);
+  }, [applyBoards, handleLoadBoardsError]);
 
   return (
     <Layout
@@ -376,7 +384,6 @@ function MainLayout({
             selectedMob={selectedMob}
             setSelectedMob={setSelectedMob}
             onBoardsChange={loadBoards}
-            isDarkMode={isDarkMode}
           />
         ) : currentRoute === 'dashboard' ? (
           <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>

@@ -4,7 +4,7 @@ import type { MenuProps } from 'antd';
 import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Transaction } from '../../types';
-import { formatTransactionAmount } from './formatters';
+import { formatTransactionAmount } from '../../utils/formatters';
 
 const { Text } = Typography;
 

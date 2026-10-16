@@ -7,7 +7,7 @@ import { TransactionAddCard } from './TransactionAddCard';
 import { TransactionEditCard } from './TransactionEditCard';
 import { HumanAmount } from '../../components/HumanAmount';
 import { useStatusColor } from '../../utils/statusColor';
-import { formatCurrency } from './formatters';
+import { formatCurrency } from '../../utils/formatters';
 
 const { Text } = Typography;
 

@@ -7,7 +7,15 @@ export const formatCurrency = (val: string | number) => {
   }).format(num);
 };
 
-export const formatHumanAmount = (val: string | number): string => {
+// Whole-number variant used by dashboard charts and summary cards
+export const formatWholeAmount = (val: string | number) => {
+  const num = Number(val);
+  return new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 0,
+  }).format(isNaN(num) ? 0 : num);
+};
+
+export const formatHumanAmount =(val: string | number): string => {
   const num = Number(val);
   if (isNaN(num)) return '0';
   const sign = num < 0 ? '-' : '';

@@ -18,29 +18,7 @@ This skill provides step-by-step instructions, design patterns, and code convent
   - **No raw CSS hacking or hardcoded hex colors** for theme elements; ensure full compatibility with dark mode toggle (`darkAlgorithm`).
 - **Date Management**: Day.js (`dayjs`)
 - **HTTP Client**: Axios (`axios`) in `src/api.ts` with strict TypeScript models in `src/types.ts`.
-- **Directory Layout**:
-  ```
-  frontend/src/
-  ├── main.tsx                # Mount point with Ant Design App & ConfigProvider
-  ├── App.tsx                 # Root layout, navigation router, dark mode switch, board state
-  ├── types.ts                # TypeScript interfaces (Board, MOB, Category, Transaction, Insights)
-  ├── api.ts                  # Axios API endpoints
-  ├── index.css               # Global base resets (100% height, font smoothing)
-  └── pages/
-      ├── Kanban.tsx          # Monthly MOB ledger view with drag-and-drop & inline forms
-      ├── Dashboard.tsx       # Analytics & insights charts and budget breakdown
-      └── kanban/             # Modular Kanban subcomponents
-          ├── CategoryColumn.tsx      # Column header, budget progress, date sections
-          ├── DateSection.tsx         # Date headers, transaction cards, drop zones
-          ├── TransactionCard.tsx     # Draggable card, context menu, paid/unpaid status
-          ├── TransactionAddCard.tsx  # In-place inline creation card
-          ├── TransactionEditCard.tsx # In-place inline editor card
-          ├── EditCategoryModal.tsx   # Modal for editing/deleting categories
-          ├── StatsBanner.tsx         # Top summary banner (balances, income, expenses)
-          ├── formatters.ts           # Number, currency, and InputNumber formatting utilities
-          ├── types.ts                # Kanban internal form & drag-and-drop state types
-          └── useColumnHeight.ts      # Hook calculating responsive column scroll heights
-  ```
+- **Directory Layout**: see `frontend/CLAUDE.md` section 2 (single source of truth).
 
 ---
 
@@ -242,7 +220,7 @@ To ensure pressing `Enter` in any `<Input>` or `<InputNumber>` submits the modal
 ```
 
 > [!TIP]
-> Always verify that custom `onKeyDown` handlers whitelist the `'Enter'` key. Notice in `src/pages/kanban/formatters.ts`, `handleAmountKeyDown` explicitly checks `['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', ...].includes(e.key)`.
+> Always verify that custom `onKeyDown` handlers whitelist the `'Enter'` key. Notice in `src/utils/formatters.ts`, `handleAmountKeyDown` explicitly checks `['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', ...].includes(e.key)`.
 
 ---
 
@@ -317,7 +295,7 @@ To ensure pressing `Enter` in any `<Input>` or `<InputNumber>` submits the modal
 
 Whenever implementing new UI or logic, reuse existing utilities instead of recreating them.
 
-### A. Number & Currency Formatters (`src/pages/kanban/formatters.ts`)
+### A. Number & Currency Formatters (`src/utils/formatters.ts`)
 | Utility | Use Case | Example Output |
 | :--- | :--- | :--- |
 | `formatCurrency(val)` | Standard currency display with 1-2 decimal places | `1,250.00` |
@@ -329,7 +307,7 @@ Whenever implementing new UI or logic, reuse existing utilities instead of recre
 
 **Usage with `<InputNumber>`**:
 ```tsx
-import { amountFormatter, amountParser, handleAmountKeyDown } from './formatters';
+import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 <InputNumber
   min={0}

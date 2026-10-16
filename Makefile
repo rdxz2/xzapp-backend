@@ -18,6 +18,7 @@ logs:
 
 test:
 	cd backend && uv run python manage.py test
+	cd frontend && npm run lint
 	cd frontend && npm run build
 
 clean:
@@ -29,5 +30,5 @@ help:
 	@echo "  make up     - Start containers in detached mode"
 	@echo "  make down   - Stop and remove containers"
 	@echo "  make logs   - Tail logs from containers"
-	@echo "  make test   - Run backend tests and verify frontend build"
+	@echo "  make test   - Run backend tests, frontend lint and build"
 	@echo "  make clean  - Stop containers and remove volumes"

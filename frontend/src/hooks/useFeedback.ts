@@ -38,9 +38,6 @@ export interface FeedbackApi {
  */
 export const useFeedback = (): FeedbackApi => {
   const { notification } = AntdApp.useApp();
-  const notificationRef = React.useRef(notification);
-  notificationRef.current = notification;
-
   return React.useMemo<FeedbackApi>(() => {
     const parseArgs = (
       content: React.ReactNode | { content: React.ReactNode; key?: React.Key; duration?: number; description?: React.ReactNode },
@@ -90,7 +87,7 @@ export const useFeedback = (): FeedbackApi => {
       const { title, description, key: userKey, duration, onClose } = parseArgs(content, optionsOrDesc);
       const key = userKey ?? `feedback-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      notificationRef.current[type]({
+      notification[type]({
         key,
         message: title,
         description,
@@ -98,7 +95,7 @@ export const useFeedback = (): FeedbackApi => {
         showProgress: true,
         closable: true,
         onClick: () => {
-          notificationRef.current.destroy(key);
+          notification.destroy(key);
         },
         onClose,
         style: {
@@ -114,29 +111,29 @@ export const useFeedback = (): FeedbackApi => {
       info: (content, optionsOrDesc) => showNotification('info', content, optionsOrDesc),
       loading: (content: React.ReactNode, duration: number = 0) => {
         const key = `loading-${Date.now()}`;
-        notificationRef.current.open({
+        notification.open({
           key,
           message: content,
           icon: React.createElement(LoadingOutlined, { style: { color: '#1677ff' } }),
           duration: duration === 0 ? 0 : duration,
           closable: true,
           onClick: () => {
-            notificationRef.current.destroy(key);
+            notification.destroy(key);
           },
           onClose: () => {
-            notificationRef.current.destroy(key);
+            notification.destroy(key);
           },
           style: {
             cursor: 'pointer',
           },
         });
         return () => {
-          notificationRef.current.destroy(key);
+          notification.destroy(key);
         };
       },
       destroy: (key?: React.Key) => {
-        notificationRef.current.destroy(key);
+        notification.destroy(key);
       },
     };
-  }, []);
+  }, [notification]);
 };
