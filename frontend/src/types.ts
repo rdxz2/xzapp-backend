@@ -53,6 +53,8 @@ export interface Board {
 export interface UserSettings {
   expense_shade_min: string;
   expense_shade_max: string;
+  income_shade_min: string;
+  income_shade_max: string;
   updated_at: string;
 }
 

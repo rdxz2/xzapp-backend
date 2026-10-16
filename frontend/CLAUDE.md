@@ -40,11 +40,11 @@ frontend/
     │   ├── formatters.ts       # Amount formatting & InputNumber helpers (formatCurrency, formatWholeAmount, formatHumanAmount, amountFormatter/Parser, handleAmountKeyDown)
     │   ├── apiError.ts         # firstFieldError(): first DRF validation message for given fields
     │   ├── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
-    │   └── expenseShade.ts     # getExpenseShadeColor(): grey below min, red4->red8 ramp from min to max
+    │   └── expenseShade.ts     # getExpenseShadeColor() (red4->red8) / getIncomeShadeColor() (green4->green8): grey below min, ramp from min to max
     └── pages/
         ├── Kanban.tsx          # Kanban page composition: board/category handlers, desktop column row, modals
         ├── Dashboard.tsx       # Analytics & insights dashboard (time scope, budget utilization, trends, breakdowns)
-        ├── Settings.tsx        # Settings page: expense shading min/max with live preview
+        ├── Settings.tsx        # Settings page: separate expense and income shading min/max, each with a live preview
         └── kanban/
             ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
             ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
@@ -82,8 +82,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Transaction Item Row** | `src/pages/kanban/TransactionCard.tsx` | Row inside a date-group card | Plain row (no card) with name, note, amount, paid badge, hover highlight, no separator lines; no date of its own |
 | **Transaction Date Group Card** | `src/pages/kanban/CategoryColumn.tsx` | `transactionGroups` in the scrollable list | Sorted transactions grouped by `date`; one small card per date with the `YYYY-MM-DD` date on top and that date's transaction rows below; an edited transaction is replaced in place by `TransactionEditCard` |
 | **Transaction Context Menu (Right Click)** | `src/pages/kanban/TransactionCard.tsx` | Dropdown menu | Actions: "Mark as Paid" / "Mark as Unpaid", "Copy transaction", "Delete transaction" |
-| **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | `<HumanAmount alwaysFull>` with `formatTransactionAmount()` as `fullText`: always the full amount regardless of the amount mode, click-to-copy; expenses colored by `getExpenseShadeColor()` using the Settings min/max, positive amounts use the error token |
-| **Settings Page / Gear Icon** | `src/pages/Settings.tsx`, gear in `src/App.tsx` sidebar user section | `/settings` | Expense shading min/max (max must exceed min), live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |
+| **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | `<HumanAmount alwaysFull>` with `formatTransactionAmount()` as `fullText`: always the full amount regardless of the amount mode, click-to-copy; expenses colored by `getExpenseShadeColor()` using the expense min/max, income colored by `getIncomeShadeColor()` using the income min/max |
+| **Settings Page / Gear Icon** | `src/pages/Settings.tsx`, gear in `src/App.tsx` sidebar user section | `/settings` | Two cards, expense shading and income shading, each with its own min/max (max must exceed min) and live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |
 | **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name, remaining format (`Remaining: <Paid> (<Unpaid>) / <TotalBudget>`), hover Popover breakdown (Base Budget, Carryover, Total Quota), progress bar, edit pencil button, drag handle |
 | **Create Category Modal** | `src/pages/kanban/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Allows creating a category for current MOB with Enter-to-submit, confirmLoading, optional `starting_balance`, total quota preview, and unallocated balance display |
 | **Edit Category Modal** | `src/pages/kanban/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Allows modifying category `name`, `monthly_budget`, `starting_balance` (carryover), total quota preview, or deleting the category with cascading transaction warnings |
@@ -116,7 +116,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 1. **Root State (`src/App.tsx`)**:
    - `currentRoute`: Active view (`'kanban'` or `'dashboard'`), synchronized with browser history (`pushState` / `popstate`).
    - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`).
-   - `SettingsProvider` wraps the layout; read settings anywhere with `useSettings()` (backed by `/api/settings/`; defaults 0 / 1,000,000 are used until it loads).
+   - `SettingsProvider` wraps the layout; read settings anywhere with `useSettings()` (backed by `/api/settings/`; defaults 0 / 1,000,000 for both expense and income shading are used until it loads).
    - `AmountModeProvider` wraps the layout; `useAmountMode()` returns `amountMode` (`'compact'` default, or `'full'`) and `setAmountMode`. Stored in localStorage, so it is per device, not synced.
 
 2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:

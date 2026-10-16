@@ -177,6 +177,8 @@ export const updateSettings = async (
   data: Partial<{
     expense_shade_min: string | number;
     expense_shade_max: string | number;
+    income_shade_min: string | number;
+    income_shade_max: string | number;
   }>
 ): Promise<UserSettings> => {
   const res = await api.patch('/settings/', data);

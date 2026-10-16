@@ -431,6 +431,8 @@ class UserSettingsApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(Decimal(res.data["expense_shade_min"]), Decimal("0.00"))
         self.assertEqual(Decimal(res.data["expense_shade_max"]), Decimal("1000000.00"))
+        self.assertEqual(Decimal(res.data["income_shade_min"]), Decimal("0.00"))
+        self.assertEqual(Decimal(res.data["income_shade_max"]), Decimal("1000000.00"))
         self.assertEqual(UserSettings.objects.count(), 1)
 
     def test_patch_updates_singleton(self):
@@ -452,3 +454,24 @@ class UserSettingsApiTests(TestCase):
         res = self.client.patch("/api/settings/", {"expense_shade_min": "-1"}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertIn("expense_shade_min", res.data)
+
+    def test_patch_income_range_independent_of_expense(self):
+        res = self.client.patch("/api/settings/", {
+            "income_shade_min": "500000",
+            "income_shade_max": "5000000",
+        }, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Decimal(res.data["income_shade_min"]), Decimal("500000.00"))
+        self.assertEqual(Decimal(res.data["income_shade_max"]), Decimal("5000000.00"))
+        self.assertEqual(Decimal(res.data["expense_shade_min"]), Decimal("0.00"))
+        self.assertEqual(Decimal(res.data["expense_shade_max"]), Decimal("1000000.00"))
+
+    def test_patch_rejects_income_max_not_above_min(self):
+        res = self.client.patch("/api/settings/", {"income_shade_min": "1000000"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("income_shade_max", res.data)
+
+    def test_patch_rejects_negative_income_min(self):
+        res = self.client.patch("/api/settings/", {"income_shade_min": "-1"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("income_shade_min", res.data)

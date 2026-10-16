@@ -42,13 +42,21 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const saved = await patchSettings({
           expense_shade_min: next.expenseShadeMin,
           expense_shade_max: next.expenseShadeMax,
+          income_shade_min: next.incomeShadeMin,
+          income_shade_max: next.incomeShadeMax,
         });
         setSettings(fromApiSettings(saved));
         return true;
       } catch (err: unknown) {
         console.error(err);
         setSettings(previous);
-        message.error(firstFieldError(err, ['expense_shade_min', 'expense_shade_max'], 'Failed to save settings'));
+        message.error(
+          firstFieldError(
+            err,
+            ['expense_shade_min', 'expense_shade_max', 'income_shade_min', 'income_shade_max'],
+            'Failed to save settings'
+          )
+        );
         return false;
       }
     },

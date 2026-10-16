@@ -135,6 +135,18 @@ class UserSettings(models.Model):
         default=Decimal('1000000.00'),
         help_text="Expenses at or above this absolute amount get the deepest red shade"
     )
+    income_shade_min = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text="Income below this amount is not shaded (shown grey)"
+    )
+    income_shade_max = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('1000000.00'),
+        help_text="Income at or above this amount gets the deepest green shade"
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

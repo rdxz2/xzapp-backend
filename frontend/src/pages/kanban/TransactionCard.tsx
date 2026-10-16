@@ -5,7 +5,7 @@ import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@
 import type { Transaction } from '../../types';
 import { formatTransactionAmount } from '../../utils/formatters';
 import { HumanAmount } from '../../components/HumanAmount';
-import { getExpenseShadeColor } from '../../utils/expenseShade';
+import { getExpenseShadeColor, getIncomeShadeColor } from '../../utils/expenseShade';
 import { useSettings } from '../../hooks/useSettings';
 
 const { Text } = Typography;
@@ -104,7 +104,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
               alwaysFull
               strong
               style={{
-                color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : token.colorError,
+                color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
                 fontSize: 13,
                 lineHeight: '18px',
               }}

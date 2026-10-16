@@ -99,8 +99,10 @@ backend/
   - `user`: OneToOneField to `auth.User` (nullable).
   - `expense_shade_min`: DecimalField (default `0.00`): expenses below this absolute amount are shown grey.
   - `expense_shade_max`: DecimalField (default `1000000.00`): expenses at or above it get the deepest red.
+  - `income_shade_min`: DecimalField (default `0.00`): income below this amount is shown grey.
+  - `income_shade_max`: DecimalField (default `1000000.00`): income at or above it gets the deepest green.
   - `updated_at`: DateTimeField.
-- Validation (`UserSettingsSerializer`): min >= 0 and max > min.
+- Validation (`UserSettingsSerializer`): for each range (expense, income) independently, min >= 0 and max > min.
 
 ---
 

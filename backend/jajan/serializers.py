@@ -182,14 +182,21 @@ class BoardSerializer(serializers.ModelSerializer):
 class UserSettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserSettings
-        fields = ['expense_shade_min', 'expense_shade_max', 'updated_at']
+        fields = [
+            'expense_shade_min', 'expense_shade_max',
+            'income_shade_min', 'income_shade_max',
+            'updated_at',
+        ]
         read_only_fields = ['updated_at']
 
     def validate(self, attrs):
-        shade_min = attrs.get('expense_shade_min', getattr(self.instance, 'expense_shade_min', Decimal('0.00')))
-        shade_max = attrs.get('expense_shade_max', getattr(self.instance, 'expense_shade_max', Decimal('0.00')))
-        if shade_min < 0:
-            raise serializers.ValidationError({'expense_shade_min': 'Minimum cannot be negative.'})
-        if shade_max <= shade_min:
-            raise serializers.ValidationError({'expense_shade_max': 'Maximum must be greater than minimum.'})
+        # Expense and income shading ranges are validated independently
+        for prefix in ('expense', 'income'):
+            min_field, max_field = f'{prefix}_shade_min', f'{prefix}_shade_max'
+            shade_min = attrs.get(min_field, getattr(self.instance, min_field, Decimal('0.00')))
+            shade_max = attrs.get(max_field, getattr(self.instance, max_field, Decimal('0.00')))
+            if shade_min < 0:
+                raise serializers.ValidationError({min_field: 'Minimum cannot be negative.'})
+            if shade_max <= shade_min:
+                raise serializers.ValidationError({max_field: 'Maximum must be greater than minimum.'})
         return attrs
