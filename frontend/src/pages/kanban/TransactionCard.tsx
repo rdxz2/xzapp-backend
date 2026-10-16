@@ -57,8 +57,11 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
     },
   ];
 
+  // Menu clicks bubble through the React tree (despite the portal) to the card's onClick, which opens the editor
+  const menu: MenuProps = { items: menuItems, onClick: ({ domEvent }) => domEvent.stopPropagation() };
+
   return (
-    <Dropdown menu={{ items: menuItems }} trigger={['contextMenu']}>
+    <Dropdown menu={menu} trigger={['contextMenu']}>
       <div
         onClick={onClick}
         onMouseEnter={() => setHovered(true)}
@@ -136,7 +139,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             >
               Paid
             </span>
-            <Dropdown menu={{ items: menuItems }} trigger={['click']}>
+            <Dropdown menu={menu} trigger={['click']}>
               <Button
                 type="text"
                 size="small"

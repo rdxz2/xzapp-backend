@@ -125,6 +125,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     try {
       setSubmittingEdit(true);
       await updateTransaction(edit.id, {
+        date: edit.date,
         name,
         amount: edit.amount,
         is_paid: edit.is_paid,
