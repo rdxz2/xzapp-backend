@@ -109,11 +109,16 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   });
   const { amountMode } = useAmountMode();
   const { getColor } = useStatusColor();
-  // Income column: any non-negative unallocated amount is fine, only over-allocation (< 0) is an error.
+  // Income column (same convention as the stats banner): unallocated is secondary text, red only when
+  // over-allocated, and the bar splits the pool into allocated (green) and unallocated (grey).
   // Spending column: colored by the remaining share of funds.
   const progressStrokeColor = isIncome
-    ? (remainingUnpaid > -0.01 ? token.colorSuccess : token.colorError)
+    ? (remainingUnpaid > -0.01 ? token.colorTextSecondary : token.colorError)
     : getColor(remainingPct, { preset: 'category' });
+  const allocatedPct = isIncome && funds > 0
+    ? Math.max(0, Math.min(100, Math.round((allocated / funds) * 100)))
+    : 0;
+  const unallocatedPct = Math.min(100 - allocatedPct, remainingPct);
 
   const isFormActive = activeForm && activeForm.categoryId === category.id;
 
@@ -339,13 +344,24 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                   {hasUnpaid && <span style={{ opacity: 0.5, marginLeft: 4 }}>({remainingPct}%)</span>}
                 </Text>
               </div>
-              <Progress
-                percent={Math.max(0, Math.min(100, remainingPct))}
-                showInfo={false}
-                size="small"
-                strokeColor={progressStrokeColor}
-                style={{ margin: 0 }}
-              />
+              {isIncome ? (
+                <Progress
+                  percent={allocatedPct + unallocatedPct}
+                  success={{ percent: allocatedPct, strokeColor: token.colorSuccess }}
+                  showInfo={false}
+                  size="small"
+                  strokeColor={token.colorTextQuaternary}
+                  style={{ margin: 0 }}
+                />
+              ) : (
+                <Progress
+                  percent={Math.max(0, Math.min(100, remainingPct))}
+                  showInfo={false}
+                  size="small"
+                  strokeColor={progressStrokeColor}
+                  style={{ margin: 0 }}
+                />
+              )}
             </div>
           )}
         </div>

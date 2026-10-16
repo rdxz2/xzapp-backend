@@ -12,7 +12,7 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
   - Paid/unpaid settlement toggles with visual status feedback.
   - MOB period switcher with auto-generation and prompt confirmations.
   - Income column (the month's income pool) and spending columns funded by allocation rows, each with carry-over.
-  - Stats banner displaying paid balance, expected forecast and unallocated income.
+  - Stats banner displaying starting balance, expenses and remaining, paid vs expected; income and unallocated are shown in the income column.
   - Control Panel (top card) for board and MOB selection.
   - Control Panel switch between compact (`1.5 Mio`) and full amounts, remembered per device; hover/click any amount to copy the full value.
 - **Insights Dashboard (`/dashboard`)**:

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Card, Row, Col, Typography, Space, Button, theme, Grid } from 'antd';
 import {
-  ArrowUpOutlined,
   ArrowDownOutlined,
   WalletOutlined,
   PieChartOutlined,
@@ -37,12 +36,6 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
   const expectedStartingBalance = Number(stats.expected_starting_balance);
   const hasUnpaidStarting = Math.abs(startingBalance - expectedStartingBalance) >= 0.01;
 
-  const paidIncome = Number(stats.total_income);
-  const expectedIncome = Number(stats.expected_income);
-  const hasUnpaidIncome = Math.abs(paidIncome - expectedIncome) >= 0.01;
-  const allocated = Number(stats.allocated);
-  const unallocatedIncome = Number(stats.unallocated);
-
   // Paid expenses (is_paid = true)
   const paidExpenses = Math.abs(Number(stats.total_expenses));
   // Unpaid / total expenses (all transactions)
@@ -73,15 +66,6 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
   // The lighter/transparent portion represents the diff between Paid and Unpaid.
   const baseBarWidth = Math.min(clampedPaidPct, clampedUnpaidPct);
   const diffBarWidth = Math.abs(clampedPaidPct - clampedUnpaidPct);
-
-  // Pool (carry-over + income, all rows) split into allocated vs unallocated
-  const poolFunds = allocated + unallocatedIncome;
-  const allocatedPct = poolFunds > 0
-    ? Math.max(0, Math.min(100, Math.round((allocated / poolFunds) * 100)))
-    : 0;
-  const unallocatedPct = poolFunds > 0
-    ? Math.max(0, Math.min(100 - allocatedPct, Math.round((Math.max(0, unallocatedIncome) / poolFunds) * 100)))
-    : 0;
 
   return (
     <>
@@ -125,11 +109,11 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
           }}
         >
           <Row align="stretch">
-            {/* 1. Starting Balance - 18% desktop width / 50% on mobile */}
+            {/* 1. Starting Balance - 25% desktop width / 50% on mobile */}
             <Col
               xs={12}
               sm={12}
-              lg={{ flex: '1 1 18%' }}
+              lg={{ flex: '1 1 25%' }}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -144,11 +128,23 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               }}
             >
               <div>
-                <div style={{ color: token.colorTextDescription, fontSize: isMobile ? 12 : 13, marginBottom: 2 }}>
-                  <Space size={4}>
-                    <WalletOutlined />
-                    <span>Starting</span>
-                  </Space>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                  <div style={{ color: token.colorTextDescription, fontSize: isMobile ? 12 : 13 }}>
+                    <Space size={4}>
+                      <WalletOutlined />
+                      <span>Starting</span>
+                    </Space>
+                  </div>
+                  {isMobile && (
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<UpOutlined style={{ fontSize: 11 }} />}
+                      onClick={() => setIsCollapsed(true)}
+                      aria-label="Hide stats"
+                      style={{ color: token.colorTextSecondary, width: 20, height: 20, padding: 0 }}
+                    />
+                  )}
                 </div>
                 <div style={{ fontSize: isMobile ? 16 : 20, fontWeight: 600, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   <HumanAmount value={startingBalance} />
@@ -169,11 +165,11 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               </div>
             </Col>
 
-            {/* 2. Total Income & Unallocated - 25% desktop width / 50% on mobile */}
+            {/* 2. Total Expenses (Paid vs Unpaid) - 30% desktop width / 50% on mobile */}
             <Col
               xs={12}
               sm={12}
-              lg={{ flex: '1 1 25%' }}
+              lg={{ flex: '1 1 30%' }}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -185,122 +181,6 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
                   : isTablet
                   ? '0 0 16px 16px'
                   : '0 0 10px 8px',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                  <div style={{ color: token.colorTextDescription, fontSize: isMobile ? 12 : 13 }}>
-                    <Space size={4}>
-                      <ArrowUpOutlined style={{ color: token.colorSuccess }} />
-                      <span>Income</span>
-                    </Space>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                    {isMobile && (
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={<UpOutlined style={{ fontSize: 11 }} />}
-                        onClick={() => setIsCollapsed(true)}
-                        aria-label="Hide stats"
-                        style={{ color: token.colorTextSecondary, width: 20, height: 20, padding: 0 }}
-                      />
-                    )}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    flexWrap: 'wrap',
-                    gap: 4,
-                    lineHeight: 1.3,
-                    fontSize: isMobile ? 16 : 20,
-                    fontWeight: 600,
-                  }}
-                >
-                  <HumanAmount
-                    value={paidIncome}
-                    style={{ color: token.colorSuccess }}
-                  />
-                  {hasUnpaidIncome && (
-                    <>
-                      <span style={{ color: token.colorTextQuaternary, fontWeight: 400 }}>/</span>
-                      <HumanAmount value={expectedIncome} style={{ color: token.colorSuccess, opacity: 0.45 }} />
-                    </>
-                  )}
-                  {Math.abs(unallocatedIncome) >= 0.01 && (
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 400,
-                        color: unallocatedIncome < 0 ? token.colorError : token.colorTextSecondary,
-                        display: isMobile ? 'block' : 'inline',
-                      }}
-                    >
-                      ({unallocatedIncome < 0 ? '-' : ''}
-                      <HumanAmount
-                        value={Math.abs(unallocatedIncome)}
-                        style={{
-                          fontWeight: 500,
-                          color: unallocatedIncome < 0 ? token.colorError : token.colorTextSecondary,
-                        }}
-                      /> unallocated)
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                {/* Income Progress Bar (Allocated green + Unallocated grey/secondary) */}
-                <div style={{ marginTop: isMobile ? 4 : 6, marginBottom: 2 }}>
-                  <div
-                    style={{
-                      width: '100%',
-                      height: isMobile ? 4 : 6,
-                      borderRadius: 100,
-                      backgroundColor: token.colorFillTertiary || 'rgba(0, 0, 0, 0.06)',
-                      overflow: 'hidden',
-                      display: 'flex',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${allocatedPct}%`,
-                        height: '100%',
-                        backgroundColor: token.colorSuccess,
-                        transition: 'width 0.3s ease',
-                      }}
-                    />
-                    <div
-                      style={{
-                        width: `${unallocatedPct}%`,
-                        height: '100%',
-                        backgroundColor: token.colorTextQuaternary,
-                        transition: 'width 0.3s ease',
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </Col>
-
-            {/* 3. Total Expenses (Paid vs Unpaid) - 23% desktop width / 50% on mobile */}
-            <Col
-              xs={12}
-              sm={12}
-              lg={{ flex: '1 1 23%' }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                borderRight: `1px solid ${token.colorSplit}`,
-                borderBottom: undefined,
-                padding: isDesktop
-                  ? '0 20px'
-                  : isTablet
-                  ? '16px 16px 0 0'
-                  : '10px 8px 0 0',
               }}
             >
               <div>
@@ -344,11 +224,11 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               </div>
             </Col>
 
-            {/* 4. Combined Remaining Section - 34% desktop width / 50% on mobile */}
+            {/* 3. Combined Remaining Section - 45% desktop width / full width below on mobile */}
             <Col
-              xs={12}
-              sm={12}
-              lg={{ flex: '1 1 34%' }}
+              xs={24}
+              sm={24}
+              lg={{ flex: '1 1 45%' }}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -356,8 +236,8 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
                 padding: isDesktop
                   ? '0 0 0 20px'
                   : isTablet
-                  ? '16px 0 0 16px'
-                  : '10px 0 0 8px',
+                  ? '16px 0 0 0'
+                  : '10px 0 0 0',
               }}
             >
               <div>
