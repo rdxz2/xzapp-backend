@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Typography, Dropdown, Button, theme } from 'antd';
+import { Typography, Dropdown, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, CheckOutlined } from '@ant-design/icons';
 import type { Transaction } from '../../types';
 import { formatTransactionAmount } from '../../utils/formatters';
 import { HumanAmount } from '../../components/HumanAmount';
@@ -161,16 +161,6 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             >
               Paid
             </span>
-            <Dropdown menu={menu} trigger={['click']}>
-              <Button
-                type="text"
-                size="small"
-                icon={<EllipsisOutlined style={{ fontSize: 13, color: token.colorTextSecondary }} />}
-                onClick={(e) => e.stopPropagation()}
-                style={{ width: 18, height: 18, padding: 0 }}
-                aria-label="Transaction options"
-              />
-            </Dropdown>
           </div>
         </div>
       </div>
