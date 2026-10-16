@@ -17,12 +17,26 @@ export function useColumnHeight(
   useLayoutEffect(() => {
     const updateColumnHeight = () => {
       if (!boardRef.current) return;
-      const rect = boardRef.current.getBoundingClientRect();
       const scrollParent = boardRef.current.closest<HTMLElement>('.ant-layout-content');
+      const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+
+      // Mobile: fill the scroll area below the sticky pill switcher, so scrolling past the
+      // toolbar and stats leaves the switcher and the column covering the whole screen.
+      if (isMobileScreen && scrollParent) {
+        const parentStyle = window.getComputedStyle(scrollParent);
+        const parentPadding = parseFloat(parentStyle.paddingTop) + parseFloat(parentStyle.paddingBottom);
+        const switcher = boardRef.current.previousElementSibling as HTMLElement | null;
+        const switcherHeight = switcher
+          ? switcher.offsetHeight + parseFloat(window.getComputedStyle(switcher).marginBottom)
+          : 0;
+        setColumnHeight(Math.max(scrollParent.clientHeight - parentPadding - switcherHeight, 250));
+        return;
+      }
+
+      const rect = boardRef.current.getBoundingClientRect();
       const scrollTop = scrollParent ? scrollParent.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
       const top = rect.top + scrollTop;
 
-      const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
       const bottomMargin = isMobileScreen ? 12 : 24;
       const boardPaddingBottom = isMobileScreen ? 8 : 12;
 
@@ -46,6 +60,10 @@ export function useColumnHeight(
       }
       if (boardRef.current.previousElementSibling) {
         resizeObserver.observe(boardRef.current.previousElementSibling);
+      }
+      const scrollParent = boardRef.current.closest('.ant-layout-content');
+      if (scrollParent) {
+        resizeObserver.observe(scrollParent);
       }
     }
 

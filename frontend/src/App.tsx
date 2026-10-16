@@ -335,8 +335,8 @@ function MainLayout({
   return (
     <Layout
       style={{
-        height: '100vh',
-        maxHeight: '100vh',
+        height: '100dvh',
+        maxHeight: '100dvh',
         overflow: 'hidden',
         colorScheme: isDarkMode ? 'dark' : 'light',
       }}
@@ -386,7 +386,7 @@ function MainLayout({
       </Drawer>
 
       {/* Main Content Area */}
-      <Layout style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <Layout style={{ height: '100dvh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         {/* Mobile Top Header (hidden on desktop via CSS & responsive state) */}
         <Header
           className="app-mobile-header"
