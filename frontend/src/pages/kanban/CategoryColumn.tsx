@@ -10,6 +10,7 @@ import { HumanAmount } from '../../components/HumanAmount';
 import { useStatusColor } from '../../utils/statusColor';
 import { formatCurrency } from '../../utils/formatters';
 import { useAmountMode } from '../../hooks/useAmountMode';
+import dayjs from 'dayjs';
 
 const { Text } = Typography;
 
@@ -190,6 +191,17 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
     return a.id - b.id;
   });
 
+  // Group the sorted transactions by date so each date header is shown once
+  const transactionGroups: { date: string; transactions: Transaction[] }[] = [];
+  for (const tx of sortedTransactions) {
+    const lastGroup = transactionGroups[transactionGroups.length - 1];
+    if (lastGroup && lastGroup.date === tx.date) {
+      lastGroup.transactions.push(tx);
+    } else {
+      transactionGroups.push({ date: tx.date, transactions: [tx] });
+    }
+  }
+
   return (
     <Card
       onDragOver={(e) => onCategoryDragOver(e, category.id)}
@@ -364,36 +376,52 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           </div>
         )}
 
-        {/* List of transaction cards ordered by date asc, creation date asc */}
-        {sortedTransactions.map((tx) => {
-          const isEditingThisTx = editingTx?.id === tx.id;
+        {/* Transaction cards grouped under one header per date, ordered by date asc, creation date asc */}
+        {transactionGroups.map((group) => (
+          <div key={group.date} style={{ marginBottom: 4 }}>
+            <Text
+              type="secondary"
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                display: 'block',
+                marginBottom: 4,
+                lineHeight: '14px',
+              }}
+            >
+              {dayjs(group.date).format('YYYY-MM-DD')}
+            </Text>
+            {group.transactions.map((tx) => {
+              const isEditingThisTx = editingTx?.id === tx.id;
 
-          if (isEditingThisTx && editingTx) {
-            return (
-              <TransactionEditCard
-                key={`edit-${tx.id}`}
-                cardRef={activeCardRef}
-                editingTx={editingTx}
-                submitting={submittingEdit}
-                onFieldChange={onEditingTxFieldChange}
-                onSubmit={onSubmitEdit}
-                onCancel={onCancelEdit}
-              />
-            );
-          }
+              if (isEditingThisTx && editingTx) {
+                return (
+                  <TransactionEditCard
+                    key={`edit-${tx.id}`}
+                    cardRef={activeCardRef}
+                    editingTx={editingTx}
+                    submitting={submittingEdit}
+                    onFieldChange={onEditingTxFieldChange}
+                    onSubmit={onSubmitEdit}
+                    onCancel={onCancelEdit}
+                  />
+                );
+              }
 
-          return (
-            <TransactionCard
-              key={tx.id}
-              tx={tx}
-              categoryId={category.id}
-              onClick={() => onStartEditTx(tx, category.id)}
-              onCopy={() => onCopyTx(category.id, tx)}
-              onDelete={() => onDeleteTx(tx.id)}
-              onTogglePaid={onTogglePaid ? () => onTogglePaid(tx) : undefined}
-            />
-          );
-        })}
+              return (
+                <TransactionCard
+                  key={tx.id}
+                  tx={tx}
+                  categoryId={category.id}
+                  onClick={() => onStartEditTx(tx, category.id)}
+                  onCopy={() => onCopyTx(category.id, tx)}
+                  onDelete={() => onDeleteTx(tx.id)}
+                  onTogglePaid={onTogglePaid ? () => onTogglePaid(tx) : undefined}
+                />
+              );
+            })}
+          </div>
+        ))}
 
         {sortedTransactions.length === 0 && !isFormActive && (
           <div

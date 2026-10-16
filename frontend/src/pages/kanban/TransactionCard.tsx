@@ -2,7 +2,6 @@ import React from 'react';
 import { Card, Typography, Dropdown, Button, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@ant-design/icons';
-import dayjs from 'dayjs';
 import type { Transaction } from '../../types';
 import { formatTransactionAmount } from '../../utils/formatters';
 import { HumanAmount } from '../../components/HumanAmount';
@@ -80,17 +79,6 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
           }}
         >
           <div style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              type="secondary"
-              style={{
-                fontSize: 11,
-                display: 'block',
-                marginBottom: 2,
-                lineHeight: '14px',
-              }}
-            >
-              {dayjs(tx.date).format('YYYY-MM-DD')}
-            </Text>
             <Text strong style={{ fontSize: 13, wordBreak: 'break-word', display: 'block' }}>
               {tx.name}
             </Text>
