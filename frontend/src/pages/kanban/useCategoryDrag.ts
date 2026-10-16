@@ -1,68 +1,44 @@
 import { useState } from 'react';
+import { KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core';
+import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import type { Category } from '../../types';
 
 /**
- * HTML5 drag-and-drop for reordering category columns (desktop only).
+ * dnd-kit sortable reorder of category columns (desktop only).
  * Calls onReorder with the full new list of category ids after a drop.
  */
 export function useCategoryDrag(categories: Category[], onReorder: (categoryIds: number[]) => Promise<void>) {
   const [draggedCatId, setDraggedCatId] = useState<number | null>(null);
-  const [dragOverCatId, setDragOverCatId] = useState<number | null>(null);
 
-  const onCategoryDragStart = (e: React.DragEvent, categoryId: number) => {
-    e.dataTransfer.setData('text/category-id', String(categoryId));
-    e.dataTransfer.effectAllowed = 'move';
-    setDraggedCatId(categoryId);
+  // A small move threshold keeps plain clicks on the handle from starting a drag
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const onDragStart = (e: DragStartEvent) => {
+    setDraggedCatId(Number(e.active.id));
   };
 
-  const onCategoryDragEnd = () => {
+  const onDragCancel = () => {
     setDraggedCatId(null);
-    setDragOverCatId(null);
   };
 
-  const onCategoryDragOver = (e: React.DragEvent, targetCatId: number) => {
-    if (!draggedCatId || draggedCatId === targetCatId) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (dragOverCatId !== targetCatId) {
-      setDragOverCatId(targetCatId);
-    }
-  };
+  const onDragEnd = async (e: DragEndEvent) => {
+    setDraggedCatId(null);
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
 
-  const onCategoryDragLeave = (e: React.DragEvent, targetCatId: number) => {
-    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-    if (dragOverCatId === targetCatId) {
-      setDragOverCatId(null);
-    }
-  };
-
-  const onCategoryDrop = async (e: React.DragEvent, targetCatId: number) => {
-    e.preventDefault();
-    setDragOverCatId(null);
-    const sourceCatIdStr = e.dataTransfer.getData('text/category-id');
-    const sourceCatId = sourceCatIdStr ? Number(sourceCatIdStr) : draggedCatId;
-    if (!sourceCatId || sourceCatId === targetCatId) return;
-
-    const fromIndex = categories.findIndex((c) => c.id === sourceCatId);
-    const toIndex = categories.findIndex((c) => c.id === targetCatId);
+    const fromIndex = categories.findIndex((c) => c.id === Number(active.id));
+    const toIndex = categories.findIndex((c) => c.id === Number(over.id));
     if (fromIndex !== -1 && toIndex !== -1) {
-      const reordered = [...categories];
-      const [moved] = reordered.splice(fromIndex, 1);
-      reordered.splice(toIndex, 0, moved);
-      await onReorder(reordered.map((c) => c.id));
+      await onReorder(arrayMove(categories, fromIndex, toIndex).map((c) => c.id));
     }
-    setDraggedCatId(null);
   };
 
   return {
     draggedCatId,
-    dragOverCatId,
-    dragHandlers: {
-      onCategoryDragStart,
-      onCategoryDragEnd,
-      onCategoryDragOver,
-      onCategoryDragLeave,
-      onCategoryDrop,
-    },
+    dndContextProps: { sensors, onDragStart, onDragCancel, onDragEnd },
   };
 }

@@ -1,6 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { Layout, Typography, Button, Spin, theme as antdTheme, Grid } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
+import { DndContext, closestCenter } from '@dnd-kit/core';
+import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
+import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
 import type { Board, Category } from '../types';
 import {
   createBoard,
@@ -216,7 +219,7 @@ export const Kanban: React.FC<KanbanProps> = ({
     }
   };
 
-  const { draggedCatId, dragOverCatId, dragHandlers } = useCategoryDrag(categories, handleReorderCategories);
+  const { draggedCatId, dndContextProps } = useCategoryDrag(categories, handleReorderCategories);
 
   const renderColumn = (category: Category, mobile: boolean) => (
     <CategoryColumn
@@ -225,10 +228,8 @@ export const Kanban: React.FC<KanbanProps> = ({
       columnHeight={columnHeight}
       isMobile={mobile}
       isCatDragged={!mobile && draggedCatId === category.id}
-      isCatDropTarget={!mobile && dragOverCatId === category.id}
       onOpenEditCategory={setEditingCategory}
       allocatedTotal={Number(boardMobData?.stats.allocated ?? 0)}
-      {...dragHandlers}
       {...columnProps}
     />
   );
@@ -281,7 +282,11 @@ export const Kanban: React.FC<KanbanProps> = ({
               scrollbarColor: `${token.colorTextPlaceholder} transparent`,
             }}
           >
-            {categories.map((cat) => renderColumn(cat, false))}
+            <DndContext collisionDetection={closestCenter} modifiers={[restrictToHorizontalAxis]} {...dndContextProps}>
+              <SortableContext items={categories.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
+                {categories.map((cat) => renderColumn(cat, false))}
+              </SortableContext>
+            </DndContext>
 
             <div style={{ width: CATEGORY_COLUMN_WIDTH, flexShrink: 0 }}>
               <Button type="dashed" block onClick={openCreateCategory} icon={<PlusOutlined />}>

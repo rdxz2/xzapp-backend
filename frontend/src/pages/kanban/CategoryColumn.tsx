@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Card, Typography, Button, Tooltip, Progress, Popover, Divider, Tag, theme } from 'antd';
 import { HolderOutlined, EditOutlined, PlusOutlined, LockOutlined } from '@ant-design/icons';
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import type { Category, Transaction } from '../../types';
 import type { ActiveFormState, EditingTxState } from './types';
 import { TransactionCard } from './TransactionCard';
@@ -21,18 +23,12 @@ interface CategoryColumnProps {
   category: Category;
   columnHeight: number;
   isCatDragged: boolean;
-  isCatDropTarget: boolean;
   isMobile?: boolean;
   activeForm: ActiveFormState | null;
   editingTx: EditingTxState | null;
   activeCardRef: React.RefObject<HTMLDivElement | null>;
   submittingForm: boolean;
   submittingEdit: boolean;
-  onCategoryDragStart: (e: React.DragEvent, categoryId: number) => void;
-  onCategoryDragEnd: () => void;
-  onCategoryDragOver: (e: React.DragEvent, categoryId: number) => void;
-  onCategoryDragLeave: (e: React.DragEvent, categoryId: number) => void;
-  onCategoryDrop: (e: React.DragEvent, categoryId: number) => void;
   onOpenEditCategory: (category: Category) => void;
   onOpenAddForm: (categoryId: number, isIncomeCategory?: boolean) => void;
   /** This MOB's allocations across all spending categories (used by the income column) */
@@ -53,18 +49,12 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   category,
   columnHeight,
   isCatDragged,
-  isCatDropTarget,
   isMobile = false,
   activeForm,
   editingTx,
   activeCardRef,
   submittingForm,
   submittingEdit,
-  onCategoryDragStart,
-  onCategoryDragEnd,
-  onCategoryDragOver,
-  onCategoryDragLeave,
-  onCategoryDrop,
   onOpenEditCategory,
   onOpenAddForm,
   onStartEditTx,
@@ -109,6 +99,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const hasUnpaidFooter = Math.abs(footerAll - footerPaid) >= 0.01;
 
   const { token } = theme.useToken();
+  // Desktop column reorder (the DndContext lives in Kanban.tsx); disabled on mobile
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition } = useSortable({
+    id: category.id,
+    disabled: isMobile,
+  });
   const { amountMode } = useAmountMode();
   const { getColor } = useStatusColor();
   // Income column: any non-negative unallocated amount is fine, only over-allocation (< 0) is an error.
@@ -193,9 +188,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
 
   return (
     <Card
-      onDragOver={(e) => onCategoryDragOver(e, category.id)}
-      onDragLeave={(e) => onCategoryDragLeave(e, category.id)}
-      onDrop={(e) => onCategoryDrop(e, category.id)}
+      ref={setNodeRef}
       style={{
         width: isMobile ? '100%' : CATEGORY_COLUMN_WIDTH,
         minWidth: isMobile ? 0 : CATEGORY_COLUMN_WIDTH,
@@ -204,12 +197,15 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
         flexDirection: 'column',
         height: columnHeight,
         maxHeight: columnHeight,
-        opacity: isCatDragged ? 0.35 : 1,
-        outline: isCatDropTarget ? `2px dashed ${token.colorPrimary}` : 'none',
         // The default income column is marked with a success-colored top edge
         borderTop: isIncome ? `3px solid ${token.colorSuccess}` : undefined,
-        outlineOffset: 2,
-        transition: 'opacity 0.2s ease, outline 0.15s ease',
+        // Sortable position: neighbours slide aside while a column is dragged
+        transform: CSS.Translate.toString(transform),
+        transition,
+        // The dragged column is lifted above its neighbours
+        position: 'relative',
+        zIndex: isCatDragged ? 1 : undefined,
+        boxShadow: isCatDragged ? token.boxShadowSecondary : undefined,
       }}
       styles={{
         header: {
@@ -230,11 +226,12 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', flex: 1, marginRight: 8 }}>
               {!isMobile && (
                 <span
-                  draggable
-                  onDragStart={(e) => onCategoryDragStart(e, category.id)}
-                  onDragEnd={onCategoryDragEnd}
+                  ref={setActivatorNodeRef}
+                  {...attributes}
+                  {...listeners}
                   style={{
-                    cursor: 'grab',
+                    cursor: isCatDragged ? 'grabbing' : 'grab',
+                    touchAction: 'none',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',

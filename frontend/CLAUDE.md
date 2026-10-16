@@ -18,7 +18,7 @@ This guide outlines the frontend architecture, file structure, component hierarc
 ```
 frontend/
 ├── index.html                  # HTML entry point (title: "Jajan - Financial Ledger")
-├── package.json                # Scripts & dependencies (antd, @ant-design/plots, dayjs, axios)
+├── package.json                # Scripts & dependencies (antd, @ant-design/plots, @dnd-kit, dayjs, axios)
 ├── tsconfig.json / tsconfig.app.json / tsconfig.node.json
 ├── vite.config.ts              # Vite configuration (proxies /api to http://localhost:8000)
 └── src/
@@ -62,7 +62,7 @@ frontend/
             ├── types.ts                # ActiveFormState, EditingTxState, FormBuffer
             ├── useMobData.ts           # Fetch MOB payload, derived loading, reload(), missing-MOB prompt
             ├── useTransactionForms.ts  # Inline add/edit card state, Esc handling, transaction CRUD; returns `columnProps`
-            ├── useCategoryDrag.ts      # Category column drag-and-drop reorder (desktop)
+            ├── useCategoryDrag.ts      # Category column reorder (desktop): dnd-kit sensors and drag start/end handlers for the DndContext in Kanban.tsx
             ├── useSwipe.ts             # Horizontal touch swipe detection
             └── useColumnHeight.ts      # Dynamic viewport height for Kanban columns
 ```
@@ -123,7 +123,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:
    - `useMobData`: `boardMobData` (board, period, visible categories with `carryover` and transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.
    - `useTransactionForms(reload, message, mobId)`: `activeForm`, `editingTx`, `formBuffer` (draft prefilled into the next add form); returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card.
-   - `useCategoryDrag`: desktop column reorder, optimistic update then `reorderCategories` (reloads on failure). Transactions are not draggable.
+   - `useCategoryDrag`: desktop column reorder with `@dnd-kit` (`DndContext` + horizontal `SortableContext` in `Kanban.tsx`, `useSortable` in `CategoryColumn` with the drag handle as activator). Neighbouring columns slide aside while dragging, movement is locked to the horizontal axis, the row auto-scrolls at its edges, and the handle also supports keyboard reorder. On drop: optimistic update then `reorderCategories` (reloads on failure). Transactions are not draggable.
    - Board/category modal state and handlers live in `Kanban.tsx`.
 
 3. **Dashboard State (`src/pages/Dashboard.tsx`)**:
