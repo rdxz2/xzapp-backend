@@ -178,10 +178,10 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
         allowClear={false}
         style={isMobile ? { flex: 1, minWidth: 0, textAlign: 'center' } : { width: 130, textAlign: 'center' }}
       />
-      <Button size={size} icon={<RightOutlined />} onClick={() => shiftMob(1)} aria-label="Next Month" />
       <Button size={size} disabled={selectedMob === currentMob} onClick={() => setSelectedMob(currentMob)}>
         Current
       </Button>
+      <Button size={size} icon={<RightOutlined />} onClick={() => shiftMob(1)} aria-label="Next Month" />
     </>
   );
 
