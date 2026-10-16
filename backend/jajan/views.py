@@ -11,6 +11,7 @@ from .serializers import (
     CategorySerializer,
     TransactionSerializer,
     UserSettingsSerializer,
+    check_category_quota,
 )
 from .services import (
     get_mob_data,
@@ -142,6 +143,11 @@ class CategoryViewSet(viewsets.ModelViewSet):
 class TransactionViewSet(viewsets.ModelViewSet):
     queryset = Transaction.objects.all()
     serializer_class = TransactionSerializer
+
+    def perform_destroy(self, instance):
+        # Deleting income lowers the category quota; block it if expenses would exceed the quota
+        check_category_quota(instance.category, exclude_tx_id=instance.id)
+        instance.delete()
 
     @action(detail=True, methods=['post'])
     def move_date(self, request, pk=None):

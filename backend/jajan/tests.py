@@ -420,6 +420,45 @@ class JajanModelAndPeriodTests(TestCase):
         }, format="json")
         self.assertEqual(extra_res.status_code, 400)
 
+    def test_category_income_raises_quota(self):
+        board_id = self.client.post("/api/boards/", {"name": "Krom Board", "income": "1500000.00"}, format="json").data["id"]
+        mob09 = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-09&auto_create=true").data
+        cat_id = mob09["categories"][0]["id"]
+        self.assertEqual(self.client.patch(f"/api/categories/{cat_id}/", {"name": "Jajan", "monthly_budget": "1500000.00"}, format="json").status_code, 200)
+
+        def post_tx(name, amount, tx_type, **extra):
+            return self.client.post("/api/transactions/", {
+                "category": cat_id, "date": "2026-09-10", "name": name, "amount": amount, "type": tx_type, **extra,
+            }, format="json")
+
+        self.assertEqual(post_tx("Snacks", "1500000.00", "expense").status_code, 201)
+        self.assertEqual(post_tx("Over", "100.00", "expense").status_code, 400)
+
+        # Extra income in the category (unpaid too) raises its quota without touching MOB income
+        krom = post_tx("Krom", "250000.00", "income", is_paid=False)
+        self.assertEqual(krom.status_code, 201)
+        self.assertEqual(post_tx("Dinner", "200000.00", "expense").status_code, 201)
+        self.assertEqual(post_tx("Over", "50001.00", "expense").status_code, 400)
+
+        # Income cannot be lowered, flipped to expense or deleted while it covers expenses
+        krom_id = krom.data["id"]
+        self.assertEqual(self.client.patch(f"/api/transactions/{krom_id}/", {"amount": "100000.00"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(f"/api/transactions/{krom_id}/", {"type": "expense"}, format="json").status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/transactions/{krom_id}/").status_code, 400)
+        self.assertEqual(self.client.patch(f"/api/transactions/{krom_id}/", {"amount": "200000.00"}, format="json").status_code, 200)
+        self.assertEqual(Decimal(str(Transaction.objects.get(id=krom_id).amount)), Decimal("200000.00"))
+
+        # Budget cannot drop below expenses net of category income (1,700,000 - 200,000)
+        self.assertEqual(self.client.patch(f"/api/categories/{cat_id}/", {"monthly_budget": "1499999.00"}, format="json").status_code, 400)
+
+        # MOB extra income reflects the category income; leftover carries over
+        self.assertEqual(self.client.patch(f"/api/transactions/{krom_id}/", {"amount": "250000.00"}, format="json").status_code, 200)
+        mob09 = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-09").data
+        self.assertEqual(Decimal(str(mob09["stats"]["expected_income"])), Decimal("1750000.00"))
+        mob10 = self.client.get(f"/api/boards/{board_id}/mob_data/?mob=2026-10&auto_create=true").data
+        jajan10 = next(c for c in mob10["categories"] if c["name"] == "Jajan")
+        self.assertEqual(Decimal(str(jajan10["starting_balance"])), Decimal("50000.00"))
+
 
 
 class UserSettingsApiTests(TestCase):

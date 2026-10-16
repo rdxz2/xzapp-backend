@@ -7,6 +7,9 @@ import type { ActiveFormState, EditingTxState, FormBuffer } from './types';
 
 const EMPTY_BUFFER: FormBuffer = { name: '', amount: null, note: '' };
 
+// Mirrors the backend: zero and positive amounts are income
+const transactionType = (tx: Transaction): 'income' | 'expense' => (Number(tx.amount) < 0 ? 'expense' : 'income');
+
 /**
  * Inline transaction add/edit card state plus transaction CRUD handlers.
  * Only one card is open at a time: opening the add form closes the editor and vice versa.
@@ -101,7 +104,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
       id: tx.id,
       categoryId,
       date: tx.date,
-      type: 'expense',
+      type: transactionType(tx),
       name: tx.name,
       amount: Math.abs(parseFloat(tx.amount)),
       is_paid: tx.is_paid !== false,
@@ -141,7 +144,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     setActiveForm({
       categoryId,
       date: tx.date,
-      type: 'expense',
+      type: transactionType(tx),
       name: tx.name,
       amount: Math.abs(parseFloat(tx.amount)),
       is_paid: tx.is_paid !== false,

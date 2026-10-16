@@ -101,6 +101,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             <HumanAmount
               value={tx.amount}
               fullText={formatTransactionAmount(tx.amount)}
+              prefix={amount < 0 ? undefined : '+'}
               alwaysFull
               strong
               style={{

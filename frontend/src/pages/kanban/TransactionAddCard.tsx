@@ -3,6 +3,7 @@ import { Card, Button, Input, InputNumber, Space, DatePicker, theme } from 'antd
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { ActiveFormState } from './types';
+import { TransactionTypeToggle } from './TransactionTypeToggle';
 import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 interface TransactionAddCardProps {
@@ -36,7 +37,7 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
         size="small"
         style={{
           marginBottom: 6,
-          borderColor: token.colorError,
+          borderColor: activeForm.type === 'income' ? token.colorSuccess : token.colorError,
           background: token.colorBgContainer,
         }}
         styles={{ body: { padding: 8 } }}
@@ -75,6 +76,7 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
             />
 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <TransactionTypeToggle value={activeForm.type} onChange={(val) => onFieldChange('type', val)} />
               <InputNumber
                 size="small"
                 placeholder="Amount"

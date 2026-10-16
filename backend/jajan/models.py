@@ -95,6 +95,28 @@ class Category(models.Model):
     def __str__(self):
         return f"{self.mob.mob_str} - {self.name}"
 
+    def _sum_transactions(self, exclude_tx_id=None, **filters) -> Decimal:
+        qs = self.transactions.filter(**filters)
+        if exclude_tx_id is not None:
+            qs = qs.exclude(id=exclude_tx_id)
+        return qs.aggregate(total=models.Sum('amount'))['total'] or Decimal('0.00')
+
+    def get_spent(self, exclude_tx_id=None) -> Decimal:
+        """Absolute sum of all expense transactions (paid and unpaid)."""
+        return abs(self._sum_transactions(exclude_tx_id, amount__lt=0))
+
+    def get_extra_income(self, exclude_tx_id=None) -> Decimal:
+        """Sum of all income transactions (paid and unpaid); they add to the quota."""
+        return self._sum_transactions(exclude_tx_id, amount__gt=0)
+
+    @property
+    def planned_budget(self) -> Decimal:
+        """monthly_budget + starting_balance; 0 means the category has no limit."""
+        return self.monthly_budget + self.starting_balance
+
+    def get_quota(self, exclude_tx_id=None) -> Decimal:
+        return self.planned_budget + self.get_extra_income(exclude_tx_id)
+
 
 class Transaction(models.Model):
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='transactions')

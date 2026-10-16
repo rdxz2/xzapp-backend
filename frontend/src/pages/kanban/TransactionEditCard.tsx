@@ -3,6 +3,7 @@ import { Card, Button, Input, InputNumber, Space, DatePicker, theme } from 'antd
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { EditingTxState } from './types';
+import { TransactionTypeToggle } from './TransactionTypeToggle';
 import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 interface TransactionEditCardProps {
@@ -30,9 +31,9 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
         size="small"
         style={{
           marginBottom: 6,
-          borderColor: token.colorError,
+          borderColor: editingTx.type === 'income' ? token.colorSuccess : token.colorError,
           background: token.colorBgContainer,
-          boxShadow: `0 0 0 1px ${token.colorError}`,
+          boxShadow: `0 0 0 1px ${editingTx.type === 'income' ? token.colorSuccess : token.colorError}`,
         }}
         styles={{ body: { padding: 8 } }}
       >
@@ -68,6 +69,7 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
             />
 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <TransactionTypeToggle value={editingTx.type} onChange={(val) => onFieldChange('type', val)} />
               <InputNumber
                 size="small"
                 placeholder="Amount"

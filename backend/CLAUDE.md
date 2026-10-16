@@ -76,11 +76,12 @@ backend/
   - `monthly_budget`: DecimalField (default `0.00`, base target spending limit).
   - `starting_balance`: DecimalField (default `0.00`, carryover from prior month or manual starting amount).
   - `created_at`: DateTimeField.
+- **Key Methods**: `planned_budget` (`monthly_budget + starting_balance`, 0 = no limit), `get_spent()`, `get_extra_income()`, `get_quota()` (planned budget + income transactions); each sum counts paid and unpaid transactions and can exclude one transaction id.
 - **Effective Budget & Overspend Protection**:
-  - Total effective budget limit = `monthly_budget + starting_balance`.
-  - On Transaction create/update, total category expenses cannot exceed this effective budget limit (blocked with HTTP 400).
-  - If board `monthly_budget` is configured (> 0), total expenses in the MOB cannot exceed board monthly budget.
-  - When cloning categories into a new MOB, previous month's unpaid remaining balance is automatically assigned to `starting_balance`.
+  - Quota = `get_quota()`, enforced only when `planned_budget > 0`.
+  - `check_category_quota()` (`jajan/serializers.py`) blocks with HTTP 400 any transaction create/update/delete that leaves category expenses above the quota: new or larger expenses, and lowering, flipping to expense, moving out or deleting (`TransactionViewSet.perform_destroy`) income.
+  - If board `monthly_budget` is configured (> 0), total expenses in the MOB cannot exceed board monthly budget (category income does not raise it).
+  - When cloning categories into a new MOB, `max(0, quota - spent)` of the previous month is assigned to `starting_balance`.
 
 ### `Transaction`
 - Represents individual monetary records assigned to a date and category.
@@ -135,7 +136,7 @@ backend/
    - When a user views an MOB that does not exist:
      - If it is the current calendar cycle (today falls within the period), it is automatically created.
      - Otherwise, the frontend prompts the user to initialize (`auto_create=true`).
-   - Categories are cloned from the latest existing MOB on that board with identical names, orders, and monthly budgets; `starting_balance` = `max(0, prior quota - prior spent)` (spent counts paid and unpaid expenses).
+   - Categories are cloned from the latest existing MOB on that board with identical names, orders, and monthly budgets; `starting_balance` = `max(0, prior quota - prior spent)` (quota includes category income; spent counts paid and unpaid expenses).
    - If no previous MOB exists, initializes a default `"Expenses"` category with budget `0.00`.
 
 2. **Ledger Chaining Calculation (`jajan/services/mob_service.py`)**:
@@ -148,8 +149,8 @@ backend/
 
 4. **Category Budget Validation (`jajan/serializers.py`)**:
    - Category budget cannot exceed unallocated MOB income.
-   - Category budget cannot be reduced below already recorded expenses for that category.
-   - Transaction expense cannot exceed the category's remaining budget.
+   - Category budget cannot be reduced so that its quota (including category income) falls below already recorded expenses.
+   - Transaction changes cannot leave category expenses above the quota (`check_category_quota`).
 
 ---
 

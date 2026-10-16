@@ -24,10 +24,10 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for te
 3. **MOB creation**: new MOBs clone categories (name, order, `monthly_budget`) from the board's latest MOB; with no prior MOB, one `"Expenses"` category with budget `0.00` is created. The UI auto-creates the MOB containing today, and prompts before creating any other period.
 4. **Income & budgets**:
    - Board has default `income` and `monthly_budget`; each MOB has its own editable `income` (defaults to board's).
-   - Category has `monthly_budget` and `starting_balance` (carryover); quota = `monthly_budget + starting_balance`.
+   - Category has `monthly_budget` and `starting_balance` (carryover); planned budget = `monthly_budget + starting_balance` (0 = no limit). For a budgeted category, quota = planned budget + its income transactions (paid or not), so extra income (e.g. a side payment) is logged as an income transaction in the category it funds, with no change to the MOB income.
    - Carryover on auto-create: `max(0, prev quota - prev spent)` per category, where spent counts all negative transactions (paid or not).
-   - Expense creation/update is hard-blocked if category spent would exceed quota, or if the board `monthly_budget` (when > 0) would be exceeded.
-   - Category budget cannot exceed unallocated MOB income, nor drop below already recorded expenses.
+   - Transaction create/update/delete is hard-blocked if category spent would exceed quota (this includes lowering, flipping, moving or deleting income), and expenses are blocked if the board `monthly_budget` (when > 0) would be exceeded; category income does not raise the board cap.
+   - Category budget cannot exceed unallocated MOB income, nor make the quota drop below already recorded expenses.
    - Category has no type; income/expense is the sign of each transaction. Extra positive transactions count as extra income.
 5. **Transactions**: income positive, expense negative (`Decimal`, never float). `is_paid` (default `True`): paid affects actual balance; all (paid + unpaid) feed the "Expected" figures. Ordered by `date` asc, then `created_at` asc.
 6. **Ledger chaining**: MOB starting balance = sum of `income` of MOBs with `mob_str` < current + sum of paid transactions in those MOBs. First MOB starts at 0.

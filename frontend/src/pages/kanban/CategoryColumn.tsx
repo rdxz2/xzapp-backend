@@ -75,7 +75,13 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
 }) => {
   const baseBudget = category.monthly_budget ? Number(category.monthly_budget) : 0;
   const carryover = category.starting_balance ? Number(category.starting_balance) : 0;
-  const totalBudget = baseBudget + carryover;
+  // Income transactions (paid and unpaid) raise the quota of a budgeted category, as in the backend
+  const extraIncome = (category.transactions || [])
+    .filter((tx) => Number(tx.amount) > 0)
+    .reduce((acc, tx) => acc + Number(tx.amount), 0);
+  const plannedBudget = baseBudget + carryover;
+  const totalBudget = plannedBudget > 0 ? plannedBudget + extraIncome : 0;
+  const hasExtraIncome = totalBudget > 0 && extraIncome > 0;
 
   // Paid spent: only paid transactions
   const paidSpent = Math.abs(
@@ -110,7 +116,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
     }
   }, [isFormActive, activeCardRef]);
 
-  // Budget breakdown popover content when carryover exists
+  // Budget breakdown popover content when carryover or extra income exists
   const budgetBreakdownContent = (
     <div style={{ minWidth: 230, padding: '2px 0' }}>
       <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Budget Breakdown</div>
@@ -127,7 +133,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           )}
         </div>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: hasExtraIncome ? 4 : 6, fontSize: 12 }}>
         <Text type="secondary">Carryover:</Text>
         <div style={{ textAlign: 'right' }}>
           <Text strong style={{ fontSize: 12, color: carryover > 0 ? token.colorSuccess : undefined }}>
@@ -140,6 +146,21 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           )}
         </div>
       </div>
+      {hasExtraIncome && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
+          <Text type="secondary">Extra income:</Text>
+          <div style={{ textAlign: 'right' }}>
+            <Text strong style={{ fontSize: 12, color: token.colorSuccess }}>
+              <HumanAmount value={extraIncome} prefix="+" underline={false} copyable={false} />
+            </Text>
+            {amountMode === 'compact' && (
+              <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
+                ({formatCurrency(extraIncome)})
+              </span>
+            )}
+          </div>
+        </div>
+      )}
       <Divider style={{ margin: '6px 0' }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
         <Text strong>Total:</Text>
@@ -158,7 +179,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   );
 
   const renderTotalBudget = () => {
-    if (carryover > 0) {
+    if (carryover > 0 || hasExtraIncome) {
       return (
         <Popover
           content={budgetBreakdownContent}
