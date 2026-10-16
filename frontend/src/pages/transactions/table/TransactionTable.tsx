@@ -1,5 +1,14 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Dropdown, Table, Typography, theme } from 'antd';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { App, Button, ConfigProvider, Dropdown, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
@@ -65,7 +74,8 @@ const COLUMN_WIDTHS: Partial<Record<ColKey, number>> = {
   category: 170,
   type: 120,
   amount: 160,
-  is_paid: 80,
+  // Fits the title with its sort and filter icons on one line
+  is_paid: 100,
   note: 240,
 };
 
@@ -75,8 +85,11 @@ const ARROW_MOVES: Record<string, Move> = { ArrowUp: 'up', ArrowDown: 'down', Ar
 const POPUP_SELECTOR =
   '.ant-picker-dropdown, .ant-select-dropdown, .ant-dropdown, .ant-popover, .ant-message, .ant-notification, .ant-modal-root';
 
+// Denser than antd's small table: less vertical cell padding, so more rows fit on screen
+const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
+
 // Header and pinned totals row, subtracted from the space left for the scrolling body
-const TABLE_CHROME_HEIGHT = 39 + 41;
+const TABLE_CHROME_HEIGHT = 31 + 33;
 
 // How long a newly created row stays highlighted (same blink as the Kanban rows)
 const HIGHLIGHT_DURATION_MS = 1000;
@@ -98,6 +111,104 @@ const ContextMenuRow: React.FC<React.HTMLAttributes<HTMLTableRowElement> & { 'da
 
 const TABLE_COMPONENTS = { body: { row: ContextMenuRow } };
 
+/**
+ * Selected cell and edit mode, kept outside React state so moving the selection does not re-render the
+ * table: the outline is painted straight onto the cell and only the cell that starts or stops editing
+ * re-renders (`GridCell` subscribes to it).
+ */
+interface Selection {
+  active: Cell | null;
+  editing: boolean;
+}
+
+const createSelectionStore = () => {
+  let state: Selection = { active: null, editing: false };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    set: (next: Selection) => {
+      state = next;
+      listeners.forEach((listener) => listener());
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
+type SelectionStore = ReturnType<typeof createSelectionStore>;
+
+interface GridContextValue {
+  store: SelectionStore;
+  getCategoryOptions: () => { label: string; value: number }[];
+  finishEdit: (cell: Cell, change: Partial<RowValues> | null, move: Move) => void;
+}
+
+const GridContext = createContext<GridContextValue | null>(null);
+
+const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col }) => {
+  const { token } = theme.useToken();
+  const { settings } = useSettings();
+  const { values, category } = gridRow;
+  const type = effectiveType(values, category);
+  const placeholder = (text: string) => <span style={{ color: token.colorTextPlaceholder }}>{text}</span>;
+  switch (col) {
+    case 'date':
+      return values.date;
+    case 'category':
+      return category ? category.name : placeholder('Category');
+    case 'name':
+      return values.name ? <Text strong>{values.name}</Text> : placeholder('Name');
+    case 'type':
+      return <Text type={type === 'expense' ? 'danger' : 'success'}>{typeLabel(type, !!category?.is_income)}</Text>;
+    case 'amount': {
+      if (values.amount === null) return placeholder('Amount');
+      const amount = signedAmount(values.amount, type);
+      return (
+        <HumanAmount
+          value={amount}
+          fullText={formatTransactionAmount(amount)}
+          prefix={amount < 0 ? undefined : '+'}
+          alwaysFull
+          strong
+          tabIndex={-1}
+          style={{
+            color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
+          }}
+        />
+      );
+    }
+    case 'is_paid':
+      return <PaidBadge paid={values.is_paid} />;
+    case 'note':
+      return <Text type="secondary">{values.note}</Text>;
+  }
+};
+
+const noSubscription = () => () => {};
+
+/** Table cell content: re-renders on its own when it starts or stops editing. */
+const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col }) => {
+  const grid = useContext(GridContext);
+  const isEditing = useSyncExternalStore(grid?.store.subscribe ?? noSubscription, () => {
+    const state = grid?.store.get();
+    return !!state?.editing && state.active?.row === gridRow.key && state.active.col === col;
+  });
+  if (!grid || !isEditing || col === 'is_paid') return <CellDisplay gridRow={gridRow} col={col} />;
+  return (
+    <CellEditor
+      col={col as EditableCol}
+      values={gridRow.values}
+      category={gridRow.category}
+      categoryOptions={grid.getCategoryOptions()}
+      onFinish={(change, move) => grid.finishEdit({ row: gridRow.key, col }, change, move)}
+    />
+  );
+};
+
 interface TransactionTableProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
@@ -110,7 +221,6 @@ interface TransactionTableProps {
  */
 export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData, mutations }) => {
   const { token } = theme.useToken();
-  const { settings } = useSettings();
   const { modal } = App.useApp();
 
   const categories = boardMobData.categories;
@@ -155,9 +265,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     ...visibleRows.map((row) => ({ key: row.key, values: row.values, category: row.category, row })),
   ];
 
-  const [active, setActive] = useState<Cell | null>(null);
-  const [editing, setEditing] = useState(false);
-  const activeRef = useRef<Cell | null>(null);
+  const [store] = useState(createSelectionStore);
 
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -187,13 +295,39 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     highlight(id);
   };
 
+  const cellElement = (cell: Cell) =>
+    gridRef.current?.querySelector<HTMLElement>(`[data-cell="${cell.row}:${cell.col}"]`) ?? null;
+
+  // Outline of the selected cell, set on the element directly (React never sets boxShadow on cells)
+  const paintedCellRef = useRef<HTMLElement | null>(null);
+  const paintSelection = () => {
+    const { active } = store.get();
+    const element = active ? cellElement(active) : null;
+    if (paintedCellRef.current && paintedCellRef.current !== element) paintedCellRef.current.style.boxShadow = '';
+    if (element) element.style.boxShadow = `inset 0 0 0 2px ${token.colorPrimary}`;
+    paintedCellRef.current = element;
+  };
+
+  // Outside edit mode the grid holds keyboard focus and the selected cell stays scrolled into view
+  const setSelection = (next: Selection) => {
+    store.set(next);
+    paintSelection();
+    if (next.active && !next.editing) {
+      if (document.activeElement !== gridRef.current) gridRef.current?.focus({ preventScroll: true });
+      cellElement(next.active)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+
   const select = (next: Cell | null, edit = false) => {
-    const prev = activeRef.current;
-    activeRef.current = next;
-    setActive(next);
-    setEditing(edit && next !== null && next.col !== 'is_paid');
+    const prev = store.get().active;
+    setSelection({ active: next, editing: edit && next !== null && next.col !== 'is_paid' });
     if (prev?.row === 'draft' && next?.row !== 'draft') void saveDraft();
   };
+
+  // Re-rendered rows (reload, sort, draft) may bring a new cell element
+  useLayoutEffect(() => {
+    paintSelection();
+  });
 
   const moveFrom = (cell: Cell, move: Move): Cell => {
     const keys = gridRows.map((r) => r.key);
@@ -231,7 +365,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
   const finishEdit = (cell: Cell, change: Partial<RowValues> | null, move: Move) => {
     if (change) applyChange(cell.row, change);
     if (!move) {
-      setEditing(false);
+      setSelection({ ...store.get(), editing: false });
       return;
     }
     const next = moveFrom(cell, move);
@@ -241,7 +375,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
 
   const discardDraft = () => {
     setDraft(null);
-    if (activeRef.current?.row === 'draft') select(null);
+    if (store.get().active?.row === 'draft') select(null);
   };
 
   const openDraft = (initial?: RowValues) => {
@@ -266,7 +400,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
   };
 
   const deleteRow = (row: TableRow) => {
-    const cell = activeRef.current;
+    const cell = store.get().active;
     if (cell?.row === row.key) {
       const below = moveFrom(cell, 'down');
       const next = below.row !== cell.row ? below : moveFrom(cell, 'up');
@@ -298,7 +432,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
   };
 
   const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const cell = activeRef.current;
+    const { active: cell, editing } = store.get();
     // Keys from portals rendered by the table (filter dropdowns, row menu) bubble here too
     if (!cell || editing || !e.currentTarget.contains(e.target as Node)) return;
     const arrow = ARROW_MOVES[e.key];
@@ -311,7 +445,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     } else if (e.key === 'Enter' || e.key === 'F2') {
       e.preventDefault();
       if (cell.col === 'is_paid') togglePaid(cell.row);
-      else setEditing(true);
+      else setSelection({ active: cell, editing: true });
     } else if (e.key === 'Escape') {
       e.preventDefault();
       if (cell.row === 'draft') discardDraft();
@@ -322,17 +456,6 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     }
   };
 
-  // The selected cell keeps keyboard focus on the grid and stays scrolled into view
-  useEffect(() => {
-    if (!active || editing) return;
-    const grid = gridRef.current;
-    if (!grid) return;
-    if (document.activeElement !== grid) grid.focus({ preventScroll: true });
-    grid
-      .querySelector(`[data-cell="${active.row}:${active.col}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active, editing]);
-
   // A click outside the grid ends editing (an open text editor saves through its blur) and clears the selection
   const selectRef = useRef(select);
   useEffect(() => {
@@ -340,7 +463,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
   });
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
-      if (!activeRef.current) return;
+      if (!store.get().active) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (gridRef.current?.contains(target) || target.closest(POPUP_SELECTOR)) return;
@@ -349,7 +472,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     };
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
-  }, []);
+  }, [store]);
 
   // Scroll a just-created row into view and blink its cells
   const blinkedIdRef = useRef<number | null>(null);
@@ -388,46 +511,32 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     };
   };
 
-  const placeholder = (text: string) => <span style={{ color: token.colorTextPlaceholder }}>{text}</span>;
-
-  const renderDisplay = (gridRow: GridRow, col: ColKey): React.ReactNode => {
-    const { values, category } = gridRow;
-    const type = effectiveType(values, category);
-    switch (col) {
-      case 'date':
-        return values.date;
-      case 'category':
-        return category ? category.name : placeholder('Category');
-      case 'name':
-        return values.name ? <Text strong>{values.name}</Text> : placeholder('Name');
-      case 'type':
-        return (
-          <Text type={type === 'expense' ? 'danger' : 'success'}>{typeLabel(type, !!category?.is_income)}</Text>
-        );
-      case 'amount': {
-        if (values.amount === null) return placeholder('Amount');
-        const amount = signedAmount(values.amount, type);
-        return (
-          <HumanAmount
-            value={amount}
-            fullText={formatTransactionAmount(amount)}
-            prefix={amount < 0 ? undefined : '+'}
-            alwaysFull
-            strong
-            tabIndex={-1}
-            style={{
-              color:
-                amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
-            }}
-          />
-        );
-      }
-      case 'is_paid':
-        return <PaidBadge paid={values.is_paid} />;
-      case 'note':
-        return <Text type="secondary">{values.note}</Text>;
+  const handleCellClick = (e: React.MouseEvent<HTMLElement>, cell: Cell) => {
+    const { active, editing } = store.get();
+    const isEditing = editing && active?.row === cell.row && active.col === cell.col;
+    // Ignore clicks bubbling from portals (select options, date panel) and from the open editor
+    if (!e.currentTarget.contains(e.target as Node) || isEditing) return;
+    if (cell.col === 'is_paid') {
+      select(cell);
+      togglePaid(cell.row);
+    } else {
+      select(cell, true);
     }
   };
+
+  // Stable context for the cells; calls go to the latest render's handlers
+  const latestRef = useRef({ finishEdit, categoryOptions });
+  useLayoutEffect(() => {
+    latestRef.current = { finishEdit, categoryOptions };
+  });
+  const gridContext = useMemo<GridContextValue>(
+    () => ({
+      store,
+      getCategoryOptions: () => latestRef.current.categoryOptions,
+      finishEdit: (cell, change, move) => latestRef.current.finishEdit(cell, change, move),
+    }),
+    [store],
+  );
 
   const columns: TableColumnsType<GridRow> = COLUMN_KEYS.map((col) => ({
     key: col,
@@ -456,44 +565,16 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
       ],
       filteredValue: filters.is_paid,
     }),
-    render: (_: unknown, gridRow: GridRow) => {
-      const isEditing = editing && active?.row === gridRow.key && active.col === col;
-      if (!isEditing || col === 'is_paid') return renderDisplay(gridRow, col);
-      const cell = { row: gridRow.key, col };
-      return (
-        <CellEditor
-          col={col as EditableCol}
-          values={gridRow.values}
-          category={gridRow.category}
-          categoryOptions={categoryOptions}
-          onFinish={(change, move) => finishEdit(cell, change, move)}
-        />
-      );
-    },
-    onCell: (gridRow: GridRow) => {
-      const isActive = active?.row === gridRow.key && active.col === col;
-      const isEditing = isActive && editing;
-      return {
+    render: (_: unknown, gridRow: GridRow) => <GridCell gridRow={gridRow} col={col} />,
+    onCell: (gridRow: GridRow) =>
+      ({
         'data-cell': `${gridRow.key}:${col}`,
-        onClick: (e: React.MouseEvent<HTMLElement>) => {
-          // Ignore clicks bubbling from portals (select options, date panel) and from the open editor
-          if (!e.currentTarget.contains(e.target as Node) || isEditing) return;
-          const cell = { row: gridRow.key, col };
-          if (col === 'is_paid') {
-            select(cell);
-            togglePaid(gridRow.key);
-          } else {
-            select(cell, true);
-          }
-        },
+        onClick: (e: React.MouseEvent<HTMLElement>) => handleCellClick(e, { row: gridRow.key, col }),
         style: {
           cursor: 'pointer',
-          padding: isEditing ? '2px 4px' : undefined,
           background: gridRow.key === 'draft' ? token.colorFillQuaternary : undefined,
-          boxShadow: isActive ? `inset 0 0 0 2px ${token.colorPrimary}` : undefined,
         },
-      } as React.TdHTMLAttributes<HTMLTableCellElement>;
-    },
+      }) as React.TdHTMLAttributes<HTMLTableCellElement>,
   }));
 
   const handleTableChange: TableProps<GridRow>['onChange'] = (_pagination, tableFilters, sorter) => {
@@ -523,31 +604,35 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
         </Text>
       </div>
       <div ref={gridRef} tabIndex={0} onKeyDown={handleGridKeyDown} style={{ outline: 'none' }}>
-        <RowMenuContext.Provider value={getRowMenu}>
-          <Table<GridRow>
-            size="small"
-            bordered
-            rowKey={(r) => String(r.key)}
-            columns={columns}
-            dataSource={gridRows}
-            components={TABLE_COMPONENTS}
-            pagination={false}
-            tableLayout="fixed"
-            scroll={{ x: 1000, y: Math.max(tableHeight - TABLE_CHROME_HEIGHT, 200) }}
-            showSorterTooltip={false}
-            onChange={handleTableChange}
-            locale={{ emptyText: 'No transactions this month' }}
-            summary={() => (
-              <Table.Summary fixed="bottom">
-                <Table.Summary.Row>
-                  <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length}>
-                    <TotalsBar totals={totals} rowCount={visibleRows.length} />
-                  </Table.Summary.Cell>
-                </Table.Summary.Row>
-              </Table.Summary>
-            )}
-          />
-        </RowMenuContext.Provider>
+        <GridContext.Provider value={gridContext}>
+          <RowMenuContext.Provider value={getRowMenu}>
+            <ConfigProvider theme={TABLE_THEME}>
+              <Table<GridRow>
+                size="small"
+                bordered
+                rowKey={(r) => String(r.key)}
+                columns={columns}
+                dataSource={gridRows}
+                components={TABLE_COMPONENTS}
+                pagination={false}
+                tableLayout="fixed"
+                scroll={{ x: 1000, y: Math.max(tableHeight - TABLE_CHROME_HEIGHT, 200) }}
+                showSorterTooltip={false}
+                onChange={handleTableChange}
+                locale={{ emptyText: 'No transactions this month' }}
+                summary={() => (
+                  <Table.Summary fixed="bottom">
+                    <Table.Summary.Row>
+                      <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length}>
+                        <TotalsBar totals={totals} rowCount={visibleRows.length} />
+                      </Table.Summary.Cell>
+                    </Table.Summary.Row>
+                  </Table.Summary>
+                )}
+              />
+            </ConfigProvider>
+          </RowMenuContext.Provider>
+        </GridContext.Provider>
       </div>
     </>
   );
