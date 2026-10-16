@@ -5,18 +5,29 @@ from datetime import date
 from decimal import Decimal
 from typing import Tuple, Dict, Any, Optional
 
-from django.db.models import Sum, Max
+from django.db import transaction as db_transaction
+from django.db.models import Max
 
-from ..models import Board, MOB, Category, Transaction
+from ..models import Board, Category, Transaction
+from .mob_service import get_or_create_mob
+
+
+def parse_is_paid(value: str) -> Optional[bool]:
+    """Empty means paid; returns None for unrecognized values."""
+    if value in ('', 'true', '1', 'yes', 'y', 'paid'):
+        return True
+    if value in ('false', '0', 'no', 'n', 'unpaid'):
+        return False
+    return None
 
 
 def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], int]:
     """
     Imports transactions from a CSV file into a board across MOBs and categories.
-    CSV format: mob_date (optional), trx_date, category, name, amount, note.
-    Automatically resolves or creates the MOB for each transaction based on mob_date
-    (paired with category), falling back to trx_date if mob_date is omitted.
-    Creates categories within each MOB as needed.
+    CSV format: mob_date (optional), trx_date, category, name, amount, note, is_paid (optional, default true).
+    Automatically resolves or creates the MOB for each transaction based on mob_date,
+    falling back to trx_date if mob_date is omitted. MOBs created here do not copy the plan forward.
+    Categories are matched by name (case-insensitive) on the board and created as needed.
 
     Returns:
         (data_dict, error_dict, status_code)
@@ -60,6 +71,8 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
             col_map['amount'] = idx
         elif clean_name in ['note', 'notes', 'memo', 'remark', 'remarks', 'description_note']:
             col_map['note'] = idx
+        elif clean_name in ['is_paid', 'paid', 'status']:
+            col_map['is_paid'] = idx
 
     required_cols = ['trx_date', 'category', 'name', 'amount']
     missing_cols = [c for c in required_cols if c not in col_map]
@@ -88,6 +101,7 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
         trx_name = get_val('name')
         trx_amount_str = get_val('amount')
         trx_note = get_val('note')
+        is_paid_str = get_val('is_paid').lower()
 
         if not trx_date_str:
             errors.append(f"Row {row_idx}: 'trx_date' is required.")
@@ -110,6 +124,11 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
             parsed_amount = Decimal(clean_amount_str)
         except Exception:
             errors.append(f"Row {row_idx}: Invalid amount '{trx_amount_str}'.")
+            continue
+
+        is_paid = parse_is_paid(is_paid_str)
+        if is_paid is None:
+            errors.append(f"Row {row_idx}: Invalid is_paid '{is_paid_str}'. Expected true/false.")
             continue
 
         mob_str = None
@@ -147,6 +166,7 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
             'name': trx_name,
             'amount': parsed_amount,
             'note': trx_note,
+            'is_paid': is_paid,
         })
 
     if errors:
@@ -158,74 +178,36 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
     if not parsed_entries:
         return None, {'error': 'No valid transactions found in CSV.'}, 400
 
-    # 1. Resolve / create MOBs
-    distinct_mobs = set(e['mob_str'] for e in parsed_entries)
-    mob_map = {}
-    for m_str in distinct_mobs:
-        m_obj, created = MOB.objects.get_or_create(
-            board=board,
-            mob_str=m_str,
-            defaults={
-                'income': board.income,
-            }
-        )
-        if created:
-            latest_mob = (
-                MOB.objects.filter(board=board)
-                .exclude(id=m_obj.id)
-                .order_by('-mob_str')
-                .first()
+    with db_transaction.atomic():
+        mob_map = {
+            m_str: get_or_create_mob(board, m_str, copy_plan=False)[0]
+            for m_str in set(e['mob_str'] for e in parsed_entries)
+        }
+
+        category_cache = {c.name.strip().lower(): c for c in board.categories.all()}
+        created_transactions = []
+        for entry in parsed_entries:
+            cat_key = entry['category_name'].strip().lower()
+            if cat_key not in category_cache:
+                max_order = board.categories.aggregate(Max('order'))['order__max']
+                category_cache[cat_key] = Category.objects.create(
+                    board=board,
+                    name=entry['category_name'].strip(),
+                    order=0 if max_order is None else max_order + 1,
+                )
+            created_transactions.append(
+                Transaction(
+                    category=category_cache[cat_key],
+                    mob=mob_map[entry['mob_str']],
+                    date=entry['date'],
+                    name=entry['name'],
+                    amount=entry['amount'],
+                    is_paid=entry['is_paid'],
+                    note=entry['note'],
+                )
             )
-            if latest_mob and latest_mob.categories.exists():
-                for tc in latest_mob.categories.all().order_by('order'):
-                    Category.objects.create(
-                        mob=m_obj,
-                        name=tc.name,
-                        order=tc.order,
-                        monthly_budget=tc.monthly_budget,
-                    )
-        mob_map[m_str] = m_obj
 
-    # 2. Resolve / create Categories per MOB
-    category_cache = {}  # (mob_id, lower_name) -> Category
-    for m_obj in mob_map.values():
-        for c in m_obj.categories.all():
-            category_cache[(m_obj.id, c.name.strip().lower())] = c
-
-    created_transactions = []
-    for entry in parsed_entries:
-        m_obj = mob_map[entry['mob_str']]
-        cat_key = (m_obj.id, entry['category_name'].strip().lower())
-        if cat_key not in category_cache:
-            max_order = Category.objects.filter(mob=m_obj).aggregate(Max('order'))['order__max']
-            next_order = 0 if max_order is None else max_order + 1
-            cat_expenses = sum(abs(e['amount']) for e in parsed_entries if e['mob_str'] == entry['mob_str'] and e['category_name'].strip().lower() == cat_key[1] and e['amount'] < 0)
-            cat_budget = max(Decimal('100000.00'), cat_expenses)
-            new_cat = Category.objects.create(
-                mob=m_obj,
-                name=entry['category_name'].strip(),
-                order=next_order,
-                monthly_budget=cat_budget,
-            )
-            category_cache[cat_key] = new_cat
-            # Ensure MOB income covers category budgets
-            total_cats_budget = m_obj.categories.aggregate(total=Sum('monthly_budget'))['total'] or Decimal('0.00')
-            if m_obj.income < total_cats_budget:
-                m_obj.income = total_cats_budget
-                m_obj.save()
-
-        target_cat = category_cache[cat_key]
-        created_transactions.append(
-            Transaction(
-                category=target_cat,
-                date=entry['date'],
-                name=entry['name'],
-                amount=entry['amount'],
-                note=entry['note'],
-            )
-        )
-
-    Transaction.objects.bulk_create(created_transactions)
+        Transaction.objects.bulk_create(created_transactions)
 
     return {
         'success': True,
@@ -241,14 +223,14 @@ def export_board_csv(board: Board) -> Tuple[str, str]:
         (csv_content, filename)
     """
     transactions = (
-        Transaction.objects.filter(category__mob__board=board)
-        .select_related('category__mob')
+        Transaction.objects.filter(mob__board=board)
+        .select_related('category', 'mob')
         .order_by('date', 'created_at', 'id')
     )
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(['mob_date', 'trx_date', 'category', 'name', 'amount', 'note'])
+    writer.writerow(['mob_date', 'trx_date', 'category', 'name', 'amount', 'note', 'is_paid'])
 
     for tx in transactions:
         if tx.amount == tx.amount.to_integral():
@@ -256,12 +238,13 @@ def export_board_csv(board: Board) -> Tuple[str, str]:
         else:
             amt_str = f"{tx.amount:.2f}"
         writer.writerow([
-            tx.category.mob.mob_str,
+            tx.mob.mob_str,
             tx.date.isoformat(),
             tx.category.name,
             tx.name,
             amt_str,
             tx.note or '',
+            'true' if tx.is_paid else 'false',
         ])
 
     safe_name = re.sub(r'[^a-zA-Z0-9_\-]', '_', board.name.strip().lower()) or 'board'
@@ -272,7 +255,8 @@ def export_board_csv(board: Board) -> Tuple[str, str]:
 def import_category_csv(category: Category, file_obj) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], int]:
     """
     Imports transactions from a CSV file directly into a category.
-    CSV format: trx_date, name, amount, note
+    CSV format: trx_date, name, amount, note. Each row goes to the MOB of its trx_date (created if needed,
+    without copying the plan forward).
 
     Returns:
         (data_dict, error_dict, status_code)
@@ -330,6 +314,7 @@ def import_category_csv(category: Category, file_obj) -> Tuple[Optional[Dict[str
         created_transactions.append(
             Transaction(
                 category=category,
+                mob=get_or_create_mob(category.board, category.board.get_mob_for_date(trx_date), copy_plan=False)[0],
                 date=trx_date,
                 name=trx_name,
                 amount=parsed_amount,

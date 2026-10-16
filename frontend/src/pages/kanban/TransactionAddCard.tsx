@@ -13,6 +13,7 @@ interface TransactionAddCardProps {
   onFieldChange: <K extends keyof ActiveFormState>(field: K, value: ActiveFormState[K]) => void;
   onSubmit: () => void;
   onCancel: () => void;
+  isIncomeCategory?: boolean;
 }
 
 export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
@@ -22,6 +23,7 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
   onFieldChange,
   onSubmit,
   onCancel,
+  isIncomeCategory = false,
 }) => {
   const { token } = theme.useToken();
 
@@ -76,7 +78,11 @@ export const TransactionAddCard: React.FC<TransactionAddCardProps> = ({
             />
 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <TransactionTypeToggle value={activeForm.type} onChange={(val) => onFieldChange('type', val)} />
+              <TransactionTypeToggle
+                value={activeForm.type}
+                onChange={(val) => onFieldChange('type', val)}
+                isIncomeCategory={isIncomeCategory}
+              />
               <InputNumber
                 size="small"
                 placeholder="Amount"

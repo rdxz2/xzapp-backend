@@ -1,4 +1,4 @@
-from django.db.models import Max, Sum
+from django.db.models import Max
 from decimal import Decimal
 from rest_framework import serializers
 from .models import Board, MOB, Category, Transaction, UserSettings
@@ -15,40 +15,20 @@ def signed_transaction_amount(amount, tx_type=None) -> Decimal:
     return -raw_amount if amount < Decimal('0.00') else raw_amount
 
 
-def check_category_quota(category, exclude_tx_id=None, new_amount=Decimal('0.00')):
-    """
-    Raises ValidationError if the category's expenses would exceed its quota
-    (monthly_budget + starting_balance + income transactions) once the transaction
-    `exclude_tx_id` is replaced by one of `new_amount` (0 = removed). Categories with
-    no planned budget (monthly_budget + starting_balance == 0) have no limit.
-    """
-    if category.planned_budget <= Decimal('0.00'):
-        return
-    spent = category.get_spent(exclude_tx_id)
-    quota = category.get_quota(exclude_tx_id)
-    if new_amount < Decimal('0.00'):
-        new_spent = spent + abs(new_amount)
-        if new_spent > quota:
-            remaining = max(Decimal('0.00'), quota - spent)
-            raise serializers.ValidationError({
-                'amount': f"Transaction amount ({abs(new_amount)}) exceeds remaining category budget ({remaining}). Category total budget: {quota}, spent: {spent}."
-            })
-    elif spent > quota + new_amount:
-        raise serializers.ValidationError({
-            'amount': f"Category expenses ({spent}) would exceed its total budget ({quota + new_amount}) without this income."
-        })
-
-
 class TransactionSerializer(serializers.ModelSerializer):
     type = serializers.ChoiceField(
         choices=['income', 'expense'],
         required=False,
         write_only=True
     )
+    kind = serializers.CharField(read_only=True)
 
     class Meta:
         model = Transaction
-        fields = ['id', 'category', 'date', 'name', 'amount', 'is_paid', 'note', 'type', 'created_at', 'updated_at']
+        fields = [
+            'id', 'category', 'mob', 'date', 'name', 'amount', 'is_paid', 'note',
+            'type', 'kind', 'created_at', 'updated_at',
+        ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def to_representation(self, instance):
@@ -58,37 +38,11 @@ class TransactionSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         category = data.get('category') or (self.instance.category if self.instance else None)
-        tx_type = data.get('type')
-        amount_val = data.get('amount') if 'amount' in data else (self.instance.amount if self.instance else Decimal('0.00'))
-        signed_amount = signed_transaction_amount(amount_val, tx_type)
-        is_expense = signed_amount < Decimal('0.00')
-        exclude_id = self.instance.id if self.instance else None
-
-        if category:
-            # Income in the category raises its quota, so any change (new expense, smaller
-            # income, income turned into expense) must leave spent <= quota.
-            check_category_quota(category, exclude_tx_id=exclude_id, new_amount=signed_amount)
-
-        # Moving income out of its category lowers the old category's quota
-        if self.instance and category and self.instance.category_id != category.id:
-            check_category_quota(self.instance.category, exclude_tx_id=exclude_id)
-
-        if is_expense and category:
-            raw_amt = abs(signed_amount)
-
-            # Check if board has a monthly_budget set (> 0)
-            board_budget = category.mob.board.monthly_budget
-            if board_budget > Decimal('0.00'):
-                mob_tx_qs = Transaction.objects.filter(category__mob=category.mob, amount__lt=0)
-                if self.instance:
-                    mob_tx_qs = mob_tx_qs.exclude(id=self.instance.id)
-                mob_current_spent = abs(mob_tx_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00'))
-                if mob_current_spent + raw_amt > board_budget:
-                    mob_remaining = max(Decimal('0.00'), board_budget - mob_current_spent)
-                    raise serializers.ValidationError({
-                        'amount': f"Transaction amount ({raw_amt}) exceeds remaining monthly board budget ({mob_remaining}). Board monthly budget: {board_budget}, spent: {mob_current_spent}."
-                    })
-
+        mob = data.get('mob') or (self.instance.mob if self.instance else None)
+        if not mob:
+            raise serializers.ValidationError({'mob': 'This field is required.'})
+        if category and category.board_id != mob.board_id:
+            raise serializers.ValidationError({'category': 'Category and MOB must belong to the same board.'})
         return data
 
     def create(self, validated_data):
@@ -107,90 +61,61 @@ class TransactionSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ['id', 'mob', 'name', 'order', 'monthly_budget', 'starting_balance', 'created_at']
-        read_only_fields = ['id', 'created_at']
+        fields = ['id', 'board', 'name', 'order', 'is_income', 'archived_from', 'created_at']
+        read_only_fields = ['id', 'is_income', 'archived_from', 'created_at']
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('Category name cannot be empty.')
+        return value
 
     def validate(self, data):
-        monthly_budget = data.get('monthly_budget')
-        if monthly_budget is None and self.instance:
-            monthly_budget = self.instance.monthly_budget
+        board = data.get('board') or (self.instance.board if self.instance else None)
+        if self.instance and 'board' in data and data['board'] != self.instance.board:
+            raise serializers.ValidationError({'board': 'A category cannot be moved to another board.'})
 
-        if monthly_budget is not None and monthly_budget < Decimal('0.00'):
-            raise serializers.ValidationError({
-                'monthly_budget': "Category budget cannot be negative."
-            })
-
-        starting_balance = data.get('starting_balance')
-        if starting_balance is None and self.instance:
-            starting_balance = self.instance.starting_balance
-        elif starting_balance is None:
-            starting_balance = Decimal('0.00')
-
-        if starting_balance is not None and starting_balance < Decimal('0.00'):
-            raise serializers.ValidationError({
-                'starting_balance': "Starting balance cannot be negative."
-            })
-
-        mob = data.get('mob') or (self.instance.mob if self.instance else None)
-        if mob and monthly_budget is not None:
-            other_budgets_qs = Category.objects.filter(mob=mob)
+        name = data.get('name')
+        if board and name:
+            conflict = Category.objects.filter(board=board, name__iexact=name)
             if self.instance:
-                other_budgets_qs = other_budgets_qs.exclude(id=self.instance.id)
-            other_budgets = other_budgets_qs.aggregate(total=Sum('monthly_budget'))['total'] or Decimal('0.00')
-
-            if mob.income > Decimal('0.00') and (other_budgets + monthly_budget > mob.income):
-                available = max(Decimal('0.00'), mob.income - other_budgets)
-                raise serializers.ValidationError({
-                    'monthly_budget': f"Total category budgets ({other_budgets + monthly_budget}) cannot exceed MOB income ({mob.income}). Available unallocated budget: {available}."
-                })
-
-        if self.instance:
-            cur_mb = monthly_budget if monthly_budget is not None else self.instance.monthly_budget
-            cur_sb = starting_balance if starting_balance is not None else self.instance.starting_balance
-            if cur_mb + cur_sb > Decimal('0.00'):
-                total_quota = cur_mb + cur_sb + self.instance.get_extra_income()
-                spent = self.instance.get_spent()
-                if total_quota < spent:
-                    raise serializers.ValidationError({
-                        'monthly_budget': f"Total category budget ({total_quota}) cannot be less than already recorded expenses ({spent})."
-                    })
-
+                conflict = conflict.exclude(pk=self.instance.pk)
+            conflict = conflict.first()
+            if conflict and not self.instance and conflict.archived_from:
+                # Re-creating an archived category restores it (keeping its history and carry-over)
+                self._restore = conflict
+            elif conflict:
+                raise serializers.ValidationError({'name': f'A category named "{conflict.name}" already exists on this board.'})
         return data
 
+    def _next_order(self, board) -> int:
+        max_order = Category.objects.filter(board=board).aggregate(Max('order'))['order__max']
+        return (max_order + 1) if max_order is not None else 0
+
     def create(self, validated_data):
+        restore = getattr(self, '_restore', None)
+        if restore:
+            restore.name = validated_data['name']
+            restore.archived_from = None
+            restore.order = self._next_order(restore.board)
+            restore.save()
+            return restore
         if 'order' not in validated_data or validated_data['order'] == 0:
-            mob = validated_data.get('mob')
-            if mob:
-                max_order = Category.objects.filter(mob=mob).aggregate(Max('order'))['order__max']
-                validated_data['order'] = (max_order + 1) if max_order is not None else 0
+            validated_data['order'] = self._next_order(validated_data['board'])
         return super().create(validated_data)
 
 
 class MOBSerializer(serializers.ModelSerializer):
-    categories = CategorySerializer(many=True, read_only=True)
-
     class Meta:
         model = MOB
-        fields = ['id', 'board', 'mob_str', 'start_date', 'end_date', 'income', 'categories', 'created_at', 'updated_at']
+        fields = ['id', 'board', 'mob_str', 'start_date', 'end_date', 'created_at', 'updated_at']
         read_only_fields = ['id', 'start_date', 'end_date', 'created_at', 'updated_at']
-
-    def validate_income(self, value):
-        if self.instance:
-            total_budgets = self.instance.categories.aggregate(total=Sum('monthly_budget'))['total'] or Decimal('0.00')
-            if value < total_budgets:
-                raise serializers.ValidationError(
-                    f"Total income ({value}) cannot be less than the sum of existing category budgets ({total_budgets})."
-                )
-        return value
 
 
 class BoardSerializer(serializers.ModelSerializer):
     class Meta:
         model = Board
-        fields = [
-            'id', 'user', 'name',
-            'income', 'monthly_budget', 'created_at', 'updated_at'
-        ]
+        fields = ['id', 'user', 'name', 'created_at', 'updated_at']
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
 
 

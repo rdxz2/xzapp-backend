@@ -13,6 +13,7 @@ interface TransactionEditCardProps {
   onFieldChange: <K extends keyof EditingTxState>(field: K, value: EditingTxState[K]) => void;
   onSubmit: () => void;
   onCancel: () => void;
+  isIncomeCategory?: boolean;
 }
 
 export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
@@ -22,6 +23,7 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
   onFieldChange,
   onSubmit,
   onCancel,
+  isIncomeCategory = false,
 }) => {
   const { token } = theme.useToken();
 
@@ -69,7 +71,11 @@ export const TransactionEditCard: React.FC<TransactionEditCardProps> = ({
             />
 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <TransactionTypeToggle value={editingTx.type} onChange={(val) => onFieldChange('type', val)} />
+              <TransactionTypeToggle
+                value={editingTx.type}
+                onChange={(val) => onFieldChange('type', val)}
+                isIncomeCategory={isIncomeCategory}
+              />
               <InputNumber
                 size="small"
                 placeholder="Amount"

@@ -48,18 +48,17 @@ frontend/
         └── kanban/
             ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
             ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
-            ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, budget progress, drag handle), scrollable list with one card per date (date on top, transaction rows inside), pinned grand-total footer
+            ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, Remaining/Unallocated progress, drag handle), scrollable list with one card per date (date on top, transaction rows inside), pinned Spent/Total income footer
             ├── TransactionCard.tsx     # Transaction row inside a date-group card (no card of its own): name, note, amount, paid badge, context menu
             ├── TransactionAddCard.tsx  # In-place inline transaction creation card (with auto-opened DatePicker)
             ├── TransactionEditCard.tsx # In-place inline transaction editor card
-            ├── TransactionTypeToggle.tsx # Expense/Income `Segmented` used by the add/edit cards; selected option filled with the error (expense) or success (income) token
-            ├── CreateCategoryModal.tsx # Create category with Enter submit & unallocated balance
-            ├── EditCategoryModal.tsx   # Edit category name, budget, carryover, or delete
-            ├── CreateBoardModal.tsx    # Create board with default income
-            ├── EditBoardModal.tsx      # Edit board name/income or delete board
-            ├── EditMonthIncomeModal.tsx# Define/update month base income
+            ├── TransactionTypeToggle.tsx # `Segmented` used by the add/edit cards: Expense/Allocate in spending columns, Deduction/Income in the income column; selected option filled with the error (negative) or success (positive) token
+            ├── CreateCategoryModal.tsx # Create category (name only) with Enter submit
+            ├── EditCategoryModal.tsx   # Rename category, or delete it from the current MOB onward (no delete for the income category)
+            ├── CreateBoardModal.tsx    # Create board (name)
+            ├── EditBoardModal.tsx      # Edit board name or delete board
             ├── MissingMobModal.tsx     # Prompt to initialize a non-current MOB
-            ├── StatsBanner.tsx         # Summary banner (Starting Balance, Income, Expenses, Remaining, Expected stats)
+            ├── StatsBanner.tsx         # Summary banner (Starting carry-over, Income with allocated/unallocated bar, Expenses, Remaining; paid / expected)
             ├── types.ts                # ActiveFormState, EditingTxState, FormBuffer
             ├── useMobData.ts           # Fetch MOB payload, derived loading, reload(), missing-MOB prompt
             ├── useTransactionForms.ts  # Inline add/edit card state, Esc handling, transaction CRUD; returns `columnProps`
@@ -76,31 +75,30 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 | User Description / UI Element | File | Component / Section | Exact Details & Behavior |
 | :--- | :--- | :--- | :--- |
-| **Transaction Add Button ("Add")** | `src/pages/kanban/CategoryColumn.tsx` | Column header, next to the edit pencil | Small dashed button calling `onOpenAddForm(category.id)`, disabled while the add card is open; the add card renders at the top of the list and is scrolled into view |
-| **Category Grand Total Footer** | `src/pages/kanban/CategoryColumn.tsx` | Bottom of the column body, outside the scroll area (always visible) | `Grand total: <Paid> (<Unpaid>)` of expenses; the unpaid part is hidden when there are no unpaid expenses |
-| **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | Inline card with inputs for date (auto-opened DatePicker), name, Expense/Income toggle (`TransactionTypeToggle`, defaults to Expense; card border turns success-colored for income), amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
-| **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline card with inputs to edit date, name, Expense/Income toggle (prefilled from the amount sign), amount, and note directly |
+| **Transaction Add Button ("Add")** | `src/pages/kanban/CategoryColumn.tsx` | Column header, next to the edit pencil | Small dashed button calling `onOpenAddForm(category.id, category.is_income)` (income column defaults to Income, others to Expense); the row is created in the MOB on screen (`useTransactionForms` `mobId`), disabled while the add card is open; the add card renders at the top of the list and is scrolled into view |
+| **Category Footer** | `src/pages/kanban/CategoryColumn.tsx` | Bottom of the column body, outside the scroll area (always visible) | Spending column: `Spent: <Paid> (<All>)` of expenses; income column: `Total income: <Paid> (<All>)`; the bracketed part is hidden when equal |
+| **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | Inline card with inputs for date (auto-opened DatePicker), name, type toggle (`TransactionTypeToggle`: Expense/Allocate, or Deduction/Income in the income column; card border turns success-colored for positive rows), amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
+| **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline card with inputs to edit date, name, type toggle (prefilled from the amount sign), amount, and note directly |
 | **Transaction Item Row** | `src/pages/kanban/TransactionCard.tsx` | Row inside a date-group card | Plain row (no card) with name, note, amount, paid badge, hover highlight, no separator lines; no date of its own |
 | **Transaction Date Group Card** | `src/pages/kanban/CategoryColumn.tsx` | `transactionGroups` in the scrollable list | Sorted transactions grouped by `date`; one small card per date with the `YYYY-MM-DD` date on top and that date's transaction rows below; an edited transaction is replaced in place by `TransactionEditCard` |
 | **Transaction Context Menu (Right Click)** | `src/pages/kanban/TransactionCard.tsx` | Dropdown menu | Actions: "Mark as Paid" / "Mark as Unpaid", "Copy transaction", "Delete transaction" |
 | **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | `<HumanAmount alwaysFull>` with `formatTransactionAmount()` as `fullText`: always the full amount regardless of the amount mode, click-to-copy; expenses colored by `getExpenseShadeColor()` using the expense min/max, income colored by `getIncomeShadeColor()` using the income min/max, with a `+` prefix |
 | **Settings Page / Gear Icon** | `src/pages/Settings.tsx`, gear in `src/App.tsx` sidebar user section | `/settings` | Two cards, expense shading and income shading, each with its own min/max (max must exceed min) and live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |
-| **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name, remaining format (`Remaining: <Paid> (<Unpaid>) / <TotalBudget>`), hover Popover breakdown (Budget, Carryover, Extra income, Total) shown when there is carryover or income; for a budgeted category the total includes its income transactions, mirroring the backend quota, progress bar, edit pencil button, drag handle |
-| **Create Category Modal** | `src/pages/kanban/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Allows creating a category for current MOB with Enter-to-submit, confirmLoading, optional `starting_balance`, total quota preview, and unallocated balance display |
-| **Edit Category Modal** | `src/pages/kanban/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Allows modifying category `name`, `monthly_budget`, `starting_balance` (carryover), total quota preview, or deleting the category with cascading transaction warnings |
-| **Create Board Modal** | `src/pages/kanban/CreateBoardModal.tsx` | `<Modal title="Create New Board">` | Allows creating a board with default income, Enter-to-submit, and confirmLoading |
-| **Edit Board Modal** | `src/pages/kanban/EditBoardModal.tsx` | `<Modal title="Edit Board">` | Allows updating board name/income or deleting the board with confirmation |
-| **Edit Month Income Modal** | `src/pages/kanban/EditMonthIncomeModal.tsx` | `<Modal title="Define Total Income for this Month">` | Allows defining/updating base income for the active MOB with Enter-to-submit |
-| **Add Category Button** | `src/pages/Kanban.tsx` (desktop), `src/pages/kanban/MobileCategoryView.tsx` (mobile pill) | Right end of columns / end of pill bar | Dashed button opening Create Category modal for current MOB |
-| **Stats / Insights Banner** | `src/pages/kanban/StatsBanner.tsx` | `<StatsBanner>` | 4 main statistic cards: Starting Balance, Total Income (`<TotalIncome> (<TotalUnallocated> unallocated)` with editable MOB income button), Total Expenses, Remaining Balance & Circle |
+| **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name (income column: green top edge + `Default` lock `Tag` with tooltip); spending column: `Remaining: <Paid> (<All>) / <Funds>` with funds = carry-over + this month's allocations; income column: `Unallocated: <Paid> (<All>) / <Pool>` with pool = carry-over + income and allocations from `stats.allocated` (`allocatedTotal` prop); hover Popover breakdown (Carry-over, Allocated, and Income for the pool); progress bar; shown whenever there are funds or a balance; edit pencil button, drag handle |
+| **Create Category Modal** | `src/pages/kanban/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Name only (board-level category, unique per board); Enter-to-submit, confirmLoading; backend errors shown via `firstFieldError(['name'])` |
+| **Edit Category Modal** | `src/pages/kanban/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Rename, or delete from the selected MOB onward (Popconfirm explains rows from that MOB on are deleted); the income category has no delete button, only a lock note that it is the default column |
+| **Create Board Modal** | `src/pages/kanban/CreateBoardModal.tsx` | `<Modal title="Create New Board">` | Board name, Enter-to-submit, confirmLoading (the backend adds only the Income column) |
+| **Edit Board Modal** | `src/pages/kanban/EditBoardModal.tsx` | `<Modal title="Edit Board">` | Allows updating the board name or deleting the board with confirmation |
+| **Add Category Button** | `src/pages/Kanban.tsx` (desktop), `src/pages/kanban/MobileCategoryView.tsx` (mobile pill) | Right end of columns / end of pill bar | Dashed button opening Create Category modal for the board |
+| **Stats / Insights Banner** | `src/pages/kanban/StatsBanner.tsx` | `<StatsBanner stats>` | 4 cards, each `<Paid> / <Expected>` when they differ: Starting (carry-over; expected = sum of category carry-overs), Income (`(<unallocated> unalloc)` and an allocated vs unallocated bar of the pool), Expenses, Remaining with percentage bar. Income is entered as rows in the income column, not edited here |
 | **Truncated / Human Amount Display** | `src/components/HumanAmount.tsx` | `<HumanAmount>` | All amounts (transaction cards pass `alwaysFull`). Compact mode: abbreviated (`formatHumanAmount`, e.g. `1.5 Mio`) with full amount tooltip (`formatCurrency`); full mode: `formatCurrency` with a "Click to copy" tooltip. Dashed underline affordance and click-to-copy of the full amount in both modes |
 | **Compact / Full Amount Switch** | `src/pages/kanban/KanbanToolbar.tsx` | `amountModeToggle` (desktop: left of Import; mobile: row 1 before "...") | `1.2K` / `1,234` switch calling `setAmountMode` from `useAmountMode()`; applies app-wide to `HumanAmount` |
-| **Expected vs Paid Stats Toggle / Display** | `src/pages/kanban/StatsBanner.tsx` | Banner sub-row / metrics | Displays Expected Remaining and Expected Net Change considering unpaid items |
+| **Expected vs Paid Stats Display** | `src/pages/kanban/StatsBanner.tsx` | Banner metrics | Expected figures include unpaid (planned) rows |
 | **MOB Period Navigator (Prev / Next Month)** | `src/pages/kanban/KanbanToolbar.tsx` | `mobNavigator` | Prev/Next buttons, month DatePicker and "Current" button updating `selectedMob` |
-| **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize new period cloned from latest MOB |
+| **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize a new period; the previous month's income and allocation rows are copied in as unpaid |
 | **Sidebar (Sider)** | `src/App.tsx` | `<Sider>` | Navigation menu (Kanban vs Dashboard), Board list, Add Board button, Dark mode toggle |
-| **Dashboard Page** | `src/pages/Dashboard.tsx` | `<Dashboard>` | Multi-board selector, single MOB / range scope picker, summary cards, trend charts (Column, Pie, Line), category budget utilization table |
-| **CSV Import & Export Buttons** | `src/pages/kanban/KanbanToolbar.tsx` | Right side (desktop) / "..." menu (mobile) | Import, sample CSV download, export via `importBoardCsv` / `exportBoardCsv` |
+| **Dashboard Page** | `src/pages/Dashboard.tsx` | `<Dashboard>` | Multi-board selector, single MOB / range scope picker, summary cards, trend charts (Column, Pie, Line), category table with Allocated (allocation rows) vs expenses |
+| **CSV Import & Export Buttons** | `src/pages/kanban/KanbanToolbar.tsx` | Right side (desktop) / "..." menu (mobile) | Import, sample CSV download (`SAMPLE_CSV`, with `is_paid` and an Income row), export via `importBoardCsv` / `exportBoardCsv` |
 
 ---
 
@@ -108,7 +106,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 - `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
 - `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks. The root `ConfigProvider` caps every `Tooltip`, `Popover` and `Popconfirm` at `calc(100vw - 32px)` so they wrap instead of overflowing the screen.
 - `KanbanToolbar`: controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
-- `MobileCategoryView`: one category at a time, sticky pill switcher with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (420px each) with drag reorder.
+- `MobileCategoryView`: one category at a time, sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (420px each) with drag reorder.
 
 ---
 
@@ -121,8 +119,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
    - `AmountModeProvider` wraps the layout; `useAmountMode()` returns `amountMode` (`'compact'` default, or `'full'`) and `setAmountMode`. Stored in localStorage, so it is per device, not synced.
 
 2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:
-   - `useMobData`: `boardMobData` (board, period, categories with transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.
-   - `useTransactionForms`: `activeForm`, `editingTx`, `formBuffer` (draft prefilled into the next add form); returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card.
+   - `useMobData`: `boardMobData` (board, period, visible categories with `carryover` and transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.
+   - `useTransactionForms(reload, message, mobId)`: `activeForm`, `editingTx`, `formBuffer` (draft prefilled into the next add form); returns `columnProps` spread into every `CategoryColumn`. A failed add/edit still closes the card.
    - `useCategoryDrag`: desktop column reorder, optimistic update then `reorderCategories` (reloads on failure). Transactions are not draggable.
    - Board/category modal state and handlers live in `Kanban.tsx`.
 

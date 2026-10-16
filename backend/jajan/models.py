@@ -2,24 +2,16 @@ import calendar
 from datetime import date
 from decimal import Decimal
 from django.db import models
+from django.db.models import ProtectedError
+from django.db.models.functions import Lower
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 from django.contrib.auth.models import User
 
 
 class Board(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='boards', null=True, blank=True)
     name = models.CharField(max_length=100)
-    income = models.DecimalField(
-        max_digits=15,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        help_text="Default monthly income for this board"
-    )
-    monthly_budget = models.DecimalField(
-        max_digits=15,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        help_text="Target spending limit / budget for this board per MOB (0 for no limit)"
-    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -47,12 +39,6 @@ class MOB(models.Model):
     mob_str = models.CharField(max_length=7, help_text="Month string 'YYYY-MM' e.g. '2026-10'")
     start_date = models.DateField(db_index=True)
     end_date = models.DateField(db_index=True)
-    income = models.DecimalField(
-        max_digits=15,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        help_text="Total defined income for this MOB"
-    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -72,64 +58,76 @@ class MOB(models.Model):
 
 
 class Category(models.Model):
-    mob = models.ForeignKey(MOB, on_delete=models.CASCADE, related_name='categories')
+    """
+    Board-level column shared by every MOB, so carry-over can follow it across months.
+    Exactly one category per board is the income pool (`is_income`); the others are
+    spending categories funded by allocation rows.
+    """
+    board = models.ForeignKey(Board, on_delete=models.CASCADE, related_name='categories')
     name = models.CharField(max_length=100)
     order = models.PositiveIntegerField(default=0)
-    monthly_budget = models.DecimalField(
-        max_digits=15,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        help_text="Target spending limit / budget for this category per MOB (0 for no limit)"
+    is_income = models.BooleanField(
+        default=False,
+        help_text="The board's income pool; its rows are real income, not allocations"
     )
-    starting_balance = models.DecimalField(
-        max_digits=15,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        help_text="Carryover or starting balance for this category in this MOB"
+    archived_from = models.CharField(
+        max_length=7,
+        null=True,
+        blank=True,
+        help_text="Hidden from this MOB ('YYYY-MM') onward unless that MOB has transactions in it"
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['order', 'id']
+        constraints = [
+            models.UniqueConstraint(Lower('name'), 'board', name='unique_category_name_per_board'),
+            models.UniqueConstraint(
+                fields=['board'],
+                condition=models.Q(is_income=True),
+                name='unique_income_category_per_board',
+            ),
+        ]
 
     def __str__(self):
-        return f"{self.mob.mob_str} - {self.name}"
+        return f"{self.board.name} - {self.name}"
 
-    def _sum_transactions(self, exclude_tx_id=None, **filters) -> Decimal:
-        qs = self.transactions.filter(**filters)
-        if exclude_tx_id is not None:
-            qs = qs.exclude(id=exclude_tx_id)
-        return qs.aggregate(total=models.Sum('amount'))['total'] or Decimal('0.00')
+    def is_visible_in(self, mob_str: str) -> bool:
+        return not self.archived_from or mob_str < self.archived_from
 
-    def get_spent(self, exclude_tx_id=None) -> Decimal:
-        """Absolute sum of all expense transactions (paid and unpaid)."""
-        return abs(self._sum_transactions(exclude_tx_id, amount__lt=0))
 
-    def get_extra_income(self, exclude_tx_id=None) -> Decimal:
-        """Sum of all income transactions (paid and unpaid); they add to the quota."""
-        return self._sum_transactions(exclude_tx_id, amount__gt=0)
-
-    @property
-    def planned_budget(self) -> Decimal:
-        """monthly_budget + starting_balance; 0 means the category has no limit."""
-        return self.monthly_budget + self.starting_balance
-
-    def get_quota(self, exclude_tx_id=None) -> Decimal:
-        return self.planned_budget + self.get_extra_income(exclude_tx_id)
+@receiver(pre_delete, sender=Category)
+def protect_income_category(sender, instance, origin=None, **kwargs):
+    """
+    The income category can only go away together with its board (cascade from a Board delete).
+    Any other delete (API, admin, shell, queryset) is refused, whether or not it has rows.
+    """
+    if not instance.is_income:
+        return
+    origin_model = origin.model if isinstance(origin, models.QuerySet) else type(origin)
+    if origin_model is Board:
+        return
+    raise ProtectedError("The income category cannot be deleted.", {instance})
 
 
 class Transaction(models.Model):
+    """
+    Signed amount whose meaning depends on the category:
+    - income category: real income (positive) or an income correction (negative);
+    - spending category: allocation from the income pool (positive) or expense (negative).
+    """
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='transactions')
+    mob = models.ForeignKey(MOB, on_delete=models.CASCADE, related_name='transactions')
     date = models.DateField(db_index=True)
     name = models.CharField(max_length=255)
     amount = models.DecimalField(
-        max_digits=15, 
+        max_digits=15,
         decimal_places=2,
-        help_text="Positive for income, negative for expenses"
+        help_text="Positive for income/allocation, negative for expenses"
     )
     is_paid = models.BooleanField(
         default=True,
-        help_text="Whether this transaction is paid/settled"
+        help_text="Paid rows are actual; unpaid rows are planned"
     )
     note = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -140,6 +138,12 @@ class Transaction(models.Model):
 
     def __str__(self):
         return f"{self.date} | {self.name} | {self.amount}"
+
+    @property
+    def kind(self) -> str:
+        if self.category.is_income:
+            return 'income'
+        return 'allocation' if self.amount > 0 else 'expense'
 
 
 class UserSettings(models.Model):

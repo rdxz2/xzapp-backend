@@ -27,7 +27,7 @@ backend/
 │   └── asgi.py                 # ASGI entry point
 └── jajan/                      # Main application module
     ├── models.py               # Board, MOB, Category, Transaction, UserSettings models + date calculations
-    ├── serializers.py          # DRF Serializers, validation, budget enforcement, and sign handling
+    ├── serializers.py          # DRF Serializers, category name/board validation, and sign handling
     ├── views.py                # ViewSets (BoardViewSet, MOBViewSet, CategoryViewSet, TransactionViewSet) + UserSettingsView
     ├── urls.py                 # API router endpoints (/boards/, /mobs/, /categories/, /transactions/)
     ├── admin.py                # Django admin site configuration
@@ -36,7 +36,7 @@ backend/
     ├── tests.py                # Automated backend unit and integration tests
     └── services/               # Dedicated domain business services
         ├── __init__.py         # Service entry points
-        ├── mob_service.py      # Period calculation, auto-cloning categories, ledger chaining, paid/expected stats
+        ├── mob_service.py      # MOB creation + plan copy-forward, default categories, carry-over, ledger chaining, paid/expected stats
         ├── insight_service.py  # Multi-board & multi-MOB analytics, trend aggregations, and cycle pacing
         └── csv_service.py      # Flexible CSV import with automatic MOB routing and CSV export
 ```
@@ -47,52 +47,38 @@ backend/
 
 ### `Board`
 - Represents a user ledger/budget bucket (e.g. "Monthly Budget", "Savings").
-- **Fields**:
-  - `user`: Foreign key to `auth.User` (nullable for single-tenant mode).
-  - `name`: CharField (max 100).
-  - `income`: DecimalField (default `0.00`, default monthly income for this board).
-  - `monthly_budget`: DecimalField (default `0.00`, spending target limit per MOB).
-  - `created_at`, `updated_at`: DateTimeField.
+- **Fields**: `user` (FK to `auth.User`, nullable for single-tenant mode), `name` (max 100), `created_at`, `updated_at`.
 - **Key Methods**:
   - `get_period_for_mob(mob_str: str) -> (date, date)`: Calculates start and end dates for the calendar month.
   - `get_mob_for_date(target_date: date) -> str`: Maps any date to its corresponding `YYYY-MM` string.
 
 ### `MOB` (Month-Of-Book)
 - Represents an instance of a month period on a specific board.
-- **Fields**:
-  - `board`: ForeignKey to `Board` (`related_name='mobs'`).
-  - `mob_str`: CharField (max 7, e.g. `'2026-10'`).
-  - `start_date`, `end_date`: DateField (indexed).
-  - `income`: DecimalField (total defined income for this MOB, defaults to `board.income`).
-  - `created_at`, `updated_at`: DateTimeField.
-  - Unique together: `('board', 'mob_str')`.
+- **Fields**: `board` (FK, `related_name='mobs'`), `mob_str` (e.g. `'2026-10'`), `start_date`, `end_date` (indexed), `created_at`, `updated_at`. Unique together: `('board', 'mob_str')`.
 
 ### `Category`
-- Represents a dynamic column within a specific MOB.
+- Board-level column shared by every MOB of the board (stable id across months).
 - **Fields**:
-  - `mob`: ForeignKey to `MOB` (`related_name='categories'`).
-  - `name`: CharField (max 100).
-  - `order`: PositiveIntegerField (for column display ordering).
-  - `monthly_budget`: DecimalField (default `0.00`, base target spending limit).
-  - `starting_balance`: DecimalField (default `0.00`, carryover from prior month or manual starting amount).
+  - `board`: ForeignKey to `Board` (`related_name='categories'`).
+  - `name`: CharField (max 100); unique per board case-insensitively (`unique_category_name_per_board`, on `Lower('name')`).
+  - `order`: PositiveIntegerField (board-wide column order).
+  - `is_income`: BooleanField; at most one per board (`unique_income_category_per_board`, partial unique constraint).
+  - `archived_from`: `'YYYY-MM'` or null; hidden from that MOB onward unless the MOB has rows in it.
   - `created_at`: DateTimeField.
-- **Key Methods**: `planned_budget` (`monthly_budget + starting_balance`, 0 = no limit), `get_spent()`, `get_extra_income()`, `get_quota()` (planned budget + income transactions); each sum counts paid and unpaid transactions and can exclude one transaction id.
-- **Effective Budget & Overspend Protection**:
-  - Quota = `get_quota()`, enforced only when `planned_budget > 0`.
-  - `check_category_quota()` (`jajan/serializers.py`) blocks with HTTP 400 any transaction create/update/delete that leaves category expenses above the quota: new or larger expenses, and lowering, flipping to expense, moving out or deleting (`TransactionViewSet.perform_destroy`) income.
-  - If board `monthly_budget` is configured (> 0), total expenses in the MOB cannot exceed board monthly budget (category income does not raise it).
-  - When cloning categories into a new MOB, `max(0, quota - spent)` of the previous month is assigned to `starting_balance`.
+- **Key Methods**: `is_visible_in(mob_str)`.
+- **Income category guard**: `protect_income_category` (`pre_delete` receiver in `jajan/models.py`) raises `ProtectedError` for any delete of the income category (instance, queryset, admin, shell) unless the delete originates from its `Board` (cascade). `CategoryViewSet.destroy` also returns 400 before deleting.
 
 ### `Transaction`
-- Represents individual monetary records assigned to a date and category.
 - **Fields**:
   - `category`: ForeignKey to `Category` (`related_name='transactions'`).
-  - `date`: DateField (indexed for query performance).
+  - `mob`: ForeignKey to `MOB` (`related_name='transactions'`); must belong to the category's board.
+  - `date`: DateField (indexed; any date is allowed within a MOB).
   - `name`: CharField (max 255).
-  - `amount`: DecimalField (positive for income, negative for expenses).
-  - `is_paid`: BooleanField (default `True`, denotes whether settled).
+  - `amount`: DecimalField (signed).
+  - `is_paid`: BooleanField (default `True`; unpaid = planned).
   - `note`: TextField (optional notes).
   - `created_at`, `updated_at`: DateTimeField.
+- **`kind` property** (serialized read-only): `income` (row of the income category), `allocation` (positive row of a spending category), `expense` (negative row of a spending category).
 
 ### `UserSettings`
 - Global UI preferences; single-tenant mode keeps one row with `user=None` (created on first access).
@@ -111,19 +97,20 @@ backend/
 
 | Endpoint | HTTP Method | View / Action | Description & Business Logic | Delegate Location |
 | :--- | :--- | :--- | :--- | :--- |
-| `/api/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board | `BoardViewSet` |
+| `/api/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board (also creates its "Income" category; no spending category) | `BoardViewSet.perform_create` |
 | `/api/boards/{id}/` | `GET`, `PATCH`, `DELETE` | `BoardViewSet` | Retrieve, update board properties, or delete board | `BoardViewSet` |
-| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: calculates dates, ledger chaining, paid ending balance, expected stats, and categorized transactions | `services/mob_service.py:get_mob_data` |
+| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, visible categories with `carryover` and rows, paid/expected stats, `allocated`/`unallocated` | `services/mob_service.py:get_mob_data` |
 | `/api/boards/{id}/import_csv/` | `POST` | `BoardViewSet.import_csv` | Multipart CSV upload; parses transactions and auto-assigns MOB/category | `services/csv_service.py:import_board_csv` |
 | `/api/boards/{id}/export_csv/` | `GET` | `BoardViewSet.export_csv` | Downloads CSV export of all transactions across all categories/MOBs for board | `services/csv_service.py:export_board_csv` |
 | `/api/boards/insights/` | `GET` | `BoardViewSet.insights` | Multi-board and multi-MOB analytics (trends, cumulative daily pacing, category breakdown) | `services/insight_service.py:calculate_insights` |
-| `/api/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records | `MOBViewSet` |
-| `/api/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve or update MOB defined income | `MOBViewSet` |
-| `/api/categories/` | `GET`, `POST` | `CategoryViewSet` | List categories or add category to an MOB | `CategoryViewSet` |
-| `/api/categories/{id}/` | `GET`, `PATCH`, `DELETE` | `CategoryViewSet` | Update category name/budget or delete category | `CategoryViewSet` |
-| `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV directly into a specific category | `services/csv_service.py:import_category_csv` |
-| `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates column ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
-| `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction with auto-sign assignment and budget validation | `TransactionSerializer.create` |
+| `/api/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records (plain CRUD; the UI creates MOBs through `mob_data`) | `MOBViewSet` |
+| `/api/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve, update or delete a MOB | `MOBViewSet` |
+| `/api/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name }`); creating an archived name restores it | `CategorySerializer` |
+| `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename a category | `CategorySerializer` |
+| `/api/categories/{id}/?mob=YYYY-MM` | `DELETE` | `CategoryViewSet.destroy` | Delete its rows from that MOB onward and archive it (or delete it when no rows are left); 400 for the income category; without `mob` deletes the category and all its rows | `CategoryViewSet.destroy` |
+| `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV into a category; each row goes to the MOB of its `trx_date` | `services/csv_service.py:import_category_csv` |
+| `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide column ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
+| `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction (`category`, `mob`, ...) with auto-sign from `type`; no budget limits | `TransactionSerializer` |
 | `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, note), or delete transaction | `TransactionViewSet` |
 | `/api/settings/` | `GET`, `PATCH` | `UserSettingsView` | Get (auto-creating defaults) or partially update the global settings singleton | `UserSettingsView` |
 | `/api/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Moves transaction date: `{ "date": "YYYY-MM-DD" }` | `TransactionViewSet.move_date` |
@@ -131,28 +118,14 @@ backend/
 ---
 
 ## 5. Key Business Logic Rules
+The rules themselves live in the root `CLAUDE.md` ("Core business rules"); this maps them to code.
 
-1. **MOB Generation & Category Inheritance (`jajan/services/mob_service.py`)**:
-   - When a user views an MOB that does not exist:
-     - If it is the current calendar cycle (today falls within the period), it is automatically created.
-     - Otherwise, the frontend prompts the user to initialize (`auto_create=true`).
-   - Categories are cloned from the latest existing MOB on that board with identical names, orders, and monthly budgets; `starting_balance` = `max(0, prior quota - prior spent)` (quota includes category income; spent counts paid and unpaid expenses).
-   - If no previous MOB exists, initializes a default `"Expenses"` category with budget `0.00`.
-
-2. **Ledger Chaining Calculation (`jajan/services/mob_service.py`)**:
-   - `starting_balance` = (Sum of `income` of MOBs with `mob_str` < current) + (Sum of paid transactions in those MOBs).
-   - Starting balance for the earliest MOB is always `0.00`.
-
-3. **Paid vs Expected Tracking (`jajan/services/mob_service.py`)**:
-   - `is_paid=True` transactions contribute to actual `total_income`, `total_expenses`, `net_change`, `ending_balance`, and `remaining_percentage`.
-   - All transactions (paid + unpaid) calculate `expected_income`, `expected_expenses`, `expected_net_change`, `expected_ending_balance`, and `expected_percentage`.
-
-4. **Category Budget Validation (`jajan/serializers.py`)**:
-   - Category budget cannot exceed unallocated MOB income.
-   - Category budget cannot be reduced so that its quota (including category income) falls below already recorded expenses.
-   - Transaction changes cannot leave category expenses above the quota (`check_category_quota`).
-
----
+1. **MOB creation (`services/mob_service.py`)**: `get_or_create_mob()` runs `ensure_income_category()` and, for a new MOB, `copy_plan_forward()` (previous MOB's positive rows as unpaid rows, same day clamped). `get_mob_data()` auto-creates the current MOB, or any MOB with `auto_create=true`, else returns `exists: False`. CSV imports call `get_or_create_mob(copy_plan=False)`.
+2. **Carry-over (`get_category_carryovers()`)**: per category id, cumulative over earlier MOBs, paid and unpaid; the income category's value is its rows minus all earlier allocations.
+3. **Stats (`get_mob_data()`)**: real money = income-category rows + negative rows of spending categories. Paid: `starting_balance`, `total_income`, `total_expenses`, `net_change`, `ending_balance`, `remaining_percentage`. All rows: `expected_starting_balance` (= sum of carry-overs), `expected_income`, `expected_expenses`, `expected_net_change`, `expected_ending_balance`, `expected_percentage`, plus `allocated` (this MOB's allocations) and `unallocated` (pool carry-over + expected income - allocated).
+4. **Validation (`serializers.py`)**: category names trimmed and unique per board (case-insensitive), categories cannot change board, transaction `mob` required and on the category's board. No budget or overspend checks.
+5. **Insights (`services/insight_service.py`)**: income = income-category rows, expenses = expense rows, budget = allocation rows (per board, per MOB, per category); allocations are excluded from weekly/daily/top-expense figures.
+6. **CSV (`services/csv_service.py`)**: columns `mob_date` (optional), `trx_date`, `category`, `name`, `amount`, `note`, `is_paid` (optional, default true). Categories matched case-insensitively by name on the board and created when missing; export writes the same columns.
 
 ## 6. Tests & Commands
 - Tests: single file `jajan/tests.py`; run one with `uv run python manage.py test jajan.tests.<Class>.<test>`. Tests use SQLite.

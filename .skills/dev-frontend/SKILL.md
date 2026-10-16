@@ -364,7 +364,7 @@ const MyComponent = () => {
   // In src/types.ts
   export interface CategoryPayload {
     name: string;
-    monthly_budget: number;
+    order?: number;
   }
 
   // In src/api.ts

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, theme } from 'antd';
-import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
+import { LeftOutlined, LockOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import type { Category } from '../../types';
 import { useSwipe } from './useSwipe';
 
@@ -106,6 +106,7 @@ export const MobileCategoryView: React.FC<MobileCategoryViewProps> = ({
                 ref={isSelected ? (el) => { activeTabRef.current = el; } : undefined}
                 size="small"
                 type={isSelected ? 'primary' : 'default'}
+                icon={cat.is_income ? <LockOutlined /> : undefined}
                 onClick={() => setSelectedCategoryId(cat.id)}
                 style={{
                   borderRadius: 16,

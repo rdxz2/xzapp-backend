@@ -1,51 +1,34 @@
 export interface Transaction {
   id: number;
   category: number;
+  mob: number;
   date: string;
   name: string;
   amount: string; // decimal string e.g. "2000000.00" or "-42500.00"
   is_paid?: boolean;
   note: string;
   type?: 'income' | 'expense';
+  // income: row of the income category; allocation: positive row of a spending category; expense: negative row
+  kind?: 'income' | 'allocation' | 'expense';
   created_at: string;
   updated_at: string;
 }
 
+// Board-level category (shared by every MOB) with its rows and carry-over for one MOB
 export interface Category {
-  id: number;
-  mob?: number;
-  name: string;
-  order: number;
-  monthly_budget?: string;
-  starting_balance?: string;
-  total: string;
-  transactions: Transaction[];
-}
-
-export interface TemplateCategory {
-  id: number;
-  template: number;
-  name: string;
-  order: number;
-  monthly_budget?: string;
-  created_at?: string;
-}
-
-export interface Template {
   id: number;
   board: number;
   name: string;
-  is_default: boolean;
-  categories: TemplateCategory[];
-  created_at?: string;
-  updated_at?: string;
+  order: number;
+  is_income: boolean;
+  archived_from: string | null;
+  carryover: string; // cumulative balance of earlier MOBs (paid and unpaid); can be negative
+  transactions: Transaction[];
 }
 
 export interface Board {
   id: number;
   name: string;
-  income?: string;
-  monthly_budget?: string;
   created_at: string;
   updated_at: string;
 }
@@ -58,19 +41,22 @@ export interface UserSettings {
   updated_at: string;
 }
 
+// Paid figures are actual; expected_* figures include unpaid (planned) rows
 export interface BoardStats {
   starting_balance: string;
-  defined_income?: string;
   total_income: string;
   total_expenses: string;
   net_change: string;
   ending_balance: string;
   remaining_percentage: number;
-  expected_income?: string;
-  expected_expenses?: string;
-  expected_net_change?: string;
-  expected_ending_balance?: string;
-  expected_percentage?: number;
+  expected_starting_balance: string;
+  expected_income: string;
+  expected_expenses: string;
+  expected_net_change: string;
+  expected_ending_balance: string;
+  expected_percentage: number;
+  allocated: string; // this MOB's allocation rows (paid and unpaid)
+  unallocated: string; // income pool balance after this MOB's allocations; negative = over-allocated
 }
 
 export interface MobPeriod {
@@ -84,7 +70,6 @@ export interface BoardMobData {
   board: Board;
   mob: string;
   mob_id: number;
-  income: string;
   is_new_mob?: boolean;
   period: MobPeriod;
   categories: Category[];

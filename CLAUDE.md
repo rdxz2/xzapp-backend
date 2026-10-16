@@ -2,6 +2,9 @@
 
 Personal financial ledger: monthly income/expenses across customizable boards ("buckets"), Kanban board UI plus an insights dashboard. Monorepo: `backend/` (Django API) and `frontend/` (React client). All code, UI labels and docs are in English.
 
+## Product direction
+Jajan is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened. It is a personal project today and is intended to be released commercially later; until it serves customers, breaking changes to models, rules and data are acceptable.
+
 ## Where to look
 | Need | Read |
 | :--- | :--- |
@@ -19,18 +22,18 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for te
 - Commands: `make dd` (build + run all), `make up` / `make down`, `make test` (backend tests + frontend lint + build).
 
 ## Core business rules (source of truth)
-1. **Hierarchy**: `Board` -> `MOB` -> `Category` -> `Transaction` (1:N each). There is no Template model.
-2. **MOB** = calendar Month-Of-Book (`YYYY-MM`). `reset_day` no longer exists. Any transaction date is allowed within a MOB.
-3. **MOB creation**: new MOBs clone categories (name, order, `monthly_budget`) from the board's latest MOB; with no prior MOB, one `"Expenses"` category with budget `0.00` is created. The UI auto-creates the MOB containing today, and prompts before creating any other period.
-4. **Income & budgets**:
-   - Board has default `income` and `monthly_budget`; each MOB has its own editable `income` (defaults to board's).
-   - Category has `monthly_budget` and `starting_balance` (carryover); planned budget = `monthly_budget + starting_balance` (0 = no limit). For a budgeted category, quota = planned budget + its income transactions (paid or not), so extra income (e.g. a side payment) is logged as an income transaction in the category it funds, with no change to the MOB income.
-   - Carryover on auto-create: `max(0, prev quota - prev spent)` per category, where spent counts all negative transactions (paid or not).
-   - Transaction create/update/delete is hard-blocked if category spent would exceed quota (this includes lowering, flipping, moving or deleting income), and expenses are blocked if the board `monthly_budget` (when > 0) would be exceeded; category income does not raise the board cap.
-   - Category budget cannot exceed unallocated MOB income, nor make the quota drop below already recorded expenses.
-   - Category has no type; income/expense is the sign of each transaction. Extra positive transactions count as extra income.
-5. **Transactions**: income positive, expense negative (`Decimal`, never float). `is_paid` (default `True`): paid affects actual balance; all (paid + unpaid) feed the "Expected" figures. Ordered by `date` asc, then `created_at` asc.
-6. **Ledger chaining**: MOB starting balance = sum of `income` of MOBs with `mob_str` < current + sum of paid transactions in those MOBs. First MOB starts at 0.
+1. **Hierarchy**: `Board` -> `MOB` and `Board` -> `Category`; each `Transaction` belongs to one category and one MOB of the same board. Categories are board-level (shared by every month, stable ids), so carry-over follows a category by id across renames. There is no Template model and no budget field anywhere: all plan values are transactions.
+2. **MOB** = calendar Month-Of-Book (`YYYY-MM`). Any transaction date is allowed within a MOB.
+3. **Categories**: names are unique per board, case-insensitive and trimmed (DB constraint + serializer validation). Every board has exactly one income category (`is_income`, created as "Income" with the board); it can be renamed but never deleted, with or without rows (refused by the API and by a `pre_delete` guard on the model), and only disappears when its board is deleted. Spending categories are only created by the user (or by CSV import); none are added automatically. Deleting another category from MOB `m` deletes its rows from `m` onward and archives it (`archived_from = m`), so earlier months keep it; with no rows left it is deleted outright. Re-creating an archived name restores it. A category is shown in a MOB when not archived there or when it has rows in that MOB.
+4. **Income pool & allocations** (meaning of a row = its category + sign, see `Transaction.kind`):
+   - Income category rows are real income (a negative row is a deduction). Their sum is the month's income.
+   - In a spending category a positive row is an **allocation** from the income pool (not new money) and a negative row is an **expense**. A category can take any share of total income; allocations are not tied to an income source.
+   - Unallocated = income pool carry-over + this month's income rows - this month's allocations. It may go negative (over-allocated).
+   - Nothing is hard-blocked: over-allocating or overspending is allowed and shown, not prevented (see "Product direction").
+5. **Transactions**: `Decimal`, never float. `is_paid` (default `True`): paid rows are actual, unpaid rows are the plan; all rows feed the "Expected" figures. Ordered by `date` asc, then `created_at` asc.
+6. **Carry-over** (cumulative, paid and unpaid rows, can be negative): spending category = sum of its rows in all earlier MOBs (allocations - expenses); income category = sum of its rows in earlier MOBs - all earlier allocations (the unallocated pool).
+7. **Ledger chaining**: real money = income-category rows + expenses (allocations cancel out). MOB starting balance = real money of earlier MOBs, paid rows only; the expected starting balance counts all rows and equals the sum of all category carry-overs.
+8. **MOB creation**: the UI auto-creates the MOB containing today and prompts before creating any other period. A new MOB copies the previous MOB's positive rows (income and allocations) as unpaid rows on the same day of month (clamped to the month length), skipping archived categories; expenses are not copied. MOBs created by CSV import do not copy the plan.
 
 ## Conventions
 - Business logic lives in `backend/jajan/services/`; views stay thin.

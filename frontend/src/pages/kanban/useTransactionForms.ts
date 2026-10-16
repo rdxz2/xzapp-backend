@@ -13,8 +13,9 @@ const transactionType = (tx: Transaction): 'income' | 'expense' => (Number(tx.am
 /**
  * Inline transaction add/edit card state plus transaction CRUD handlers.
  * Only one card is open at a time: opening the add form closes the editor and vice versa.
+ * New transactions are created in `mobId` (the MOB on screen).
  */
-export function useTransactionForms(reload: () => Promise<void>, message: FeedbackApi) {
+export function useTransactionForms(reload: () => Promise<void>, message: FeedbackApi, mobId: number | null) {
   const [activeForm, setActiveForm] = useState<ActiveFormState | null>(null);
   const [editingTx, setEditingTx] = useState<EditingTxState | null>(null);
   const [formBuffer, setFormBuffer] = useState<FormBuffer>(EMPTY_BUFFER);
@@ -54,12 +55,13 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const openAddForm = (categoryId: number) => {
+  // The income column defaults to income; spending columns default to expense
+  const openAddForm = (categoryId: number, isIncomeCategory = false) => {
     setEditingTx(null);
     setActiveForm({
       categoryId,
       date: dayjs().format('YYYY-MM-DD'),
-      type: 'expense',
+      type: isIncomeCategory ? 'income' : 'expense',
       name: formBuffer.name,
       amount: formBuffer.amount,
       is_paid: true,
@@ -71,13 +73,14 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
 
   const submitForm = async () => {
     const form = activeFormRef.current;
-    if (!form) return;
+    if (!form || mobId === null) return;
     const name = form.name.trim();
     if (!name || form.amount === null || form.amount <= 0) return;
     try {
       setSubmittingForm(true);
       await createTransaction({
         category: form.categoryId,
+        mob: mobId,
         date: form.date,
         name,
         amount: form.amount,

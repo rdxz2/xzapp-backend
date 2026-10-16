@@ -2,14 +2,18 @@
 
 Personal financial ledger that tracks monthly income and expenses across customizable boards ("buckets"), with a Kanban-style board UI and an insights dashboard.
 
+The goal is a tool to both **plan** (where income should go) and **track** (what was actually earned and spent) personal finances. It is a personal project for now, intended for a commercial release later.
+
 ## Stack
 - **Backend** (`backend/`): Python 3.14 + `uv`, Django 6 + Django REST Framework, PostgreSQL 17 (SQLite fallback for tests).
 - **Frontend** (`frontend/`): React 19 + TypeScript + Vite, Ant Design v6.
 - **Containers**: `postgres`, `backend`, `frontend` via Docker Compose.
 
 ## Features
-- Boards with per-month ledgers (Month-Of-Book, `YYYY-MM`), category columns with budgets and carryover.
-- Paid vs. expected (unpaid) balance tracking, chained across months.
+- Boards with per-month ledgers (Month-Of-Book, `YYYY-MM`) and board-wide category columns.
+- An income column (the month's income pool) allocated to spending categories; everything, including the plan, is a transaction.
+- Paid (actual) vs. unpaid (planned) rows, cumulative carry-over per category, balances chained across months.
+- Each new month copies the previous month's income and allocations as planned rows.
 - Insights dashboard (trends, category breakdown, cycle burn).
 - CSV import (with automatic month routing) and export.
 - Responsive UI with dark mode.

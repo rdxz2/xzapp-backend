@@ -12,22 +12,14 @@ export const getBoards = async (): Promise<Board[]> => {
   return res.data;
 };
 
-export const createBoard = async (data: {
-  name: string;
-  income?: string | number;
-  monthly_budget?: string | number;
-}): Promise<Board> => {
+export const createBoard = async (data: { name: string }): Promise<Board> => {
   const res = await api.post('/boards/', data);
   return res.data;
 };
 
 export const updateBoard = async (
   id: number,
-  data: Partial<{
-    name: string;
-    income: string | number;
-    monthly_budget: string | number;
-  }>
+  data: Partial<{ name: string }>
 ): Promise<Board> => {
   const res = await api.patch(`/boards/${id}/`, data);
   return res.data;
@@ -48,37 +40,22 @@ export const getBoardMobData = async (
   return res.data;
 };
 
-export const updateMobIncome = async (mobId: number, income: string | number): Promise<any> => {
-  const res = await api.patch(`/mobs/${mobId}/`, { income });
-  return res.data;
-};
-
-export const createCategory = async (data: {
-  mob: number;
-  name: string;
-  order?: number;
-  monthly_budget?: string | number;
-  starting_balance?: string | number;
-}): Promise<Category> => {
+export const createCategory = async (data: { board: number; name: string }): Promise<Category> => {
   const res = await api.post('/categories/', data);
   return res.data;
 };
 
 export const updateCategory = async (
   id: number,
-  data: Partial<{
-    name: string;
-    order: number;
-    monthly_budget: string | number;
-    starting_balance: string | number;
-  }>
+  data: Partial<{ name: string; order: number }>
 ): Promise<Category> => {
   const res = await api.patch(`/categories/${id}/`, data);
   return res.data;
 };
 
-export const deleteCategory = async (id: number): Promise<void> => {
-  await api.delete(`/categories/${id}/`);
+// Removes the category from `mob` onward (its rows from that MOB on are deleted); earlier months keep it
+export const deleteCategory = async (id: number, mob: string): Promise<void> => {
+  await api.delete(`/categories/${id}/`, { params: { mob } });
 };
 
 export const getInsights = async (params: {
@@ -132,6 +109,7 @@ export const importCategoryCsv = async (
 
 export const createTransaction = async (data: {
   category: number;
+  mob: number;
   date: string;
   name: string;
   amount: number | string;

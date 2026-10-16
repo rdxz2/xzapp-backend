@@ -1,11 +1,85 @@
+import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Tuple, Dict, Any, Optional
 
-from django.db.models import Sum
+from django.db import transaction as db_transaction
+from django.db.models import F, Q, Sum, QuerySet
 
 from ..models import Board, MOB, Category, Transaction
 from ..serializers import BoardSerializer, TransactionSerializer
+
+ZERO = Decimal('0.00')
+
+
+def _sum(qs: QuerySet) -> Decimal:
+    return qs.aggregate(total=Sum('amount'))['total'] or ZERO
+
+
+def ensure_income_category(board: Board) -> None:
+    """Every board has one income pool ("Income", first column); spending categories are only created by the user."""
+    if not board.categories.filter(is_income=True).exists():
+        board.categories.update(order=F('order') + 1)
+        Category.objects.create(board=board, name='Income', order=0, is_income=True)
+
+
+def copy_plan_forward(mob_obj: MOB) -> None:
+    """
+    Copies the previous MOB's income and allocation rows (positive amounts) into a new MOB
+    as unpaid (planned) rows on the same day of month, clamped to the month's length.
+    Expenses are not copied. Categories archived in the new MOB are skipped.
+    """
+    previous = (
+        MOB.objects.filter(board=mob_obj.board, mob_str__lt=mob_obj.mob_str)
+        .order_by('-mob_str')
+        .first()
+    )
+    if not previous:
+        return
+
+    last_day = calendar.monthrange(mob_obj.start_date.year, mob_obj.start_date.month)[1]
+    rows = []
+    for tx in previous.transactions.filter(amount__gt=0).select_related('category'):
+        if not tx.category.is_visible_in(mob_obj.mob_str):
+            continue
+        rows.append(Transaction(
+            category=tx.category,
+            mob=mob_obj,
+            date=mob_obj.start_date.replace(day=min(tx.date.day, last_day)),
+            name=tx.name,
+            amount=tx.amount,
+            is_paid=False,
+            note=tx.note,
+        ))
+    Transaction.objects.bulk_create(rows)
+
+
+def get_or_create_mob(board: Board, mob_str: str, copy_plan: bool = True) -> Tuple[MOB, bool]:
+    """Returns the board's MOB for `mob_str`, creating it (and copying the plan forward) if needed."""
+    with db_transaction.atomic():
+        ensure_income_category(board)
+        mob_obj, created = MOB.objects.get_or_create(board=board, mob_str=mob_str)
+        if created and copy_plan:
+            copy_plan_forward(mob_obj)
+    return mob_obj, created
+
+
+def get_category_carryovers(board: Board, mob_str: str) -> Dict[int, Decimal]:
+    """
+    Cumulative carry-over per category id into `mob_str`, counting paid and unpaid rows of all earlier MOBs:
+    - spending category: sum of its rows (allocations minus expenses, can be negative);
+    - income category: sum of its rows minus every allocation (the unallocated pool).
+    """
+    prior = Transaction.objects.filter(mob__board=board, mob__mob_str__lt=mob_str)
+    carryovers = {
+        row['category_id']: row['total']
+        for row in prior.values('category_id').annotate(total=Sum('amount'))
+    }
+    prior_allocations = _sum(prior.filter(category__is_income=False, amount__gt=0))
+    income_category = board.categories.filter(is_income=True).first()
+    if income_category:
+        carryovers[income_category.id] = carryovers.get(income_category.id, ZERO) - prior_allocations
+    return carryovers
 
 
 def get_mob_data(
@@ -31,7 +105,6 @@ def get_mob_data(
     except Exception as e:
         return None, {'error': f'Invalid MOB format: {str(e)}'}, 400
 
-    # Check if MOB already exists in database
     mob_obj = MOB.objects.filter(board=board, mob_str=mob).first()
     created = False
 
@@ -49,48 +122,9 @@ def get_mob_data(
                 }
             }, None, 200
 
-        # Create MOB
-        mob_obj = MOB.objects.create(
-            board=board,
-            mob_str=mob,
-            start_date=start_date,
-            end_date=end_date,
-            income=board.income,
-        )
-        created = True
-
-        # Populate categories: clone from the latest existing MOB on this board,
-        # or default to "Expenses" with budget 0 if no prior MOB exists.
-        latest_mob = (
-            MOB.objects.filter(board=board)
-            .exclude(id=mob_obj.id)
-            .order_by('-mob_str')
-            .first()
-        )
-
-        if latest_mob and latest_mob.categories.exists():
-            for cat in latest_mob.categories.all().order_by('order'):
-                # Carry over previous month's unpaid remaining balance
-                cat_carryover = (
-                    max(Decimal('0.00'), cat.get_quota() - cat.get_spent())
-                    if cat.planned_budget > Decimal('0.00') else Decimal('0.00')
-                )
-
-                Category.objects.create(
-                    mob=mob_obj,
-                    name=cat.name,
-                    order=cat.order,
-                    monthly_budget=cat.monthly_budget,
-                    starting_balance=cat_carryover,
-                )
-        else:
-            Category.objects.create(
-                mob=mob_obj,
-                name="Expenses",
-                order=0,
-                monthly_budget=Decimal('0.00'),
-                starting_balance=Decimal('0.00'),
-            )
+        mob_obj, created = get_or_create_mob(board, mob)
+    else:
+        ensure_income_category(board)
 
     # Generate list of all date strings in this period [start_date, end_date]
     dates = []
@@ -99,80 +133,65 @@ def get_mob_data(
         dates.append(curr.isoformat())
         curr += timedelta(days=1)
 
-    # Ledger Chaining / Starting balance:
-    # Starting balance is strictly zero for the first period, plus prior incomes and prior transactions
-    prior_mobs = MOB.objects.filter(
-        board=board,
-        mob_str__lt=mob_obj.mob_str
-    )
-    prior_mobs_income = prior_mobs.aggregate(total=Sum('income'))['total'] or Decimal('0.00')
+    carryovers = get_category_carryovers(board, mob_obj.mob_str)
 
-    prior_transactions_sum = Transaction.objects.filter(
-        category__mob__in=prior_mobs,
-        is_paid=True
-    ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+    period_txs = Transaction.objects.filter(mob=mob_obj)
+    categories_with_txs = set(period_txs.values_list('category_id', flat=True))
 
-    starting_balance = prior_mobs_income + prior_transactions_sum
-
-    # Categories & current period transactions
     categories_data = []
-    for category in mob_obj.categories.all():
-        txs = category.transactions.all().order_by('date', 'created_at', 'id')
-
-        tx_serializer = TransactionSerializer(txs, many=True)
-        cat_sum = txs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-
+    for category in board.categories.all():
+        if not (category.is_visible_in(mob_obj.mob_str) or category.id in categories_with_txs):
+            continue
+        txs = period_txs.filter(category=category).order_by('date', 'created_at', 'id')
         categories_data.append({
             'id': category.id,
-            'mob': mob_obj.id,
+            'board': board.id,
             'name': category.name,
             'order': category.order,
-            'monthly_budget': category.monthly_budget,
-            'starting_balance': category.starting_balance,
-            'total': cat_sum,
-            'transactions': tx_serializer.data,
+            'is_income': category.is_income,
+            'archived_from': category.archived_from,
+            'carryover': carryovers.get(category.id, ZERO),
+            'transactions': TransactionSerializer(txs, many=True).data,
         })
 
-    period_txs = Transaction.objects.filter(
-        category__mob=mob_obj
-    )
+    # Ledger chaining: real money is income-category rows plus expenses; allocations only move
+    # money between the pool and a category, so they never change the board balance.
+    def real_money(qs: QuerySet) -> QuerySet:
+        return qs.filter(Q(category__is_income=True) | Q(amount__lt=0))
 
-    # Paid transactions (actual changes to Remaining quota)
-    paid_period_txs = period_txs.filter(is_paid=True)
-    extra_income = paid_period_txs.filter(amount__gt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    total_income = mob_obj.income + extra_income
+    prior_txs = Transaction.objects.filter(mob__board=board, mob__mob_str__lt=mob_obj.mob_str)
+    starting_balance = _sum(real_money(prior_txs.filter(is_paid=True)))
+    expected_starting_balance = _sum(real_money(prior_txs))
 
-    total_expenses = paid_period_txs.filter(amount__lt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    net_change = total_income + total_expenses  # total_expenses is negative
+    income_txs = period_txs.filter(category__is_income=True)
+    expense_txs = period_txs.filter(category__is_income=False, amount__lt=0)
+
+    total_income = _sum(income_txs.filter(is_paid=True))
+    total_expenses = _sum(expense_txs.filter(is_paid=True))  # negative
+    net_change = total_income + total_expenses
     ending_balance = starting_balance + net_change
 
-    # All transactions (Expected view: both paid and unpaid)
-    expected_extra_income = period_txs.filter(amount__gt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    expected_income = mob_obj.income + expected_extra_income
-
-    expected_expenses = period_txs.filter(amount__lt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+    expected_income = _sum(income_txs)
+    expected_expenses = _sum(expense_txs)
     expected_net_change = expected_income + expected_expenses
-    expected_ending_balance = starting_balance + expected_net_change
+    expected_ending_balance = expected_starting_balance + expected_net_change
 
-    # Remaining percentage calculation (for Paid):
+    # Allocation plan (paid and unpaid): the pool's balance after this month's allocations
+    allocated = _sum(period_txs.filter(category__is_income=False, amount__gt=0))
+    income_category = board.categories.filter(is_income=True).first()
+    pool_carryover = carryovers.get(income_category.id, ZERO) if income_category else ZERO
+    unallocated = pool_carryover + expected_income - allocated
+
     total_funds = starting_balance + total_income
-    if total_funds > Decimal('0.00'):
-        remaining_pct = (ending_balance / total_funds) * Decimal('100.00')
-    else:
-        remaining_pct = Decimal('0.00')
+    remaining_pct = (ending_balance / total_funds) * Decimal('100.00') if total_funds > ZERO else ZERO
 
-    # Expected percentage calculation (for All transactions):
-    expected_funds = starting_balance + expected_income
-    if expected_funds > Decimal('0.00'):
-        expected_pct = (expected_ending_balance / expected_funds) * Decimal('100.00')
-    else:
-        expected_pct = Decimal('0.00')
+    expected_funds = expected_starting_balance + expected_income
+    expected_pct = (expected_ending_balance / expected_funds) * Decimal('100.00') if expected_funds > ZERO else ZERO
 
     result = {
         'board': BoardSerializer(board).data,
         'mob': mob,
         'mob_id': mob_obj.id,
-        'income': mob_obj.income,
         'is_new_mob': created,
         'period': {
             'start_date': mob_obj.start_date.isoformat(),
@@ -182,17 +201,19 @@ def get_mob_data(
         'categories': categories_data,
         'stats': {
             'starting_balance': starting_balance,
-            'defined_income': mob_obj.income,
             'total_income': total_income,
             'total_expenses': total_expenses,
             'net_change': net_change,
             'ending_balance': ending_balance,
             'remaining_percentage': round(float(remaining_pct), 2),
+            'expected_starting_balance': expected_starting_balance,
             'expected_income': expected_income,
             'expected_expenses': expected_expenses,
             'expected_net_change': expected_net_change,
             'expected_ending_balance': expected_ending_balance,
             'expected_percentage': round(float(expected_pct), 2),
+            'allocated': allocated,
+            'unallocated': unallocated,
         }
     }
     return result, None, 200

@@ -11,7 +11,6 @@ from .serializers import (
     CategorySerializer,
     TransactionSerializer,
     UserSettingsSerializer,
-    check_category_quota,
 )
 from .services import (
     get_mob_data,
@@ -19,12 +18,17 @@ from .services import (
     export_board_csv,
     import_category_csv,
     calculate_insights,
+    ensure_income_category,
 )
 
 
 class BoardViewSet(viewsets.ModelViewSet):
     queryset = Board.objects.all()
     serializer_class = BoardSerializer
+
+    def perform_create(self, serializer):
+        board = serializer.save()
+        ensure_income_category(board)
 
     @action(detail=True, methods=['get'])
     def mob_data(self, request, pk=None):
@@ -99,8 +103,35 @@ class MOBViewSet(viewsets.ModelViewSet):
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
-    queryset = Category.objects.all()
     serializer_class = CategorySerializer
+
+    def get_queryset(self):
+        qs = Category.objects.all()
+        board_id = self.request.query_params.get('board')
+        if board_id:
+            qs = qs.filter(board_id=board_id)
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Removes a category from a MOB onward: DELETE /categories/{id}/?mob=YYYY-MM.
+        Its transactions in that MOB and later ones are deleted; the category is archived from
+        that MOB so earlier months keep their history, or deleted outright when nothing is left.
+        The income category cannot be deleted.
+        """
+        category = self.get_object()
+        if category.is_income:
+            return Response({'error': 'The income category cannot be deleted.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        mob_str = request.query_params.get('mob')
+        if mob_str:
+            category.transactions.filter(mob__mob_str__gte=mob_str).delete()
+        if not mob_str or not category.transactions.exists():
+            category.delete()
+        else:
+            category.archived_from = mob_str
+            category.save(update_fields=['archived_from'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['post'])
     def import_csv(self, request, pk=None):
@@ -119,7 +150,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'])
     def reorder(self, request):
         """
-        Reorders categories for an MOB.
+        Reorders a board's categories (shared by all its MOBs).
         Body: { "category_ids": [3, 1, 2] }
         """
         category_ids = request.data.get('category_ids')
@@ -144,15 +175,10 @@ class TransactionViewSet(viewsets.ModelViewSet):
     queryset = Transaction.objects.all()
     serializer_class = TransactionSerializer
 
-    def perform_destroy(self, instance):
-        # Deleting income lowers the category quota; block it if expenses would exceed the quota
-        check_category_quota(instance.category, exclude_tx_id=instance.id)
-        instance.delete()
-
     @action(detail=True, methods=['post'])
     def move_date(self, request, pk=None):
         """
-        Moves transaction to another date within the same category.
+        Moves transaction to another date within the same category and MOB.
         Body: { "date": "2026-10-05" }
         """
         transaction = self.get_object()

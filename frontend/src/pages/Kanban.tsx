@@ -6,7 +6,6 @@ import {
   createBoard,
   updateBoard,
   deleteBoard,
-  updateMobIncome,
   createCategory,
   updateCategory,
   deleteCategory,
@@ -32,8 +31,8 @@ const { Content } = Layout;
 const { Text } = Typography;
 const { useBreakpoint } = Grid;
 
-type BoardFormValues = { name: string; income?: number; monthly_budget?: number };
-type CategoryFormValues = { name: string; monthly_budget?: number; starting_balance?: number };
+type BoardFormValues = { name: string };
+type CategoryFormValues = { name: string };
 
 export interface KanbanProps {
   boards: Board[];
@@ -69,7 +68,7 @@ export const Kanban: React.FC<KanbanProps> = ({
   } = useMobData(selectedBoardId, selectedMob, message);
   const categories = boardMobData?.categories || [];
 
-  const { columnProps } = useTransactionForms(reload, message);
+  const { columnProps } = useTransactionForms(reload, message, boardMobData?.mob_id ?? null);
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const columnHeight = useColumnHeight(boardRef, isMobile, categories);
@@ -86,22 +85,11 @@ export const Kanban: React.FC<KanbanProps> = ({
   const [editCategorySubmitting, setEditCategorySubmitting] = useState(false);
   const [deleteCategorySubmitting, setDeleteCategorySubmitting] = useState(false);
 
-  // Income not yet assigned to category budgets (shown in category modals)
-  const totalMobIncome = boardMobData
-    ? Number(boardMobData.stats.defined_income ?? boardMobData.stats.total_income)
-    : 0;
-  const totalAllocatedBudget = categories.reduce((sum, cat) => sum + (Number(cat.monthly_budget) || 0), 0);
-  const unallocatedIncome = totalMobIncome - totalAllocatedBudget;
-
   // Board handlers
   const handleCreateBoard = async (values: BoardFormValues) => {
     try {
       setCreateBoardSubmitting(true);
-      const newBoard = await createBoard({
-        name: values.name,
-        income: values.income || 0,
-        monthly_budget: values.monthly_budget || 0,
-      });
+      const newBoard = await createBoard({ name: values.name });
       message.success(`Board "${newBoard.name}" created!`);
       setIsCreateBoardModalOpen(false);
       await onBoardsChange();
@@ -118,11 +106,7 @@ export const Kanban: React.FC<KanbanProps> = ({
     if (!selectedBoardId) return;
     try {
       setEditBoardSubmitting(true);
-      const updated = await updateBoard(selectedBoardId, {
-        name: values.name,
-        income: values.income ?? 0,
-        monthly_budget: values.monthly_budget ?? 0,
-      });
+      const updated = await updateBoard(selectedBoardId, { name: values.name });
       message.success(`Board "${updated.name}" updated!`);
       setIsEditBoardModalOpen(false);
       await onBoardsChange();
@@ -159,35 +143,19 @@ export const Kanban: React.FC<KanbanProps> = ({
     }
   };
 
-  const handleUpdateMobIncome = async (newIncome: number) => {
-    if (!boardMobData) return;
-    try {
-      await updateMobIncome(boardMobData.mob_id, newIncome);
-      message.success('Month total income updated');
-      await reload();
-    } catch (err: unknown) {
-      console.error(err);
-      message.error(firstFieldError(err, ['income'], 'Failed to update month income'));
-    }
-  };
-
   // Category handlers
-  const handleCreateCategory = async (values: CategoryFormValues & { monthly_budget: number }) => {
+  const handleCreateCategory = async (values: CategoryFormValues) => {
     if (!boardMobData) return;
+    const name = values.name.trim();
     try {
       setCreateCategorySubmitting(true);
-      await createCategory({
-        mob: boardMobData.mob_id,
-        name: values.name,
-        monthly_budget: values.monthly_budget,
-        starting_balance: values.starting_balance,
-      });
-      message.success(`Category "${values.name}" created!`);
+      await createCategory({ board: boardMobData.board.id, name });
+      message.success(`Category "${name}" created!`);
       setIsCreateCatModalOpen(false);
       await reload();
     } catch (err: unknown) {
       console.error(err);
-      message.error(firstFieldError(err, ['monthly_budget', 'starting_balance'], 'Failed to create category'));
+      message.error(firstFieldError(err, ['name'], 'Failed to create category'));
     } finally {
       setCreateCategorySubmitting(false);
     }
@@ -200,15 +168,11 @@ export const Kanban: React.FC<KanbanProps> = ({
     if (!name) return;
     try {
       setEditCategorySubmitting(true);
-      await updateCategory(editingCategory.id, {
-        name,
-        monthly_budget: values.monthly_budget,
-        starting_balance: values.starting_balance,
-      });
+      await updateCategory(editingCategory.id, { name });
       message.success('Category updated');
     } catch (err: unknown) {
       console.error(err);
-      message.error(firstFieldError(err, ['monthly_budget', 'starting_balance'], 'Failed to update category'));
+      message.error(firstFieldError(err, ['name'], 'Failed to update category'));
     } finally {
       await reload();
       setEditingCategory(null);
@@ -222,14 +186,14 @@ export const Kanban: React.FC<KanbanProps> = ({
     const catId = editingCategory.id;
     try {
       setDeleteCategorySubmitting(true);
-      await deleteCategory(catId);
+      await deleteCategory(catId, boardMobData.mob);
       setBoardMobData({ ...boardMobData, categories: boardMobData.categories.filter((c) => c.id !== catId) });
       message.success('Category deleted');
       setEditingCategory(null);
       await reload();
     } catch (err: unknown) {
       console.error(err);
-      message.error('Failed to delete category');
+      message.error(firstFieldError(err, ['error'], 'Failed to delete category'));
     } finally {
       setDeleteCategorySubmitting(false);
     }
@@ -262,6 +226,7 @@ export const Kanban: React.FC<KanbanProps> = ({
       isCatDragged={!mobile && draggedCatId === category.id}
       isCatDropTarget={!mobile && dragOverCatId === category.id}
       onOpenEditCategory={setEditingCategory}
+      allocatedTotal={Number(boardMobData?.stats.allocated ?? 0)}
       {...dragHandlers}
       {...columnProps}
     />
@@ -286,11 +251,7 @@ export const Kanban: React.FC<KanbanProps> = ({
     }
     return (
       <>
-        <StatsBanner
-          stats={boardMobData.stats}
-          categories={boardMobData.categories}
-          onUpdateMobIncome={handleUpdateMobIncome}
-        />
+        <StatsBanner stats={boardMobData.stats} />
 
         {isMobile ? (
           <MobileCategoryView
@@ -360,7 +321,7 @@ export const Kanban: React.FC<KanbanProps> = ({
         initialData={editingCategory}
         confirmLoading={editCategorySubmitting}
         deleteLoading={deleteCategorySubmitting}
-        unallocatedIncome={unallocatedIncome}
+        mob={selectedMob}
         onCancel={() => {
           if (editCategorySubmitting || deleteCategorySubmitting) return;
           setEditingCategory(null);
@@ -395,7 +356,6 @@ export const Kanban: React.FC<KanbanProps> = ({
       <CreateCategoryModal
         open={isCreateCatModalOpen}
         confirmLoading={createCategorySubmitting}
-        unallocatedIncome={unallocatedIncome}
         onCancel={() => {
           if (createCategorySubmitting) return;
           setIsCreateCatModalOpen(false);

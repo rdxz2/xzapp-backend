@@ -519,7 +519,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <div style={{ fontSize: 22, fontWeight: 600, marginTop: 4 }}>
                       {data.summary.total_budget > 0
                         ? `${data.summary.budget_utilization_pct}%`
-                        : 'No Budget Set'}
+                        : 'No Allocations'}
                     </div>
                   </div>
                   {data.summary.total_budget > 0 && (
@@ -534,8 +534,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {data.summary.total_budget > 0
-                    ? `Cap: ${formatWholeAmount(data.summary.total_budget)}`
-                    : 'Set limits in Board Settings'}
+                    ? `Allocated: ${formatWholeAmount(data.summary.total_budget)}`
+                    : 'Allocate income to categories on the board'}
                 </Text>
               </Card>
             </Col>
@@ -780,7 +780,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       ),
                     },
                     {
-                      title: 'Budget Limit',
+                      title: 'Allocated',
                       dataIndex: 'budget',
                       key: 'budget',
                       align: 'right',

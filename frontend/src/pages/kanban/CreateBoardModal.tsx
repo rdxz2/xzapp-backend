@@ -1,12 +1,9 @@
 import React, { useEffect } from 'react';
-import { Modal, Form, Input, InputNumber } from 'antd';
+import { Modal, Form, Input } from 'antd';
 import type { FormInstance } from 'antd';
-import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 
 export interface BoardFormValues {
   name: string;
-  income?: number;
-  monthly_budget?: number;
 }
 
 export interface CreateBoardModalProps {
@@ -63,9 +60,6 @@ export const CreateBoardModal: React.FC<CreateBoardModalProps> = ({
       <Form
         form={form}
         layout="vertical"
-        initialValues={{
-          income: 5000000,
-        }}
         onFinish={onFinish}
       >
         {/* Hidden native submit button enables 'Enter' key submission */}
@@ -79,22 +73,6 @@ export const CreateBoardModal: React.FC<CreateBoardModalProps> = ({
           <Input placeholder="e.g. Monthly Budget, Jajan Bulanan" autoFocus />
         </Form.Item>
 
-        <Form.Item
-          name="income"
-          label="Default Monthly Income"
-          extra="Default base income for new MOBs in this board (e.g. monthly paycheck)."
-          rules={[{ required: true, message: 'Please enter default monthly income' }]}
-        >
-          <InputNumber
-            style={{ width: '100%' }}
-            step={100000}
-            min={0}
-            placeholder="e.g. 5,000,000.00"
-            formatter={amountFormatter}
-            parser={amountParser}
-            onKeyDown={handleAmountKeyDown}
-          />
-        </Form.Item>
       </Form>
     </Modal>
   );

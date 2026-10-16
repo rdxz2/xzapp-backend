@@ -5,13 +5,11 @@ import {
   ArrowDownOutlined,
   WalletOutlined,
   PieChartOutlined,
-  EditOutlined,
   DownOutlined,
   UpOutlined,
 } from '@ant-design/icons';
-import type { BoardStats, Category } from '../../types';
+import type { BoardStats } from '../../types';
 import { HumanAmount } from '../../components/HumanAmount';
-import { EditMonthIncomeModal } from './EditMonthIncomeModal';
 import { useStatusColor } from '../../utils/statusColor';
 
 const { Text } = Typography;
@@ -19,18 +17,14 @@ const { useBreakpoint } = Grid;
 
 interface StatsBannerProps {
   stats: BoardStats;
-  categories?: Category[];
-  onUpdateMobIncome?: (income: number) => Promise<void>;
 }
 
-export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = [], onUpdateMobIncome }) => {
+export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
   const { token } = theme.useToken();
   const screens = useBreakpoint();
   const isDesktop = screens.lg ?? true;
   const isTablet = !isDesktop && (screens.sm ?? false);
   const isMobile = !isDesktop && !isTablet;
-  const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
-  const [incomeSubmitting, setIncomeSubmitting] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth < 768;
@@ -38,36 +32,32 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
     return false;
   });
 
+  // Starting balance = sum of all categories' carry-overs (expected); the paid figure counts paid rows only
   const startingBalance = Number(stats.starting_balance);
-  const totalIncome = stats.defined_income !== undefined ? Number(stats.defined_income) : Number(stats.total_income);
-  
-  // Sum of all categories' monthly_budget to compute Unallocated
-  const totalAllocatedBudget = categories.reduce((sum, cat) => {
-    return sum + (cat.monthly_budget ? Number(cat.monthly_budget) : 0);
-  }, 0);
-  const unallocatedIncome = totalIncome - totalAllocatedBudget;
+  const expectedStartingBalance = Number(stats.expected_starting_balance);
+  const hasUnpaidStarting = Math.abs(startingBalance - expectedStartingBalance) >= 0.01;
+
+  const paidIncome = Number(stats.total_income);
+  const expectedIncome = Number(stats.expected_income);
+  const hasUnpaidIncome = Math.abs(paidIncome - expectedIncome) >= 0.01;
+  const allocated = Number(stats.allocated);
+  const unallocatedIncome = Number(stats.unallocated);
 
   // Paid expenses (is_paid = true)
   const paidExpenses = Math.abs(Number(stats.total_expenses));
   // Unpaid / total expenses (all transactions)
-  const unpaidExpenses = stats.expected_expenses !== undefined
-    ? Math.abs(Number(stats.expected_expenses))
-    : paidExpenses;
+  const unpaidExpenses = Math.abs(Number(stats.expected_expenses));
 
   // Ending balance / remaining funds:
   const paidEndingBalance = Number(stats.ending_balance);
-  const unpaidEndingBalance = stats.expected_ending_balance !== undefined
-    ? Number(stats.expected_ending_balance)
-    : paidEndingBalance;
+  const unpaidEndingBalance = Number(stats.expected_ending_balance);
 
   const hasUnpaidExpenses = Math.abs(paidExpenses - unpaidExpenses) >= 0.01;
   const hasUnpaidRemaining = Math.abs(paidEndingBalance - unpaidEndingBalance) >= 0.01;
 
   // Percentages
   const paidPct = stats.remaining_percentage;
-  const unpaidPct = stats.expected_percentage !== undefined
-    ? stats.expected_percentage
-    : paidPct;
+  const unpaidPct = stats.expected_percentage;
 
   const { getColor } = useStatusColor();
   const primaryBarColor = getColor(paidPct, { preset: 'banner' });
@@ -84,28 +74,14 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
   const baseBarWidth = Math.min(clampedPaidPct, clampedUnpaidPct);
   const diffBarWidth = Math.abs(clampedPaidPct - clampedUnpaidPct);
 
-  // Income allocated vs unallocated
-  const allocatedPct = totalIncome > 0
-    ? Math.max(0, Math.min(100, Math.round((totalAllocatedBudget / totalIncome) * 100)))
+  // Pool (carry-over + income, all rows) split into allocated vs unallocated
+  const poolFunds = allocated + unallocatedIncome;
+  const allocatedPct = poolFunds > 0
+    ? Math.max(0, Math.min(100, Math.round((allocated / poolFunds) * 100)))
     : 0;
-  const unallocatedPct = totalIncome > 0
-    ? Math.max(0, Math.min(100 - allocatedPct, Math.round((Math.max(0, unallocatedIncome) / totalIncome) * 100)))
+  const unallocatedPct = poolFunds > 0
+    ? Math.max(0, Math.min(100 - allocatedPct, Math.round((Math.max(0, unallocatedIncome) / poolFunds) * 100)))
     : 0;
-
-  const handleOpenIncomeModal = () => {
-    setIsIncomeModalOpen(true);
-  };
-
-  const handleSaveIncome = async (values: { income: number }) => {
-    if (!onUpdateMobIncome) return;
-    try {
-      setIncomeSubmitting(true);
-      await onUpdateMobIncome(values.income);
-      setIsIncomeModalOpen(false);
-    } finally {
-      setIncomeSubmitting(false);
-    }
-  };
 
   return (
     <>
@@ -176,13 +152,21 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                     <span>Starting</span>
                   </Space>
                 </div>
-                <div style={{ fontSize: isMobile ? 16 : 20, fontWeight: 600, lineHeight: 1.3 }}>
+                <div style={{ fontSize: isMobile ? 16 : 20, fontWeight: 600, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   <HumanAmount value={startingBalance} />
+                  {hasUnpaidStarting && (
+                    <>
+                      <span style={{ color: token.colorTextQuaternary, margin: '0 4px', fontWeight: 400 }}>
+                        /
+                      </span>
+                      <HumanAmount value={expectedStartingBalance} style={{ opacity: 0.45 }} />
+                    </>
+                  )}
                 </div>
               </div>
               <div style={{ marginTop: isMobile ? 4 : 6 }}>
                 <Text type="secondary" style={{ fontSize: 11 }}>
-                  Carry-over
+                  {hasUnpaidStarting ? 'Carry-over: Paid / Expected' : 'Carry-over'}
                 </Text>
               </div>
             </Col>
@@ -210,21 +194,10 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                   <div style={{ color: token.colorTextDescription, fontSize: isMobile ? 12 : 13 }}>
                     <Space size={4}>
                       <ArrowUpOutlined style={{ color: token.colorSuccess }} />
-                      <span>Total Income</span>
+                      <span>Income</span>
                     </Space>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                    {onUpdateMobIncome && (
-                      <Tooltip title="Define Total Income">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<EditOutlined style={{ fontSize: 11 }} />}
-                          onClick={handleOpenIncomeModal}
-                          style={{ color: token.colorTextSecondary, width: 20, height: 20, padding: 0 }}
-                        />
-                      </Tooltip>
-                    )}
                     {isMobile && (
                       <Tooltip title="Collapse stats">
                         <Button
@@ -250,9 +223,15 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
                   }}
                 >
                   <HumanAmount
-                    value={totalIncome}
+                    value={paidIncome}
                     style={{ color: token.colorSuccess }}
                   />
+                  {hasUnpaidIncome && (
+                    <>
+                      <span style={{ color: token.colorTextQuaternary, fontWeight: 400 }}>/</span>
+                      <HumanAmount value={expectedIncome} style={{ color: token.colorSuccess, opacity: 0.45 }} />
+                    </>
+                  )}
                   {Math.abs(unallocatedIncome) >= 0.01 && (
                     <span
                       style={{
@@ -485,17 +464,6 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats, categories = []
         </Card>
       )}
 
-      {/* Modal to define/update MOB total income */}
-      <EditMonthIncomeModal
-        open={isIncomeModalOpen}
-        initialIncome={totalIncome}
-        confirmLoading={incomeSubmitting}
-        onCancel={() => {
-          if (incomeSubmitting) return;
-          setIsIncomeModalOpen(false);
-        }}
-        onFinish={handleSaveIncome}
-      />
     </>
   );
 };

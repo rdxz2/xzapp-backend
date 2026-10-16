@@ -1,9 +1,8 @@
 import React, { useEffect } from 'react';
-import { Modal, Form, Input, InputNumber, Button, Popconfirm } from 'antd';
+import { Modal, Form, Input, Button, Popconfirm } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { Board } from '../../types';
-import { amountFormatter, amountParser, handleAmountKeyDown } from '../../utils/formatters';
 import type { BoardFormValues } from './CreateBoardModal';
 
 export interface EditBoardModalProps {
@@ -34,11 +33,7 @@ export const EditBoardModal: React.FC<EditBoardModalProps> = ({
 
   useEffect(() => {
     if (open && initialData) {
-      form.setFieldsValue({
-        name: initialData.name,
-        income: initialData.income ? parseFloat(initialData.income) : 0,
-        monthly_budget: initialData.monthly_budget ? parseFloat(initialData.monthly_budget) : 0,
-      });
+      form.setFieldsValue({ name: initialData.name });
     } else if (open) {
       form.resetFields();
     }
@@ -123,21 +118,6 @@ export const EditBoardModal: React.FC<EditBoardModalProps> = ({
           <Input placeholder="e.g. Monthly Budget, Jajan Bulanan" autoFocus />
         </Form.Item>
 
-        <Form.Item
-          name="income"
-          label="Default Monthly Income"
-          extra="Default base income applied to newly generated MOBs in this board."
-        >
-          <InputNumber
-            style={{ width: '100%' }}
-            step={100000}
-            min={0}
-            placeholder="e.g. 5,000,000.00"
-            formatter={amountFormatter}
-            parser={amountParser}
-            onKeyDown={handleAmountKeyDown}
-          />
-        </Form.Item>
       </Form>
     </Modal>
   );

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { Card, Typography, Button, Tooltip, Progress, Popover, Divider, theme } from 'antd';
-import { HolderOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { Card, Typography, Button, Tooltip, Progress, Popover, Divider, Tag, theme } from 'antd';
+import { HolderOutlined, EditOutlined, PlusOutlined, LockOutlined } from '@ant-design/icons';
 import type { Category, Transaction } from '../../types';
 import type { ActiveFormState, EditingTxState } from './types';
 import { TransactionCard } from './TransactionCard';
@@ -31,7 +31,9 @@ interface CategoryColumnProps {
   onCategoryDragLeave: (e: React.DragEvent, categoryId: number) => void;
   onCategoryDrop: (e: React.DragEvent, categoryId: number) => void;
   onOpenEditCategory: (category: Category) => void;
-  onOpenAddForm: (categoryId: number) => void;
+  onOpenAddForm: (categoryId: number, isIncomeCategory?: boolean) => void;
+  /** This MOB's allocations across all spending categories (used by the income column) */
+  allocatedTotal?: number;
   onStartEditTx: (tx: Transaction, categoryId: number) => void;
   onCopyTx: (categoryId: number, tx: Transaction) => void;
   onDeleteTx: (txId: number) => void;
@@ -72,35 +74,34 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   onCancelForm,
   onSubmitEdit,
   onCancelEdit,
+  allocatedTotal = 0,
 }) => {
-  const baseBudget = category.monthly_budget ? Number(category.monthly_budget) : 0;
-  const carryover = category.starting_balance ? Number(category.starting_balance) : 0;
-  // Income transactions (paid and unpaid) raise the quota of a budgeted category, as in the backend
-  const extraIncome = (category.transactions || [])
-    .filter((tx) => Number(tx.amount) > 0)
-    .reduce((acc, tx) => acc + Number(tx.amount), 0);
-  const plannedBudget = baseBudget + carryover;
-  const totalBudget = plannedBudget > 0 ? plannedBudget + extraIncome : 0;
-  const hasExtraIncome = totalBudget > 0 && extraIncome > 0;
+  const transactions = category.transactions || [];
+  const sumAmounts = (predicate: (tx: Transaction) => boolean) =>
+    transactions.filter(predicate).reduce((acc, tx) => acc + Number(tx.amount), 0);
+  const isIncome = category.is_income;
+  const carryover = Number(category.carryover) || 0;
 
-  // Paid spent: only paid transactions
-  const paidSpent = Math.abs(
-    (category.transactions || [])
-      .filter((tx) => Number(tx.amount) < 0 && tx.is_paid)
-      .reduce((acc, tx) => acc + Number(tx.amount), 0)
-  );
-  // Unpaid spent: all expense transactions
-  const unpaidSpent = Math.abs(
-    (category.transactions || [])
-      .filter((tx) => Number(tx.amount) < 0)
-      .reduce((acc, tx) => acc + Number(tx.amount), 0)
-  );
+  // Income column: the pool (carry-over + income) minus this month's allocations is "Unallocated".
+  // Spending column: carry-over + allocations minus expenses is "Remaining". Paid figures are actual,
+  // the bracketed ones include unpaid (planned) rows.
+  const incomeAll = isIncome ? sumAmounts(() => true) : 0;
+  const incomePaid = isIncome ? sumAmounts((tx) => tx.is_paid !== false) : 0;
+  const allocated = isIncome ? allocatedTotal : sumAmounts((tx) => Number(tx.amount) > 0);
+  const spentAll = isIncome ? 0 : Math.abs(sumAmounts((tx) => Number(tx.amount) < 0));
+  const spentPaid = isIncome ? 0 : Math.abs(sumAmounts((tx) => Number(tx.amount) < 0 && tx.is_paid !== false));
 
-  const remainingPaid = totalBudget > 0 ? (totalBudget - paidSpent) : -paidSpent;
-  const remainingUnpaid = totalBudget > 0 ? (totalBudget - unpaidSpent) : -unpaidSpent;
+  const funds = isIncome ? carryover + incomeAll : carryover + allocated;
+  const remainingUnpaid = isIncome ? funds - allocated : funds - spentAll;
+  const remainingPaid = isIncome ? carryover + incomePaid - allocated : funds - spentPaid;
+  const showBalance = Math.abs(funds) >= 0.01 || Math.abs(remainingUnpaid) >= 0.01;
   const hasUnpaid = Math.abs(remainingPaid - remainingUnpaid) >= 0.01;
-  const hasUnpaidSpent = Math.abs(unpaidSpent - paidSpent) >= 0.01;
-  const remainingPct = totalBudget > 0 ? Math.round((Math.max(0, remainingUnpaid) / totalBudget) * 100) : 0;
+  const remainingPct = funds > 0 ? Math.round((Math.max(0, remainingUnpaid) / funds) * 100) : 0;
+
+  // Footer: income received (income column) or money spent (spending column)
+  const footerPaid = isIncome ? incomePaid : spentPaid;
+  const footerAll = isIncome ? incomeAll : spentAll;
+  const hasUnpaidFooter = Math.abs(footerAll - footerPaid) >= 0.01;
 
   const { token } = theme.useToken();
   const { amountMode } = useAmountMode();
@@ -116,95 +117,53 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
     }
   }, [isFormActive, activeCardRef]);
 
-  // Budget breakdown popover content when carryover or extra income exists
-  const budgetBreakdownContent = (
-    <div style={{ minWidth: 230, padding: '2px 0' }}>
-      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Budget Breakdown</div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, fontSize: 12 }}>
-        <Text type="secondary">Budget:</Text>
-        <div style={{ textAlign: 'right' }}>
-          <Text strong style={{ fontSize: 12 }}>
-            <HumanAmount value={baseBudget} underline={false} copyable={false} />
-          </Text>
-          {amountMode === 'compact' && (
-            <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
-              ({formatCurrency(baseBudget)})
-            </span>
-          )}
-        </div>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: hasExtraIncome ? 4 : 6, fontSize: 12 }}>
-        <Text type="secondary">Carryover:</Text>
-        <div style={{ textAlign: 'right' }}>
-          <Text strong style={{ fontSize: 12, color: carryover > 0 ? token.colorSuccess : undefined }}>
-            <HumanAmount value={carryover} prefix={carryover > 0 ? '+' : ''} underline={false} copyable={false} />
-          </Text>
-          {amountMode === 'compact' && (
-            <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
-              ({formatCurrency(carryover)})
-            </span>
-          )}
-        </div>
-      </div>
-      {hasExtraIncome && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
-          <Text type="secondary">Extra income:</Text>
-          <div style={{ textAlign: 'right' }}>
-            <Text strong style={{ fontSize: 12, color: token.colorSuccess }}>
-              <HumanAmount value={extraIncome} prefix="+" underline={false} copyable={false} />
-            </Text>
-            {amountMode === 'compact' && (
-              <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
-                ({formatCurrency(extraIncome)})
-              </span>
-            )}
-          </div>
-        </div>
+  const breakdownRows: { label: string; value: number }[] = isIncome
+    ? [
+        { label: 'Carry-over', value: carryover },
+        { label: 'Income', value: incomeAll },
+        { label: 'Allocated', value: -allocated },
+      ]
+    : [
+        { label: 'Carry-over', value: carryover },
+        { label: 'Allocated', value: allocated },
+      ];
+
+  const renderBreakdownAmount = (value: number, color?: string) => (
+    <div style={{ textAlign: 'right' }}>
+      <Text strong style={{ fontSize: 12, color }}>
+        <HumanAmount value={value} prefix={value > 0 ? '+' : ''} underline={false} copyable={false} />
+      </Text>
+      {amountMode === 'compact' && (
+        <span style={{ fontSize: 11, color: token.colorTextTertiary, marginLeft: 4 }}>
+          ({formatCurrency(value)})
+        </span>
       )}
+    </div>
+  );
+
+  // Hover breakdown of where the column's funds come from (all rows, paid and unpaid)
+  const breakdownContent = (
+    <div style={{ minWidth: 230, padding: '2px 0' }}>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>{isIncome ? 'Income Pool' : 'Funds'}</div>
+      {breakdownRows.map((row) => (
+        <div
+          key={row.label}
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, fontSize: 12 }}
+        >
+          <Text type="secondary">{row.label}:</Text>
+          {renderBreakdownAmount(row.value, row.value < 0 ? token.colorError : row.value > 0 ? token.colorSuccess : undefined)}
+        </div>
+      ))}
       <Divider style={{ margin: '6px 0' }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-        <Text strong>Total:</Text>
-        <div style={{ textAlign: 'right' }}>
-          <Text strong style={{ fontSize: 12, color: token.colorPrimary }}>
-            <HumanAmount value={totalBudget} underline={false} copyable={false} />
-          </Text>
-          {amountMode === 'compact' && (
-            <span style={{ fontSize: 11, color: token.colorTextSecondary, marginLeft: 4 }}>
-              ({formatCurrency(totalBudget)})
-            </span>
-          )}
-        </div>
+        <Text strong>{isIncome ? 'Unallocated:' : 'Total funds:'}</Text>
+        {renderBreakdownAmount(isIncome ? remainingUnpaid : funds, token.colorPrimary)}
       </div>
     </div>
   );
 
-  const renderTotalBudget = () => {
-    if (carryover > 0 || hasExtraIncome) {
-      return (
-        <Popover
-          content={budgetBreakdownContent}
-          trigger="hover"
-          placement="bottomRight"
-        >
-          <span style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
-            <HumanAmount
-              value={totalBudget}
-              style={{ fontSize: 11 }}
-            />
-          </span>
-        </Popover>
-      );
-    }
-    return (
-      <HumanAmount
-        value={totalBudget}
-        style={{ fontSize: 11 }}
-      />
-    );
-  };
-
   // Sort transactions by date asc, creation date asc, id asc
-  const sortedTransactions = [...(category.transactions || [])].sort((a, b) => {
+  const sortedTransactions = [...transactions].sort((a, b) => {
     const dateDiff = a.date.localeCompare(b.date);
     if (dateDiff !== 0) return dateDiff;
     const createdDiff = (a.created_at || '').localeCompare(b.created_at || '');
@@ -238,6 +197,8 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
         maxHeight: columnHeight,
         opacity: isCatDragged ? 0.35 : 1,
         outline: isCatDropTarget ? `2px dashed ${token.colorPrimary}` : 'none',
+        // The default income column is marked with a success-colored top edge
+        borderTop: isIncome ? `3px solid ${token.colorSuccess}` : undefined,
         outlineOffset: 2,
         transition: 'opacity 0.2s ease, outline 0.15s ease',
       }}
@@ -289,6 +250,13 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                   {category.name}
                 </Text>
               </Tooltip>
+              {isIncome && (
+                <Tooltip title="Default income column: holds this board's income and cannot be deleted">
+                  <Tag icon={<LockOutlined />} color="success" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                    Default
+                  </Tag>
+                </Tooltip>
+              )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <Tooltip title="Add transaction">
@@ -299,7 +267,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                   disabled={!!isFormActive}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onOpenAddForm(category.id);
+                    onOpenAddForm(category.id, isIncome);
                   }}
                   style={{ height: 22, fontSize: 12 }}
                 >
@@ -321,11 +289,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
             </div>
           </div>
 
-          {totalBudget > 0 && (
+          {showBalance && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
                 <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  Remaining:{' '}
+                  {isIncome ? 'Unallocated' : 'Remaining'}:{' '}
                   <HumanAmount
                     value={remainingPaid}
                     strong
@@ -346,7 +314,11 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                     />
                   )}
                   {' / '}
-                  {renderTotalBudget()}
+                  <Popover content={breakdownContent} trigger="hover" placement="bottomRight">
+                    <span style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+                      <HumanAmount value={funds} style={{ fontSize: 11 }} />
+                    </span>
+                  </Popover>
                 </Text>
                 <Text
                   style={{
@@ -389,6 +361,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
             <TransactionAddCard
               cardRef={activeCardRef}
               activeForm={activeForm}
+              isIncomeCategory={isIncome}
               submitting={submittingForm}
               onFieldChange={onActiveFormFieldChange}
               onSubmit={onSubmitForm}
@@ -430,6 +403,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                     key={`edit-${tx.id}`}
                     cardRef={activeCardRef}
                     editingTx={editingTx}
+                    isIncomeCategory={isIncome}
                     submitting={submittingEdit}
                     onFieldChange={onEditingTxFieldChange}
                     onSubmit={onSubmitEdit}
@@ -493,21 +467,21 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
             fontWeight: 600,
           }}
         >
-          Grand total:
+          {isIncome ? 'Total income:' : 'Spent:'}
         </Text>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <HumanAmount
-            value={paidSpent}
+            value={footerPaid}
             strong
-            style={{ color: token.colorError, fontSize: 13 }}
+            style={{ color: isIncome ? token.colorSuccess : token.colorError, fontSize: 13 }}
           />
-          {hasUnpaidSpent && (
+          {hasUnpaidFooter && (
             <HumanAmount
-              value={unpaidSpent}
+              value={footerAll}
               prefix="("
               suffix=")"
               strong
-              style={{ color: token.colorError, opacity: 0.5, marginLeft: 4, fontSize: 13 }}
+              style={{ color: isIncome ? token.colorSuccess : token.colorError, opacity: 0.5, marginLeft: 4, fontSize: 13 }}
             />
           )}
         </div>

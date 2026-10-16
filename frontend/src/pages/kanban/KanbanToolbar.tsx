@@ -18,12 +18,14 @@ import { useAmountMode } from '../../hooks/useAmountMode';
 
 const { Text } = Typography;
 
+// Income goes to the board's income category; positive rows elsewhere are allocations from it
 const SAMPLE_CSV =
-  'mob_date,trx_date,category,name,amount,note\n' +
-  '2026-10,2026-10-01,Groceries,Supermarket,-150000,Weekly groceries\n' +
-  '2026-10,2026-10-02,Salary,Monthly Paycheck,10000000,October Salary\n' +
-  '2026-10,2026-10-03,Groceries,Refund,20000,Returned damaged item\n' +
-  '2026-10,2026-10-04,Utilities,Electric Bill,-350000,PLN electricity\n';
+  'mob_date,trx_date,category,name,amount,note,is_paid\n' +
+  '2026-10,2026-10-25,Income,Monthly Paycheck,10000000,October Salary,true\n' +
+  '2026-10,2026-10-01,Groceries,Groceries budget,2000000,,true\n' +
+  '2026-10,2026-10-03,Groceries,Supermarket,-150000,Weekly groceries,true\n' +
+  '2026-10,2026-10-01,Utilities,Utilities budget,500000,,true\n' +
+  '2026-10,2026-10-20,Utilities,Electric Bill,-350000,PLN electricity,false\n';
 
 const downloadBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);

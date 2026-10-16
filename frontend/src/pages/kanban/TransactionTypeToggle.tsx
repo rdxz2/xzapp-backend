@@ -7,10 +7,12 @@ type TransactionType = ActiveFormState['type'];
 interface TransactionTypeToggleProps {
   value: TransactionType;
   onChange: (value: TransactionType) => void;
+  /** In the income column a positive row is income; in a spending column it is an allocation from the pool */
+  isIncomeCategory?: boolean;
 }
 
-/** Expense/Income switch; the selected option is filled red (expense) or green (income). */
-export const TransactionTypeToggle: React.FC<TransactionTypeToggleProps> = ({ value, onChange }) => {
+/** Expense/Income (or Expense/Allocate) switch; the selected option is filled red (expense) or green (positive). */
+export const TransactionTypeToggle: React.FC<TransactionTypeToggleProps> = ({ value, onChange, isIncomeCategory = false }) => {
   const { token } = theme.useToken();
 
   return (
@@ -29,8 +31,8 @@ export const TransactionTypeToggle: React.FC<TransactionTypeToggleProps> = ({ va
         value={value}
         onChange={onChange}
         options={[
-          { label: 'Expense', value: 'expense' },
-          { label: 'Income', value: 'income' },
+          { label: isIncomeCategory ? 'Deduction' : 'Expense', value: 'expense' },
+          { label: isIncomeCategory ? 'Income' : 'Allocate', value: 'income' },
         ]}
       />
     </ConfigProvider>

@@ -108,13 +108,14 @@ def calculate_insights(
                 all_max_date = e_date
 
     tx_qs = Transaction.objects.filter(
-        category__mob__board__in=boards,
-        category__mob__mob_str__in=mob_list
-    ).select_related('category', 'category__mob', 'category__mob__board')
+        mob__board__in=boards,
+        mob__mob_str__in=mob_list
+    ).select_related('category', 'mob', 'mob__board')
 
     transactions = list(tx_qs)
 
-    # Base MOB incomes for each (board, mob)
+    # Income = rows of the income category; expenses = negative rows of spending categories;
+    # budget = allocations (positive rows of spending categories), which are not income.
     mob_trends_map = {}
     bucket_totals = {
         b.id: {
@@ -122,32 +123,27 @@ def calculate_insights(
             'board_name': b.name,
             'income': Decimal('0.00'),
             'expenses': Decimal('0.00'),
-            'budget': b.monthly_budget * Decimal(len(mob_list)),
+            'budget': Decimal('0.00'),
         } for b in boards
     }
 
     for m in mob_list:
-        trend_item = {
+        mob_trends_map[m] = {
             'mob': m,
             'income': Decimal('0.00'),
             'expenses': Decimal('0.00'),
             'net': Decimal('0.00'),
-            'by_bucket': {}
+            'by_bucket': {
+                b.id: {
+                    'board_id': b.id,
+                    'board_name': b.name,
+                    'income': Decimal('0.00'),
+                    'expenses': Decimal('0.00'),
+                    'net': Decimal('0.00'),
+                    'budget': Decimal('0.00'),
+                } for b in boards
+            },
         }
-        for b in boards:
-            m_obj = existing_mobs.get((b.id, m))
-            b_income = m_obj.income if m_obj else b.income
-            trend_item['income'] += b_income
-            trend_item['by_bucket'][b.id] = {
-                'board_id': b.id,
-                'board_name': b.name,
-                'income': b_income,
-                'expenses': Decimal('0.00'),
-                'net': Decimal('0.00'),
-                'budget': b.monthly_budget,
-            }
-            bucket_totals[b.id]['income'] += b_income
-        mob_trends_map[m] = trend_item
 
     category_totals = {}
     weekly_map = {}
@@ -155,44 +151,52 @@ def calculate_insights(
     daily_pace_map = {}
 
     for tx in transactions:
-        tx_board = tx.category.mob.board
+        tx_board = tx.mob.board
         b_id = tx_board.id
         tx_date = tx.date
         amt = tx.amount
+        kind = tx.kind
 
-        matched_mob = tx.category.mob.mob_str
+        matched_mob = tx.mob.mob_str
         if matched_mob not in mob_trends_map:
             continue
+        mob_bucket = mob_trends_map[matched_mob]['by_bucket'][b_id]
 
-        if amt > 0:
+        if kind == 'income':
             mob_trends_map[matched_mob]['income'] += amt
-            mob_trends_map[matched_mob]['by_bucket'][b_id]['income'] += amt
+            mob_bucket['income'] += amt
             bucket_totals[b_id]['income'] += amt
-        else:
+        elif kind == 'expense':
             abs_exp = abs(amt)
             mob_trends_map[matched_mob]['expenses'] += abs_exp
-            mob_trends_map[matched_mob]['by_bucket'][b_id]['expenses'] += abs_exp
+            mob_bucket['expenses'] += abs_exp
             bucket_totals[b_id]['expenses'] += abs_exp
+        else:
+            mob_bucket['budget'] += amt
+            bucket_totals[b_id]['budget'] += amt
 
-        # Aggregate categories by (board_id, category_name)
-        cat_name = tx.category.name
-        cat_key = f"{b_id}_{cat_name}"
+        cat_key = tx.category_id
         if cat_key not in category_totals:
             category_totals[cat_key] = {
-                'category_id': tx.category.id,
-                'category_name': cat_name,
+                'category_id': tx.category_id,
+                'category_name': tx.category.name,
                 'board_id': b_id,
                 'board_name': tx_board.name,
                 'income': Decimal('0.00'),
                 'expenses': Decimal('0.00'),
-                'budget': (tx.category.monthly_budget + tx.category.starting_balance) * Decimal(len(mob_list)),
+                'budget': Decimal('0.00'),
                 'tx_count': 0,
             }
-        if amt > 0:
+        if kind == 'income':
             category_totals[cat_key]['income'] += amt
-        else:
+        elif kind == 'expense':
             category_totals[cat_key]['expenses'] += abs(amt)
+        else:
+            category_totals[cat_key]['budget'] += amt
         category_totals[cat_key]['tx_count'] += 1
+
+        if kind == 'allocation':
+            continue
 
         week_start = tx_date - timedelta(days=tx_date.weekday())
         week_key = week_start.isoformat()
@@ -204,13 +208,13 @@ def calculate_insights(
                 'income': Decimal('0.00'),
                 'by_bucket': {b.name: Decimal('0.00') for b in boards},
             }
-        if amt < 0:
+        if kind == 'expense':
             weekly_map[week_key]['expenses'] += abs(amt)
             weekly_map[week_key]['by_bucket'][tx_board.name] += abs(amt)
         else:
             weekly_map[week_key]['income'] += amt
 
-        if matched_mob == target_mob_for_pace and amt < 0:
+        if matched_mob == target_mob_for_pace and kind == 'expense':
             day_offset = tx_date.day
             if day_offset not in daily_pace_map:
                 daily_pace_map[day_offset] = {
@@ -219,10 +223,6 @@ def calculate_insights(
                     'expenses': Decimal('0.00'),
                 }
             daily_pace_map[day_offset]['expenses'] += abs(amt)
-
-        mob_trends = []
-        overall_income = Decimal('0.00')
-        overall_expenses = Decimal('0.00')
 
     mob_trends = []
     overall_income = Decimal('0.00')
@@ -303,10 +303,10 @@ def calculate_insights(
 
     overall_net = overall_income - overall_expenses
     savings_rate = float((overall_net / overall_income) * 100) if overall_income > 0 else 0.0
-    total_monthly_budget = sum([b.monthly_budget for b in boards]) * Decimal(len(mob_list))
+    total_monthly_budget = sum((b['budget'] for b in bucket_totals.values()), Decimal('0.00'))
     budget_util_pct = float((overall_expenses / total_monthly_budget) * 100) if total_monthly_budget > 0 else 0.0
 
-    top_txs = [tx for tx in transactions if tx.amount < 0]
+    top_txs = [tx for tx in transactions if tx.kind == 'expense']
     top_txs.sort(key=lambda x: x.amount)
     top_expenses_data = [
         {
@@ -315,7 +315,7 @@ def calculate_insights(
             'amount': float(abs(tx.amount)),
             'date': tx.date.isoformat(),
             'category_name': tx.category.name,
-            'board_name': tx.category.mob.board.name,
+            'board_name': tx.mob.board.name,
             'note': tx.note,
         } for tx in top_txs[:10]
     ]
