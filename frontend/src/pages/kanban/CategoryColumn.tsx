@@ -376,16 +376,25 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
           </div>
         )}
 
-        {/* Transaction cards grouped under one header per date, ordered by date asc, creation date asc */}
+        {/* One card per date (date on top), transactions listed as rows inside, ordered by date asc, creation date asc */}
         {transactionGroups.map((group) => (
-          <div key={group.date} style={{ marginBottom: 4 }}>
+          <Card
+            key={group.date}
+            size="small"
+            style={{
+              marginBottom: 8,
+              background: token.colorBgContainer,
+              border: `1px solid ${token.colorBorderSecondary}`,
+            }}
+            styles={{ body: { padding: '6px 8px' } }}
+          >
             <Text
               type="secondary"
               style={{
                 fontSize: 11,
                 fontWeight: 600,
                 display: 'block',
-                marginBottom: 4,
+                marginBottom: 2,
                 lineHeight: '14px',
               }}
             >
@@ -420,7 +429,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                 />
               );
             })}
-          </div>
+          </Card>
         ))}
 
         {sortedTransactions.length === 0 && !isFormActive && (

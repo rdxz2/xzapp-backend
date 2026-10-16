@@ -48,8 +48,8 @@ frontend/
         └── kanban/
             ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
             ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
-            ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, budget progress, drag handle), scrollable list grouped under one header per date, pinned grand-total footer
-            ├── TransactionCard.tsx     # Transaction item card: name, note, amount, paid badge, context menu (date comes from the column's date header)
+            ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, budget progress, drag handle), scrollable list with one card per date (date on top, transaction rows inside), pinned grand-total footer
+            ├── TransactionCard.tsx     # Transaction row inside a date-group card (no card of its own): name, note, amount, paid badge, context menu
             ├── TransactionAddCard.tsx  # In-place inline transaction creation card (with auto-opened DatePicker)
             ├── TransactionEditCard.tsx # In-place inline transaction editor card
             ├── CreateCategoryModal.tsx # Create category with Enter submit & unallocated balance
@@ -79,8 +79,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Category Grand Total Footer** | `src/pages/kanban/CategoryColumn.tsx` | Bottom of the column body, outside the scroll area (always visible) | `Grand total: <Paid> (<Unpaid>)` of expenses; the unpaid part is hidden when there are no unpaid expenses |
 | **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | Inline card with inputs for date (auto-opened DatePicker), name, amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
 | **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline card with inputs to edit date, name, amount, and note directly |
-| **Transaction Item Card** | `src/pages/kanban/TransactionCard.tsx` | Item card | Card with name, note, amount, paid badge; no date of its own |
-| **Transaction Date Group Header** | `src/pages/kanban/CategoryColumn.tsx` | `transactionGroups` in the scrollable list | Sorted transactions grouped by `date`; one `YYYY-MM-DD` secondary header per date above that date's cards |
+| **Transaction Item Row** | `src/pages/kanban/TransactionCard.tsx` | Row inside a date-group card | Plain row (no card) with name, note, amount, paid badge, hover highlight, no separator lines; no date of its own |
+| **Transaction Date Group Card** | `src/pages/kanban/CategoryColumn.tsx` | `transactionGroups` in the scrollable list | Sorted transactions grouped by `date`; one small card per date with the `YYYY-MM-DD` date on top and that date's transaction rows below; an edited transaction is replaced in place by `TransactionEditCard` |
 | **Transaction Context Menu (Right Click)** | `src/pages/kanban/TransactionCard.tsx` | Dropdown menu | Actions: "Mark as Paid" / "Mark as Unpaid", "Copy transaction", "Delete transaction" |
 | **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | `<HumanAmount alwaysFull>` with `formatTransactionAmount()` as `fullText`: always the full amount regardless of the amount mode, click-to-copy; expenses colored by `getExpenseShadeColor()` using the Settings min/max, positive amounts use the error token |
 | **Settings Page / Gear Icon** | `src/pages/Settings.tsx`, gear in `src/App.tsx` sidebar user section | `/settings` | Expense shading min/max (max must exceed min), live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |

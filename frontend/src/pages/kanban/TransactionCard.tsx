@@ -1,5 +1,5 @@
-import React from 'react';
-import { Card, Typography, Dropdown, Button, theme } from 'antd';
+import React, { useState } from 'react';
+import { Typography, Dropdown, Button, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@ant-design/icons';
 import type { Transaction } from '../../types';
@@ -27,6 +27,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
   onTogglePaid,
 }) => {
   const { token } = theme.useToken();
+  const [hovered, setHovered] = useState(false);
   const { settings } = useSettings();
   const amount = Number(tx.amount);
   const isPaid = tx.is_paid !== false; // defaults to true
@@ -58,17 +59,17 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
 
   return (
     <Dropdown menu={{ items: menuItems }} trigger={['contextMenu']}>
-      <Card
-        size="small"
+      <div
         onClick={onClick}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
         style={{
-          marginBottom: 6,
-          background: token.colorBgContainer,
-          border: `1px solid ${token.colorBorderSecondary}`,
+          padding: '6px 4px',
+          borderRadius: token.borderRadiusSM,
+          background: hovered ? token.colorFillTertiary : undefined,
           cursor: 'pointer',
-          transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
+          transition: 'background 0.2s ease',
         }}
-        styles={{ body: { padding: '6px 8px' } }}
       >
         <div
           style={{
@@ -146,7 +147,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             </Dropdown>
           </div>
         </div>
-      </Card>
+      </div>
     </Dropdown>
   );
 };
