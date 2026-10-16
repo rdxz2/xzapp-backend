@@ -46,7 +46,7 @@ frontend/
         ├── Dashboard.tsx       # Analytics & insights dashboard (time scope, budget utilization, trends, breakdowns)
         ├── Settings.tsx        # Settings page: separate expense and income shading min/max, each with a live preview
         └── kanban/
-            ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
+            ├── KanbanToolbar.tsx       # Control Panel: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
             ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
             ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, Remaining/Unallocated progress, drag handle), scrollable list with one card per date (date on top, transaction rows inside), pinned Spent/Total income footer
             ├── TransactionCard.tsx     # Transaction row inside a date-group card (no card of its own): name, note, amount, paid badge, context menu
@@ -92,20 +92,21 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Add Category Button** | `src/pages/Kanban.tsx` (desktop), `src/pages/kanban/MobileCategoryView.tsx` (mobile pill) | Right end of columns / end of pill bar | Dashed button opening Create Category modal for the board |
 | **Stats / Insights Banner** | `src/pages/kanban/StatsBanner.tsx` | `<StatsBanner stats>` | 4 cards, each `<Paid> / <Expected>` when they differ: Starting (carry-over; expected = sum of category carry-overs), Income (`(<unallocated> unalloc)` and an allocated vs unallocated bar of the pool), Expenses, Remaining with percentage bar. Income is entered as rows in the income column, not edited here |
 | **Truncated / Human Amount Display** | `src/components/HumanAmount.tsx` | `<HumanAmount>` | All amounts (transaction cards pass `alwaysFull`). Compact mode: abbreviated (`formatHumanAmount`, e.g. `1.5 Mio`) with full amount tooltip (`formatCurrency`); full mode: `formatCurrency` with a "Click to copy" tooltip. Dashed underline affordance and click-to-copy of the full amount in both modes |
+| **Control Panel** | `src/pages/kanban/KanbanToolbar.tsx` | `<KanbanToolbar>` (top card of the Kanban page) | The card holding board selection (`boardSelector`: `Space.Compact` group of board `Select`, edit button, create button) and MOB selection (`mobNavigator`), plus the amount mode switch and CSV import/export |
 | **Compact / Full Amount Switch** | `src/pages/kanban/KanbanToolbar.tsx` | `amountModeToggle` (desktop: left of Import; mobile: row 1 before "...") | `1.2K` / `1,234` switch calling `setAmountMode` from `useAmountMode()`; applies app-wide to `HumanAmount` |
 | **Expected vs Paid Stats Display** | `src/pages/kanban/StatsBanner.tsx` | Banner metrics | Expected figures include unpaid (planned) rows |
-| **MOB Period Navigator (Prev / Next Month)** | `src/pages/kanban/KanbanToolbar.tsx` | `mobNavigator` | Prev/Next buttons, month DatePicker and "Current" button updating `selectedMob` |
+| **MOB Period Navigator (Prev / Next Month)** | `src/pages/kanban/KanbanToolbar.tsx` | `mobNavigator` (Control Panel) | `Space.Compact` group: Prev button, month DatePicker, "Current" button, Next button, updating `selectedMob` |
 | **Missing MOB Creation Prompt** | `src/pages/kanban/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize a new period; the previous month's income and allocation rows are copied in as unpaid. Cancel returns to the last loaded month of the same board; with none, the board area shows "This month isn't yet created." |
 | **Sidebar (Sider)** | `src/App.tsx` | `<Sider>` | Navigation menu (Kanban vs Dashboard), Board list, Add Board button, Dark mode toggle |
 | **Dashboard Page** | `src/pages/Dashboard.tsx` | `<Dashboard>` | Multi-board selector, single MOB / range scope picker, summary cards, trend charts (Column, Pie, Line), category table with Allocated (allocation rows) vs expenses |
-| **CSV Import & Export Buttons** | `src/pages/kanban/KanbanToolbar.tsx` | Right side (desktop) / "..." menu (mobile) | Import, sample CSV download (`SAMPLE_CSV`, with `is_paid` and an Income row), export via `importBoardCsv` / `exportBoardCsv` |
+| **CSV Import & Export Buttons** | `src/pages/kanban/KanbanToolbar.tsx` | Control Panel right side (desktop) / "..." menu (mobile) | Import, sample CSV download (`SAMPLE_CSV`, with `is_paid` and an Income row), export via `importBoardCsv` / `exportBoardCsv` |
 
 ---
 
 ## 4. Responsive / Mobile Behavior
 - `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
 - `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks. The root `ConfigProvider` caps every `Tooltip`, `Popover` and `Popconfirm` at `calc(100vw - 32px)` so they wrap instead of overflowing the screen.
-- `KanbanToolbar`: controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
+- Control Panel (`KanbanToolbar`): controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
 - `MobileCategoryView`: one category at a time, sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (420px each) with drag reorder.
 
 ---

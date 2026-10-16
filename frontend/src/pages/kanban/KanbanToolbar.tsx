@@ -142,15 +142,23 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
     },
   ];
 
-  const boardButtons = (
-    <>
-      <Tooltip title="Create new board">
-        <Button size={size} icon={<PlusOutlined />} onClick={onCreateBoard} />
-      </Tooltip>
+  // Board selector, edit and create joined into one button group
+  const boardSelector = (
+    <Space.Compact size={size} block={isMobile} style={isMobile ? { flex: 1, minWidth: 0 } : undefined}>
+      <Select
+        style={isMobile ? { flex: 1, minWidth: 0 } : { minWidth: 160 }}
+        value={selectedBoardId}
+        onChange={(val) => setSelectedBoardId(val)}
+        placeholder="Select board"
+        options={boardOptions}
+      />
       <Tooltip title="Edit board settings">
-        <Button size={size} icon={<EditOutlined />} disabled={!selectedBoardId} onClick={onEditBoard} />
+        <Button icon={<EditOutlined />} disabled={!selectedBoardId} onClick={onEditBoard} aria-label="Edit board" />
       </Tooltip>
-    </>
+      <Tooltip title="Create new board">
+        <Button icon={<PlusOutlined />} onClick={onCreateBoard} aria-label="Create board" />
+      </Tooltip>
+    </Space.Compact>
   );
 
   const amountModeToggle = (
@@ -166,11 +174,11 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
     </Tooltip>
   );
 
+  // MOB navigator joined into one button group
   const mobNavigator = (
-    <>
-      <Button size={size} icon={<LeftOutlined />} onClick={() => shiftMob(-1)} aria-label="Previous Month" />
+    <Space.Compact size={size} block={isMobile}>
+      <Button icon={<LeftOutlined />} onClick={() => shiftMob(-1)} aria-label="Previous Month" />
       <DatePicker
-        size={size}
         picker="month"
         value={dayjs(selectedMob, 'YYYY-MM')}
         onChange={(date) => {
@@ -180,11 +188,11 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
         allowClear={false}
         style={isMobile ? { flex: 1, minWidth: 0, textAlign: 'center' } : { width: 130, textAlign: 'center' }}
       />
-      <Button size={size} disabled={selectedMob === currentMob} onClick={() => setSelectedMob(currentMob)}>
+      <Button disabled={selectedMob === currentMob} onClick={() => setSelectedMob(currentMob)}>
         Current
       </Button>
-      <Button size={size} icon={<RightOutlined />} onClick={() => shiftMob(1)} aria-label="Next Month" />
-    </>
+      <Button icon={<RightOutlined />} onClick={() => shiftMob(1)} aria-label="Next Month" />
+    </Space.Compact>
   );
 
   return (
@@ -209,17 +217,9 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
 
       {isMobile ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-          {/* Row 1: board selector, create/edit, CSV menu */}
+          {/* Row 1: board selector group, amount switch, CSV menu */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
-            <Select
-              size="small"
-              style={{ flex: 1, minWidth: 0 }}
-              value={selectedBoardId}
-              onChange={(val) => setSelectedBoardId(val)}
-              placeholder="Select board"
-              options={boardOptions}
-            />
-            {boardButtons}
+            {boardSelector}
             {amountModeToggle}
             <Dropdown
               menu={{
@@ -241,7 +241,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
           </div>
 
           {/* Row 2: MOB navigator */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>{mobNavigator}</div>
+          {mobNavigator}
         </div>
       ) : (
         <div
@@ -259,14 +259,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
               <Text strong style={{ fontSize: 13 }}>
                 Board:
               </Text>
-              <Select
-                style={{ minWidth: 160 }}
-                value={selectedBoardId}
-                onChange={(val) => setSelectedBoardId(val)}
-                placeholder="Select board"
-                options={boardOptions}
-              />
-              {boardButtons}
+              {boardSelector}
             </Space>
 
             <div style={{ width: 1, height: 24, background: token.colorSplit }} />

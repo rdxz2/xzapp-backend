@@ -13,12 +13,13 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
   - MOB period switcher with auto-generation and prompt confirmations.
   - Income column (the month's income pool) and spending columns funded by allocation rows, each with carry-over.
   - Stats banner displaying paid balance, expected forecast and unallocated income.
-  - Toolbar switch between compact (`1.5 Mio`) and full amounts, remembered per device; hover/click any amount to copy the full value.
+  - Control Panel (top card) for board and MOB selection.
+  - Control Panel switch between compact (`1.5 Mio`) and full amounts, remembered per device; hover/click any amount to copy the full value.
 - **Insights Dashboard (`/dashboard`)**:
   - Multi-board filtering and time scope options (single MOB vs range).
   - Visualization charts powered by `@ant-design/plots` (spending trends, category distribution, cumulative cycle pace).
   - Category table comparing expenses with allocations.
-- **CSV Import & Export**: One-click import and export directly from the header toolbar.
+- **CSV Import & Export**: One-click import and export directly from the Control Panel.
 - **Settings (`/settings`)**: Gear icon in the sidebar user section; configure separate min/max ranges for expense (red) and income (green) amount shading (auto-saved to the backend).
 
 ## Directory Structure
