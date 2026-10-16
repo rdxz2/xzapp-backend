@@ -212,7 +212,7 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
     return {
         'success': True,
         'count': len(created_transactions),
-        'message': f'Successfully imported {len(created_transactions)} transactions.',
+        'message': f'Imported {len(created_transactions)} transactions.',
     }, None, 201
 
 
@@ -336,5 +336,5 @@ def import_category_csv(category: Category, file_obj) -> Tuple[Optional[Dict[str
     return {
         'success': True,
         'count': len(created_transactions),
-        'message': f'Successfully imported {len(created_transactions)} transactions.',
+        'message': f'Imported {len(created_transactions)} transactions.',
     }, None, 201

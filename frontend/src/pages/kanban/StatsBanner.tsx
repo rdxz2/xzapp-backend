@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Row, Col, Typography, Space, Button, Tooltip, theme, Grid } from 'antd';
+import { Card, Row, Col, Typography, Space, Button, theme, Grid } from 'antd';
 import {
   ArrowUpOutlined,
   ArrowDownOutlined,
@@ -104,16 +104,14 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
               <HumanAmount value={paidEndingBalance} style={{ color: primaryBarColor, fontWeight: 600 }} />
               <Text strong style={{ color: primaryBarColor, fontSize: 12 }}>({paidPct}%)</Text>
             </div>
-            <Tooltip title="Expand monthly stats">
-              <Button
-                type="text"
-                size="small"
-                icon={<DownOutlined style={{ fontSize: 12 }} />}
-                onClick={() => setIsCollapsed(false)}
-                aria-label="Expand stats banner"
-                style={{ width: 22, height: 22, padding: 0 }}
-              />
-            </Tooltip>
+            <Button
+              type="text"
+              size="small"
+              icon={<DownOutlined style={{ fontSize: 12 }} />}
+              onClick={() => setIsCollapsed(false)}
+              aria-label="Show stats"
+              style={{ width: 22, height: 22, padding: 0 }}
+            />
           </div>
         </Card>
       ) : (
@@ -199,15 +197,14 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                     {isMobile && (
-                      <Tooltip title="Collapse stats">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<UpOutlined style={{ fontSize: 11 }} />}
-                          onClick={() => setIsCollapsed(true)}
-                          style={{ color: token.colorTextSecondary, width: 20, height: 20, padding: 0 }}
-                        />
-                      </Tooltip>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<UpOutlined style={{ fontSize: 11 }} />}
+                        onClick={() => setIsCollapsed(true)}
+                        aria-label="Hide stats"
+                        style={{ color: token.colorTextSecondary, width: 20, height: 20, padding: 0 }}
+                      />
                     )}
                   </div>
                 </div>
@@ -248,7 +245,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({ stats }) => {
                           fontWeight: 500,
                           color: unallocatedIncome < 0 ? token.colorError : token.colorTextSecondary,
                         }}
-                      /> unalloc)
+                      /> unallocated)
                     </span>
                   )}
                 </div>

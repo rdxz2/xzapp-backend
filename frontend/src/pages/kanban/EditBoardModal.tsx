@@ -66,7 +66,7 @@ export const EditBoardModal: React.FC<EditBoardModalProps> = ({
           {onDelete ? (
             <Popconfirm
               title="Delete board?"
-              description="All months, categories, and transactions in this board will be permanently deleted."
+              description="Everything in this board will be deleted. This can't be undone."
               onConfirm={onDelete}
               okText="Yes"
               cancelText="No"

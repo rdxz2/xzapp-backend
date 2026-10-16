@@ -80,12 +80,12 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
 
   const downloadSampleCsv = () => {
     downloadBlob(new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8;' }), 'sample_transactions.csv');
-    message.success('Downloaded sample CSV template');
+    message.success('Sample CSV downloaded');
   };
 
   const handleExport = async () => {
     if (!selectedBoardId) {
-      message.warning('Please select a board before exporting');
+      message.warning('Select a board first');
       return;
     }
     setExportLoading(true);
@@ -95,7 +95,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
       const boardName = boards.find((b) => b.id === selectedBoardId)?.name || 'board';
       const boardSlug = boardName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
       downloadBlob(blob, `${boardSlug}_transactions.csv`);
-      message.success('Transactions exported successfully');
+      message.success('Transactions exported');
     } catch (err: unknown) {
       console.error(err);
       message.error('Failed to export transactions');
@@ -107,13 +107,13 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
 
   const handleImport = async (file: File) => {
     if (!selectedBoardId) {
-      message.warning('Please select a board before importing');
+      message.warning('Select a board first');
       return;
     }
     setImportLoading(true);
     try {
       const res = await importBoardCsv(selectedBoardId, file);
-      message.success(res.message || `Successfully imported ${res.count} transactions!`);
+      message.success(res.message || `Imported ${res.count} transactions`);
       await onImported();
     } catch (err: unknown) {
       console.error(err);
@@ -136,7 +136,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
     {
       key: 'export-transactions',
       icon: <DownloadOutlined />,
-      label: 'Export All Transactions',
+      label: 'Export CSV',
       disabled: !selectedBoardId || exportLoading,
       onClick: handleExport,
     },
@@ -152,12 +152,8 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({
         placeholder="Select board"
         options={boardOptions}
       />
-      <Tooltip title="Edit board settings">
-        <Button icon={<EditOutlined />} disabled={!selectedBoardId} onClick={onEditBoard} aria-label="Edit board" />
-      </Tooltip>
-      <Tooltip title="Create new board">
-        <Button icon={<PlusOutlined />} onClick={onCreateBoard} aria-label="Create board" />
-      </Tooltip>
+      <Button icon={<EditOutlined />} disabled={!selectedBoardId} onClick={onEditBoard} aria-label="Edit board" />
+      <Button icon={<PlusOutlined />} onClick={onCreateBoard} aria-label="Create board" />
     </Space.Compact>
   );
 

@@ -13,7 +13,7 @@ interface MissingMobModalProps {
 /** Asks before initializing a MOB that is not the current month (the previous month's plan is copied in). */
 export const MissingMobModal: React.FC<MissingMobModalProps> = ({ mob, creating, onCancel, onConfirm }) => (
   <Modal
-    title={`Month ${mob} Not Found`}
+    title={`Create ${mob}?`}
     open={!!mob}
     onCancel={() => {
       if (!creating) onCancel();
@@ -22,19 +22,19 @@ export const MissingMobModal: React.FC<MissingMobModalProps> = ({ mob, creating,
     closable={!creating}
     footer={[
       <Button key="cancel" disabled={creating} onClick={onCancel}>
-        No, Cancel
+        Cancel
       </Button>,
       <Button key="create" type="primary" loading={creating} onClick={onConfirm}>
-        Yes, Create Month
+        Create Month
       </Button>,
     ]}
   >
     <Space direction="vertical" size={12}>
       <Text>
-        The Month-of-Book <Text strong>{mob}</Text> does not exist in this board yet.
+        <Text strong>{mob}</Text> doesn't exist in this board yet.
       </Text>
       <Text type="secondary" style={{ fontSize: 13 }}>
-        Would you like to initialize this month now? Income and allocation rows from the previous month will be copied in as planned (unpaid) rows.
+        Last month's income and allocations will be copied in as unpaid rows.
       </Text>
     </Space>
   </Modal>

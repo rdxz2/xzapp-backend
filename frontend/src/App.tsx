@@ -185,19 +185,17 @@ function SidebarContent({
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-          <Tooltip title="Settings">
-            <Button
-              type={currentRoute === 'settings' ? 'link' : 'text'}
-              size="small"
-              icon={<SettingOutlined />}
-              aria-label="Settings"
-              onClick={() => {
-                onNavigate('settings');
-                onCloseDrawer?.();
-              }}
-            />
-          </Tooltip>
-          <Tooltip title="Sign out (available with login feature)">
+          <Button
+            type={currentRoute === 'settings' ? 'link' : 'text'}
+            size="small"
+            icon={<SettingOutlined />}
+            aria-label="Settings"
+            onClick={() => {
+              onNavigate('settings');
+              onCloseDrawer?.();
+            }}
+          />
+          <Tooltip title="Sign out (coming soon)">
             <Button type="text" size="small" disabled style={{ fontSize: 12 }}>
               Sign out
             </Button>
@@ -434,7 +432,7 @@ function MainLayout({
             <Result
               status="404"
               title="404"
-              subTitle="Sorry, the page you visited does not exist."
+              subTitle="This page doesn't exist."
               extra={
                 <Button type="primary" onClick={() => navigateTo('kanban')}>
                   Back to Kanban

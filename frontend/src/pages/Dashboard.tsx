@@ -109,7 +109,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       .catch((err: unknown) => {
         if (ignore) return;
         console.error(err);
-        setError('Failed to load insights. Please check backend connection.');
+        setError('Couldn\'t load insights. Try refreshing.');
       })
       .finally(() => {
         if (!ignore) setFetchedKey(requestKey);
@@ -281,7 +281,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Text strong style={{ fontSize: 13 }}>
                   <FilterOutlined style={{ marginRight: 6 }} />
-                  Boards Filter:
+                  Boards:
                 </Text>
                 <Space size={4}>
                   <Button
@@ -307,7 +307,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 mode="multiple"
                 allowClear
                 style={{ width: '100%' }}
-                placeholder="Showing all boards (Consolidated)"
+                placeholder="All boards"
                 value={selectedBoardIds}
                 onChange={(vals) => setSelectedBoardIds(vals)}
                 maxTagCount="responsive"
@@ -332,8 +332,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   value={timeScope}
                   onChange={(val) => setTimeScope(val as 'single' | 'range')}
                   options={[
-                    { label: 'Multi-MOB Range', value: 'range' },
-                    { label: 'Single MOB', value: 'single' },
+                    { label: 'Month range', value: 'range' },
+                    { label: 'Single month', value: 'single' },
                   ]}
                 />
               </div>
@@ -360,7 +360,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     onChange={(d) => d && setRangeStart(d.format('YYYY-MM'))}
                     format="YYYY MMM"
                     allowClear={false}
-                    placeholder="Start MOB"
+                    placeholder="Start month"
                     style={{ width: 120 }}
                   />
                   <Text type="secondary">to</Text>
@@ -370,7 +370,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     onChange={(d) => d && setRangeEnd(d.format('YYYY-MM'))}
                     format="YYYY MMM"
                     allowClear={false}
-                    placeholder="End MOB"
+                    placeholder="End month"
                     style={{ width: 120 }}
                   />
                   <Space.Compact size="middle">
@@ -417,8 +417,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   optionType="button"
                   buttonStyle="solid"
                 >
-                  <Radio.Button value="expenses">Outflow</Radio.Button>
-                  <Radio.Button value="income">Inflow</Radio.Button>
+                  <Radio.Button value="expenses">Expenses</Radio.Button>
+                  <Radio.Button value="income">Income</Radio.Button>
                   <Radio.Button value="both">Both</Radio.Button>
                 </Radio.Group>
               </div>
@@ -433,7 +433,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div style={{ textAlign: 'center', padding: 80 }}>
           <Spin size="large" />
           <div style={{ marginTop: 16 }}>
-            <Text type="secondary">Calculating cross-board insights & MOB periods...</Text>
+            <Text type="secondary">Loading insights...</Text>
           </div>
         </div>
       ) : data ? (
@@ -453,7 +453,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   styles={{ content: { color: token.colorSuccess, fontSize: 22, fontWeight: 600 } }}
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  Across {data.mob_list.length} MOB period(s)
+                  Across {data.mob_list.length} month(s)
                 </Text>
               </Card>
             </Col>
@@ -471,7 +471,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   styles={{ content: { color: token.colorError, fontSize: 22, fontWeight: 600 } }}
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  Selected boards spending
+                  From selected boards
                 </Text>
               </Card>
             </Col>
@@ -503,7 +503,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  Cash flow balance
+                  Income minus expenses
                 </Text>
               </Card>
             </Col>
@@ -514,12 +514,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div>
                     <Text type="secondary" style={{ fontSize: 14 }}>
                       <CheckCircleOutlined style={{ marginRight: 4 }} />
-                      Budget Utilization
+                      Budget Used
                     </Text>
                     <div style={{ fontSize: 22, fontWeight: 600, marginTop: 4 }}>
                       {data.summary.total_budget > 0
                         ? `${data.summary.budget_utilization_pct}%`
-                        : 'No Allocations'}
+                        : 'None'}
                     </div>
                   </div>
                   {data.summary.total_budget > 0 && (
@@ -535,7 +535,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {data.summary.total_budget > 0
                     ? `Allocated: ${formatWholeAmount(data.summary.total_budget)}`
-                    : 'Allocate income to categories on the board'}
+                    : 'Allocate income on the board first'}
                 </Text>
               </Card>
             </Col>
@@ -551,7 +551,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <Space>
                       <BarChartOutlined />
                       <span>
-                        {trendGranularity === 'monthly' ? 'Monthly MOB Trend' : 'Weekly Expenses & Cashflow Trend'}
+                        {trendGranularity === 'monthly' ? 'Monthly Trend' : 'Weekly Trend'}
                       </span>
                       <Tag color="blue">{groupingDimension === 'board' ? 'By Board' : 'Overall'}</Tag>
                     </Space>
@@ -560,7 +560,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       value={trendGranularity}
                       onChange={(v) => setTrendGranularity(v as 'monthly' | 'weekly')}
                       options={[
-                        { label: 'Monthly (MOB)', value: 'monthly' },
+                        { label: 'Monthly', value: 'monthly' },
                         { label: 'Weekly', value: 'weekly' },
                       ]}
                     />
@@ -594,7 +594,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: 60 }}>
-                    <Text type="secondary">No transaction records in selected time range.</Text>
+                    <Text type="secondary">No transactions in this period.</Text>
                   </div>
                 )}
               </Card>
@@ -607,7 +607,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <Space>
                     <PieChartOutlined />
                     <span>
-                      {metricFilter === 'income' ? 'Inflow' : 'Spending'} Distribution
+                      {metricFilter === 'income' ? 'Income' : 'Spending'} Breakdown
                     </span>
                     <Tag>{groupingDimension === 'board' ? 'By Board' : 'By Category'}</Tag>
                   </Space>
@@ -641,7 +641,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: 60 }}>
-                    <Text type="secondary">No data available for breakdown.</Text>
+                    <Text type="secondary">No data to show.</Text>
                   </div>
                 )}
               </Card>
@@ -656,13 +656,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space>
                       <RiseOutlined />
-                      <span>Intra-MOB Cumulative Burn Rate (Pacing)</span>
-                      <Tooltip title="Tracks total cumulative spend from Day 1 to the current date or end of the cycle.">
-                        <Tag color="cyan">MOB {data.target_mob}</Tag>
+                      <span>Spending Pace</span>
+                      <Tooltip title="Total spent so far, day by day.">
+                        <Tag color="cyan">{data.target_mob}</Tag>
                       </Tooltip>
                       {currentDayInfo && (
                         <Tag color="volcano" style={{ fontWeight: 600 }}>
-                          Current Date: {currentDayInfo.dayLabel}
+                          Today: {currentDayInfo.dayLabel}
                         </Tag>
                       )}
                     </Space>
@@ -690,8 +690,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       tooltip={{
                         items: [
                           (d: { day?: string; amount?: number; daily?: number; isCurrentDay?: boolean }) => ({
-                            name: d.isCurrentDay ? `${d.day} (Today - Cumulative)` : `${d.day} (Cumulative)`,
-                            value: `${formatWholeAmount(d.amount || 0)} (Daily: ${formatWholeAmount(d.daily || 0)})`,
+                            name: d.isCurrentDay ? `${d.day} (Today)` : `${d.day}`,
+                            value: `${formatWholeAmount(d.amount || 0)} total (${formatWholeAmount(d.daily || 0)} that day)`,
                           }),
                         ],
                       }}
@@ -729,7 +729,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: 50 }}>
-                    <Text type="secondary">No cumulative data for this cycle.</Text>
+                    <Text type="secondary">No spending in this month.</Text>
                   </div>
                 )}
               </Card>
@@ -744,7 +744,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 title={
                   <Space>
                     <WalletOutlined />
-                    <span>Board Performance & Budget Limits</span>
+                    <span>Budget by Board</span>
                   </Space>
                 }
                 style={{ borderRadius: 8 }}
@@ -822,7 +822,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 title={
                   <Space>
                     <ArrowDownOutlined style={{ color: token.colorError }} />
-                    <span>Top Expense Outliers</span>
+                    <span>Biggest Expenses</span>
                   </Space>
                 }
                 style={{ borderRadius: 8 }}

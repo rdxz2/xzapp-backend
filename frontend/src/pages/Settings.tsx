@@ -121,19 +121,17 @@ export const Settings: React.FC = () => {
       </Title>
 
       <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-        <Card title="Expense amount shading">
+        <Card title="Expense colors">
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            Expense amounts on transaction cards are shaded from light red (at the minimum) to deep red (at or above
-            the maximum). Expenses below the minimum are shown in grey. Changes save automatically.
+            Bigger expenses show a deeper red, up to the maximum. Expenses under the minimum are grey. Saved automatically.
           </Text>
           {/* Forms mount after load so their drafts start from the saved values */}
           {loaded ? <ShadingForm range={EXPENSE_RANGE} /> : <Spin />}
         </Card>
 
-        <Card title="Income amount shading">
+        <Card title="Income colors">
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            Income amounts on transaction cards are shaded from light green (at the minimum) to deep green (at or
-            above the maximum). Income below the minimum is shown in grey. Changes save automatically.
+            Bigger income shows a deeper green, up to the maximum. Income under the minimum is grey. Saved automatically.
           </Text>
           {loaded ? <ShadingForm range={INCOME_RANGE} /> : <Spin />}
         </Card>

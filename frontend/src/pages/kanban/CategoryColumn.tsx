@@ -260,7 +260,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                 </Text>
               </Tooltip>
               {isIncome && (
-                <Tooltip title="Default income column: holds this board's income and cannot be deleted">
+                <Tooltip title="Your income goes here. It can't be deleted.">
                   <Tag icon={<LockOutlined />} color="success" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
                     Default
                   </Tag>
@@ -268,33 +268,30 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
               )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              <Tooltip title="Add transaction">
-                <Button
-                  type="dashed"
-                  size="small"
-                  icon={<PlusOutlined style={{ fontSize: 12 }} />}
-                  disabled={!!isFormActive}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenAddForm(category.id, isIncome);
-                  }}
-                  style={{ height: 22, fontSize: 12 }}
-                >
-                  Add
-                </Button>
-              </Tooltip>
-              <Tooltip title="Edit category">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<EditOutlined style={{ fontSize: 12 }} />}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenEditCategory(category);
-                  }}
-                  style={{ width: 22, height: 22, padding: 0 }}
-                />
-              </Tooltip>
+              <Button
+                type="dashed"
+                size="small"
+                icon={<PlusOutlined style={{ fontSize: 12 }} />}
+                disabled={!!isFormActive}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenAddForm(category.id, isIncome);
+                }}
+                style={{ height: 22, fontSize: 12 }}
+              >
+                Add
+              </Button>
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined style={{ fontSize: 12 }} />}
+                aria-label="Edit category"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenEditCategory(category);
+                }}
+                style={{ width: 22, height: 22, padding: 0 }}
+              />
             </div>
           </div>
 

@@ -57,12 +57,12 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           {isIncome ? (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              <LockOutlined /> Default income column: can be renamed, not deleted
+              <LockOutlined /> Income column: can be renamed, not deleted
             </Typography.Text>
           ) : onDelete ? (
             <Popconfirm
               title="Delete category?"
-              description={`Its transactions from ${mob} onward will be deleted and it is hidden from ${mob} onward. Earlier months keep their history.`}
+              description={`Removes it and its transactions from ${mob} onward. Earlier months stay as they are.`}
               onConfirm={onDelete}
               okText="Yes"
               cancelText="No"
@@ -95,7 +95,7 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
         <Form.Item
           name="name"
           label="Category Name"
-          extra="Names are unique per board (case-insensitive)."
+          extra="Each name can only be used once per board."
           rules={[{ required: true, whitespace: true, message: 'Please enter category name' }]}
         >
           <Input placeholder="e.g. Food, Groceries, Savings" autoFocus />

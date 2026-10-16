@@ -42,7 +42,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
     {
       key: 'copy',
       icon: <CopyOutlined />,
-      label: 'Copy transaction',
+      label: 'Copy',
       onClick: onCopy,
     },
     {
@@ -52,7 +52,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
       key: 'delete',
       icon: <DeleteOutlined />,
       danger: true,
-      label: 'Delete transaction',
+      label: 'Delete',
       onClick: onDelete,
     },
   ];
