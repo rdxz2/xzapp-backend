@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, theme } from 'antd';
 import { LeftOutlined, LockOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
-import type { Category } from '../../types';
+import type { Category } from '../../../types';
 import { useSwipe } from './useSwipe';
-import { getLastCategoryId, rememberCategory } from '../../utils/kanbanLocation';
+import { getLastCategoryId, rememberCategory } from '../../../utils/transactionsLocation';
 
 interface MobileCategoryViewProps {
   boardId: number;

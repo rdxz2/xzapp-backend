@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Typography, Dropdown, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { CopyOutlined, DeleteOutlined, CheckOutlined } from '@ant-design/icons';
-import type { Transaction } from '../../types';
-import { formatTransactionAmount } from '../../utils/formatters';
-import { HumanAmount } from '../../components/HumanAmount';
-import { getExpenseShadeColor, getIncomeShadeColor } from '../../utils/expenseShade';
-import { useSettings } from '../../hooks/useSettings';
+import type { Transaction } from '../../../types';
+import { formatTransactionAmount } from '../../../utils/formatters';
+import { HumanAmount } from '../../../components/HumanAmount';
+import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
+import { useSettings } from '../../../hooks/useSettings';
 
 const { Text } = Typography;
 

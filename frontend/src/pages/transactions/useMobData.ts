@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getBoardMobData } from '../../api';
 import type { BoardMobData } from '../../types';
 import type { FeedbackApi } from '../../hooks/useFeedback';
-import { rememberMob } from '../../utils/kanbanLocation';
+import { rememberMob } from '../../utils/transactionsLocation';
 
 export interface MissingMobPrompt {
   mob: string;

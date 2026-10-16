@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core';
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import type { Category } from '../../types';
+import type { Category } from '../../../types';
 
 /**
  * dnd-kit sortable reorder of category columns (desktop only).

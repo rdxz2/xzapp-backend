@@ -1,6 +1,6 @@
 # Jajan
 
-Personal financial ledger that tracks monthly income and expenses across customizable boards ("buckets"), with a Kanban-style board UI and an insights dashboard.
+Personal financial ledger that tracks monthly income and expenses across customizable boards ("buckets"), with a Monthly Transactions page (Kanban board or table view) and an insights dashboard.
 
 The goal is a tool to both **plan** (where income should go) and **track** (what was actually earned and spent) personal finances. It is a personal project for now, intended for a commercial release later.
 

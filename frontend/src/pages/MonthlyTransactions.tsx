@@ -1,35 +1,19 @@
-import React, { useRef, useState } from 'react';
-import { Layout, Typography, Button, Spin, theme as antdTheme, Grid } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
-import { DndContext, closestCenter } from '@dnd-kit/core';
-import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
-import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
+import React, { useState } from 'react';
+import { Layout, Typography, Spin, Grid, Empty } from 'antd';
 import type { Board, Category } from '../types';
-import {
-  createBoard,
-  updateBoard,
-  deleteBoard,
-  createCategory,
-  updateCategory,
-  deleteCategory,
-  reorderCategories,
-} from '../api';
-import { StatsBanner } from './kanban/StatsBanner';
-import { CATEGORY_COLUMN_WIDTH, CategoryColumn } from './kanban/CategoryColumn';
-import { EditCategoryModal } from './kanban/EditCategoryModal';
-import { CreateCategoryModal } from './kanban/CreateCategoryModal';
-import { CreateBoardModal } from './kanban/CreateBoardModal';
-import { EditBoardModal } from './kanban/EditBoardModal';
-import { MissingMobModal } from './kanban/MissingMobModal';
-import { KanbanToolbar } from './kanban/KanbanToolbar';
-import { MobileCategoryView } from './kanban/MobileCategoryView';
-import { useColumnHeight } from './kanban/useColumnHeight';
-import { useMobData } from './kanban/useMobData';
-import { useTransactionForms } from './kanban/useTransactionForms';
-import { useCategoryDrag } from './kanban/useCategoryDrag';
+import { createBoard, updateBoard, deleteBoard, createCategory, updateCategory, deleteCategory } from '../api';
+import { StatsBanner } from './transactions/StatsBanner';
+import { EditCategoryModal } from './transactions/EditCategoryModal';
+import { CreateCategoryModal } from './transactions/CreateCategoryModal';
+import { CreateBoardModal } from './transactions/CreateBoardModal';
+import { EditBoardModal } from './transactions/EditBoardModal';
+import { MissingMobModal } from './transactions/MissingMobModal';
+import { TransactionsToolbar } from './transactions/TransactionsToolbar';
+import { useMobData } from './transactions/useMobData';
+import { KanbanBoard } from './transactions/kanban/KanbanBoard';
 import { useFeedback } from '../hooks/useFeedback';
 import { firstFieldError } from '../utils/apiError';
-import { currentMob, defaultMob } from '../utils/kanbanLocation';
+import { currentMob, defaultMob, type TransactionsView } from '../utils/transactionsLocation';
 
 const { Content } = Layout;
 const { Text } = Typography;
@@ -38,7 +22,9 @@ const { useBreakpoint } = Grid;
 type BoardFormValues = { name: string };
 type CategoryFormValues = { name: string };
 
-export interface KanbanProps {
+export interface MonthlyTransactionsProps {
+  view: TransactionsView;
+  setView: (view: TransactionsView) => void;
   boards: Board[];
   selectedBoardId: number | null;
   setSelectedBoardId: (id: number | null) => void;
@@ -49,7 +35,10 @@ export interface KanbanProps {
   onBoardsChange: () => Promise<void>;
 }
 
-export const Kanban: React.FC<KanbanProps> = ({
+/** Monthly Transactions page: toolbar, stats and the selected month as a Kanban board or a table. */
+export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
+  view,
+  setView,
   boards,
   selectedBoardId,
   setSelectedBoardId,
@@ -59,7 +48,6 @@ export const Kanban: React.FC<KanbanProps> = ({
   onBoardsChange,
 }) => {
   const message = useFeedback();
-  const { token } = antdTheme.useToken();
   const isMobile = useBreakpoint().md === false;
   const currentBoard = boards.find((b) => b.id === selectedBoardId);
 
@@ -74,12 +62,6 @@ export const Kanban: React.FC<KanbanProps> = ({
     creatingMissingMob,
     confirmCreateMissingMob,
   } = useMobData(selectedBoardId, selectedMob, message);
-  const categories = boardMobData?.categories || [];
-
-  const { columnProps } = useTransactionForms(reload, message, boardMobData?.mob_id ?? null);
-
-  const boardRef = useRef<HTMLDivElement | null>(null);
-  const columnHeight = useColumnHeight(boardRef, isMobile, categories);
 
   // Modal states
   const [isCreateBoardModalOpen, setIsCreateBoardModalOpen] = useState(false);
@@ -207,37 +189,6 @@ export const Kanban: React.FC<KanbanProps> = ({
     }
   };
 
-  // Optimistic reorder; reload from server if saving fails
-  const handleReorderCategories = async (categoryIds: number[]) => {
-    if (boardMobData) {
-      const catMap = new Map(boardMobData.categories.map((c) => [c.id, c]));
-      const reordered = categoryIds.map((id) => catMap.get(id)).filter((c): c is Category => !!c);
-      setBoardMobData({ ...boardMobData, categories: reordered });
-    }
-    try {
-      await reorderCategories(categoryIds);
-    } catch (err: unknown) {
-      console.error(err);
-      message.error('Failed to save category order');
-      await reload();
-    }
-  };
-
-  const { draggedCatId, dndContextProps } = useCategoryDrag(categories, handleReorderCategories);
-
-  const renderColumn = (category: Category, mobile: boolean) => (
-    <CategoryColumn
-      key={category.id}
-      category={category}
-      columnHeight={columnHeight}
-      isMobile={mobile}
-      isCatDragged={!mobile && draggedCatId === category.id}
-      onOpenEditCategory={setEditingCategory}
-      allocatedTotal={Number(boardMobData?.stats.allocated ?? 0)}
-      {...columnProps}
-    />
-  );
-
   const openCreateCategory = () => setIsCreateCatModalOpen(true);
 
   const renderBoard = () => {
@@ -266,40 +217,18 @@ export const Kanban: React.FC<KanbanProps> = ({
       <>
         <StatsBanner stats={boardMobData.stats} />
 
-        {isMobile ? (
-          <MobileCategoryView
-            key={boardMobData.board.id}
-            boardId={boardMobData.board.id}
-            categories={categories}
-            boardRef={boardRef}
+        {view === 'kanban' ? (
+          <KanbanBoard
+            boardMobData={boardMobData}
+            setBoardMobData={setBoardMobData}
+            reload={reload}
+            message={message}
+            isMobile={isMobile}
+            onOpenEditCategory={setEditingCategory}
             onAddCategory={openCreateCategory}
-            renderColumn={(cat) => renderColumn(cat, true)}
           />
         ) : (
-          <div
-            ref={boardRef}
-            style={{
-              display: 'flex',
-              gap: 16,
-              overflowX: 'auto',
-              paddingBottom: 12,
-              alignItems: 'flex-start',
-              scrollbarWidth: 'thin',
-              scrollbarColor: `${token.colorTextPlaceholder} transparent`,
-            }}
-          >
-            <DndContext collisionDetection={closestCenter} modifiers={[restrictToHorizontalAxis]} {...dndContextProps}>
-              <SortableContext items={categories.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
-                {categories.map((cat) => renderColumn(cat, false))}
-              </SortableContext>
-            </DndContext>
-
-            <div style={{ width: CATEGORY_COLUMN_WIDTH, flexShrink: 0 }}>
-              <Button type="dashed" block onClick={openCreateCategory} icon={<PlusOutlined />}>
-                Add Category
-              </Button>
-            </div>
-          </div>
+          <Empty description="Table view is not available yet" />
         )}
       </>
     );
@@ -308,7 +237,9 @@ export const Kanban: React.FC<KanbanProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
-        <KanbanToolbar
+        <TransactionsToolbar
+          view={view}
+          setView={setView}
           boards={boards}
           selectedBoardId={selectedBoardId}
           setSelectedBoardId={setSelectedBoardId}
@@ -386,4 +317,4 @@ export const Kanban: React.FC<KanbanProps> = ({
   );
 };
 
-export default Kanban;
+export default MonthlyTransactions;

@@ -1,6 +1,6 @@
 # Jajan Project Guidelines
 
-Personal financial ledger: monthly income/expenses across customizable boards ("buckets"), Kanban board UI plus an insights dashboard. Monorepo: `backend/` (Django API) and `frontend/` (React client). All code, UI labels and docs are in English.
+Personal financial ledger: monthly income/expenses across customizable boards ("buckets"), a Monthly Transactions page (Kanban board or table view) plus an insights dashboard. Monorepo: `backend/` (Django API) and `frontend/` (React client). All code, UI labels and docs are in English.
 
 ## Product direction
 Jajan is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened. It is a personal project today and is intended to be released commercially later; until it serves customers, breaking changes to models, rules and data are acceptable.

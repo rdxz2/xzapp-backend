@@ -27,13 +27,22 @@ import {
 } from '@ant-design/icons';
 import type { Board } from './types';
 import { getBoards } from './api';
-import { Kanban } from './pages/Kanban';
+import { MonthlyTransactions } from './pages/MonthlyTransactions';
 import { Dashboard } from './pages/Dashboard';
 import { Settings } from './pages/Settings';
 import { SettingsProvider } from './components/SettingsProvider';
 import { AmountModeProvider } from './components/AmountModeProvider';
 import { useFeedback } from './hooks/useFeedback';
-import { defaultMob, getLastBoardId, isKanbanPath, kanbanPath, parseKanbanPath } from './utils/kanbanLocation';
+import {
+  defaultMob,
+  getLastBoardId,
+  getLastView,
+  isTransactionsPath,
+  parseTransactionsPath,
+  rememberView,
+  transactionsPath,
+  type TransactionsView,
+} from './utils/transactionsLocation';
 
 antdStaticMessage.config({
   top: 72,
@@ -44,7 +53,7 @@ const { Sider, Content, Header } = Layout;
 const { Title, Text } = Typography;
 const { useBreakpoint } = Grid;
 
-type Route = 'kanban' | 'dashboard' | 'settings';
+type Route = 'transactions' | 'dashboard' | 'settings';
 
 interface SidebarContentProps {
   isDarkMode: boolean;
@@ -84,7 +93,7 @@ function SidebarContent({
         <div
           style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
           onClick={() => {
-            onNavigate('kanban');
+            onNavigate('transactions');
             onCloseDrawer?.();
           }}
         >
@@ -146,9 +155,9 @@ function SidebarContent({
           style={{ borderRight: 0 }}
           items={[
             {
-              key: 'kanban',
+              key: 'transactions',
               icon: <CalendarOutlined />,
-              label: 'Kanban',
+              label: 'Monthly Transactions',
             },
             {
               key: 'dashboard',
@@ -229,8 +238,8 @@ function MainLayout({
   // Simple router based on window.location.pathname
   const getCurrentRoute = (): Route | 'not_found' => {
     const path = window.location.pathname;
-    if (isKanbanPath(path)) {
-      return 'kanban';
+    if (isTransactionsPath(path)) {
+      return 'transactions';
     }
     if (path === '/dashboard') {
       return 'dashboard';
@@ -243,12 +252,16 @@ function MainLayout({
 
   const [currentRoute, setCurrentRoute] = useState<Route | 'not_found'>(getCurrentRoute);
   const [boards, setBoards] = useState<Board[]>([]);
-  // Initial board/month come from the URL (`/kanban/<boardId>/<mob>`), else the last viewed ones on this device
+  // Initial view/board/month come from the URL (`/transactions/<view>/<boardId>/<mob>`), else the last viewed
+  // ones on this device
+  const [selectedView, setSelectedView] = useState<TransactionsView>(
+    () => parseTransactionsPath(window.location.pathname)?.view ?? getLastView()
+  );
   const [selectedBoardId, setSelectedBoardId] = useState<number | null>(
-    () => parseKanbanPath(window.location.pathname)?.boardId ?? getLastBoardId()
+    () => parseTransactionsPath(window.location.pathname)?.boardId ?? getLastBoardId()
   );
   const [selectedMob, setSelectedMob] = useState<string>(() => {
-    const fromUrl = parseKanbanPath(window.location.pathname);
+    const fromUrl = parseTransactionsPath(window.location.pathname);
     return fromUrl?.mob ?? defaultMob(fromUrl?.boardId ?? getLastBoardId());
   });
   // Only pass a board that exists (the URL or storage may name a deleted one); falls back to the first board
@@ -256,13 +269,14 @@ function MainLayout({
   // Set when the next URL sync should replace the history entry instead of pushing one
   const replaceUrlRef = useRef(false);
 
-  // Sync route and Kanban selection from the URL on browser back/forward
+  // Sync route, view and board/month selection from the URL on browser back/forward
   useEffect(() => {
     const handlePopState = () => {
       setCurrentRoute(getCurrentRoute());
-      const fromUrl = parseKanbanPath(window.location.pathname);
+      const fromUrl = parseTransactionsPath(window.location.pathname);
       if (fromUrl) {
-        setSelectedBoardId(fromUrl.boardId);
+        if (fromUrl.view) setSelectedView(fromUrl.view);
+        if (fromUrl.boardId) setSelectedBoardId(fromUrl.boardId);
         if (fromUrl.mob) setSelectedMob(fromUrl.mob);
       }
     };
@@ -270,23 +284,33 @@ function MainLayout({
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Keep the Kanban URL on the selected board and month. Incomplete or invalid URLs (`/`, `/kanban`,
-  // unknown board, malformed month) and redirects replace the history entry; user navigation pushes one.
+  // Keep the URL on the selected view, board and month. Incomplete, invalid or legacy URLs (`/`,
+  // `/transactions`, `/kanban/...`, unknown board, malformed month) and redirects replace the history entry;
+  // user navigation pushes one.
   useEffect(() => {
-    if (currentRoute !== 'kanban' || !activeBoardId) return;
-    const target = kanbanPath(activeBoardId, selectedMob);
+    if (currentRoute !== 'transactions' || !activeBoardId) return;
+    const target = transactionsPath(selectedView, activeBoardId, selectedMob);
     const path = window.location.pathname;
     const replace = replaceUrlRef.current;
     replaceUrlRef.current = false;
     if (path === target) return;
-    const fromUrl = parseKanbanPath(path);
-    const urlWasValid = !!fromUrl?.mob && boards.some((b) => b.id === fromUrl.boardId);
+    const fromUrl = parseTransactionsPath(path);
+    const urlWasValid =
+      !!fromUrl?.view &&
+      !!fromUrl.mob &&
+      boards.some((b) => b.id === fromUrl.boardId) &&
+      path === transactionsPath(fromUrl.view, fromUrl.boardId as number, fromUrl.mob);
     if (replace || !urlWasValid) {
       window.history.replaceState({}, '', target);
     } else {
       window.history.pushState({}, '', target);
     }
-  }, [currentRoute, activeBoardId, selectedMob, boards]);
+  }, [currentRoute, activeBoardId, selectedView, selectedMob, boards]);
+
+  // The last view shown fills in URLs that name none
+  useEffect(() => {
+    if (currentRoute === 'transactions') rememberView(selectedView);
+  }, [currentRoute, selectedView]);
 
   const replaceSelectedMob = useCallback((mob: string) => {
     replaceUrlRef.current = true;
@@ -294,7 +318,10 @@ function MainLayout({
   }, []);
 
   const navigateTo = (route: Route) => {
-    const targetPath = route === 'kanban' && activeBoardId ? kanbanPath(activeBoardId, selectedMob) : `/${route}`;
+    const targetPath =
+      route === 'transactions' && activeBoardId
+        ? transactionsPath(selectedView, activeBoardId, selectedMob)
+        : `/${route}`;
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
@@ -412,7 +439,7 @@ function MainLayout({
             />
             <div
               style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-              onClick={() => navigateTo('kanban')}
+              onClick={() => navigateTo('transactions')}
             >
               <div
                 style={{
@@ -443,8 +470,10 @@ function MainLayout({
           />
         </Header>
 
-        {currentRoute === 'kanban' ? (
-          <Kanban
+        {currentRoute === 'transactions' ? (
+          <MonthlyTransactions
+            view={selectedView}
+            setView={setSelectedView}
             boards={boards}
             selectedBoardId={activeBoardId}
             setSelectedBoardId={setSelectedBoardId}
@@ -481,8 +510,8 @@ function MainLayout({
               title="404"
               subTitle="This page doesn't exist."
               extra={
-                <Button type="primary" onClick={() => navigateTo('kanban')}>
-                  Back to Kanban
+                <Button type="primary" onClick={() => navigateTo('transactions')}>
+                  Back to Monthly Transactions
                 </Button>
               }
             />

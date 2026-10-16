@@ -5,8 +5,8 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 ## Features
 - **React 19 + TypeScript + Vite**: Ultra-fast build and reactive state updates.
 - **Ant Design (antd v6)**: Consistent component library, responsive grid, and built-in dark mode toggle (`darkAlgorithm`).
-- **Kanban Board Ledger (`/kanban`)**:
-  - Dynamic category columns with category reordering via drag-and-drop.
+- **Monthly Transactions (`/transactions/<view>/<boardId>/<YYYY-MM>`)**, a Kanban or table view of one month, switched from the Control Panel:
+  - Kanban: dynamic category columns with category reordering via drag-and-drop.
   - In-place transaction creation and editing with draft retention.
   - Mobile layout: single-column category switcher with swipe navigation.
   - Paid/unpaid settlement toggles with visual status feedback.
@@ -26,10 +26,10 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 ```
 src/
 ├── pages/
-│   ├── Kanban.tsx          # Main Kanban ledger view
+│   ├── MonthlyTransactions.tsx # Monthly Transactions page (Kanban or table view of a month)
 │   ├── Dashboard.tsx       # Analytics & insights view
 │   ├── Settings.tsx        # User settings (expense and income shading ranges)
-│   └── kanban/             # Specialized kanban subcomponents
+│   └── transactions/       # Toolbar, stats, modals and data hooks; `kanban/` holds the Kanban view
 ├── App.tsx                 # Main layout, router, sidebar, and theme provider
 ├── api.ts                  # Axios API service
 └── types.ts                # TypeScript interfaces

@@ -27,9 +27,9 @@ This skill provides step-by-step instructions, design patterns, and code convent
 The application uses a lightweight browser history router built into `src/App.tsx` (without heavy external routing libraries).
 
 ### How Routing Works
-- Active view is tracked by `currentRoute` state (`'kanban' | 'dashboard' | 'not_found'`).
+- Active page is tracked by `currentRoute` state (`'transactions' | 'dashboard' | 'settings' | 'not_found'`).
 - `window.location.pathname` matches:
-  - `'/'` or `'/kanban'` -> `Kanban`
+  - `'/'`, `'/transactions/...'` or legacy `'/kanban/...'` -> `MonthlyTransactions` (see `src/utils/transactionsLocation.ts`)
   - `'/dashboard'` -> `Dashboard`
   - Other paths -> `<Result status="404" />`
 - State is synchronized with browser Back/Forward buttons via `window.addEventListener('popstate', ...)`.
@@ -62,14 +62,14 @@ When adding a new page (e.g. `Settings`):
 
 2. **Update the route type** in `src/App.tsx`:
    ```tsx
-   type AppRoute = 'kanban' | 'dashboard' | 'settings' | 'not_found';
+   type AppRoute = 'transactions' | 'dashboard' | 'settings' | 'not_found';
    ```
 
 3. **Update `getCurrentRoute` and `navigateTo`** in `src/App.tsx`:
    ```tsx
    const getCurrentRoute = (): AppRoute => {
      const path = window.location.pathname;
-     if (path === '/' || path === '/kanban') return 'kanban';
+     if (isTransactionsPath(path)) return 'transactions';
      if (path === '/dashboard') return 'dashboard';
      if (path === '/settings') return 'settings';
      return 'not_found';
@@ -77,12 +77,12 @@ When adding a new page (e.g. `Settings`):
 
    const navigateTo = (route: AppRoute) => {
      const pathMap: Record<AppRoute, string> = {
-       kanban: '/kanban',
+       transactions: '/transactions',
        dashboard: '/dashboard',
        settings: '/settings',
        not_found: '/404',
      };
-     const targetPath = pathMap[route] || '/kanban';
+     const targetPath = pathMap[route] || '/transactions';
      if (window.location.pathname !== targetPath) {
        window.history.pushState({}, '', targetPath);
      }
@@ -97,7 +97,7 @@ When adding a new page (e.g. `Settings`):
      selectedKeys={[currentRoute]}
      onSelect={({ key }) => navigateTo(key as AppRoute)}
      items={[
-       { key: 'kanban', icon: <CalendarOutlined />, label: 'Kanban' },
+       { key: 'transactions', icon: <CalendarOutlined />, label: 'Monthly Transactions' },
        { key: 'dashboard', icon: <BarChartOutlined />, label: 'Dashboard' },
        { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
      ]}
@@ -106,7 +106,7 @@ When adding a new page (e.g. `Settings`):
 
 5. **Render the component in the Content slot** in `src/App.tsx`:
    ```tsx
-   {currentRoute === 'kanban' && <Kanban ... />}
+   {currentRoute === 'transactions' && <MonthlyTransactions ... />}
    {currentRoute === 'dashboard' && <Dashboard ... />}
    {currentRoute === 'settings' && <Settings boards={boards} isDarkMode={isDarkMode} />}
    ```
@@ -228,8 +228,8 @@ To ensure pressing `Enter` in any `<Input>` or `<InputNumber>` submits the modal
 
 ### Design Rules for Modals
 1. **Never inline large modals into page components**:
-   - Extract each modal into a dedicated file under `src/pages/kanban/` (e.g. `EditCategoryModal.tsx`, `CreateBoardModal.tsx`).
-   - Keeps parent pages like `Kanban.tsx` readable and maintainable.
+   - Extract each modal into a dedicated file under `src/pages/transactions/` (e.g. `EditCategoryModal.tsx`, `CreateBoardModal.tsx`).
+   - Keeps parent pages like `MonthlyTransactions.tsx` readable and maintainable.
 2. **Standard Props Interface**:
    ```tsx
    interface MyModalProps {
@@ -399,7 +399,7 @@ For transaction payment status toggles, reuse the established clickable pill bad
 </span>
 ```
 
-### F. Dynamic Column Height (`src/pages/kanban/useColumnHeight.ts`)
+### F. Dynamic Column Height (`src/pages/transactions/kanban/useColumnHeight.ts`)
 When building scrollable Kanban columns or viewport-constrained panels:
 ```tsx
 import { useColumnHeight } from './useColumnHeight';

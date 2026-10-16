@@ -3,15 +3,15 @@ import { Card, Typography, Button, Tooltip, Progress, Popover, Divider, Tag, the
 import { HolderOutlined, EditOutlined, PlusOutlined, LockOutlined } from '@ant-design/icons';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { Category, Transaction } from '../../types';
-import type { ActiveFormState, EditingTxState } from './types';
+import type { Category, Transaction } from '../../../types';
+import type { ActiveFormState, EditingTxState } from '../types';
 import { TransactionCard } from './TransactionCard';
 import { TransactionAddCard } from './TransactionAddCard';
 import { TransactionEditCard } from './TransactionEditCard';
-import { HumanAmount } from '../../components/HumanAmount';
-import { useStatusColor } from '../../utils/statusColor';
-import { formatCurrency } from '../../utils/formatters';
-import { useAmountMode } from '../../hooks/useAmountMode';
+import { HumanAmount } from '../../../components/HumanAmount';
+import { useStatusColor } from '../../../utils/statusColor';
+import { formatCurrency } from '../../../utils/formatters';
+import { useAmountMode } from '../../../hooks/useAmountMode';
 import dayjs from 'dayjs';
 
 /** Desktop width of a category column; the board's Add Category button uses it too. */
@@ -102,7 +102,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const hasUnpaidFooter = Math.abs(footerAll - footerPaid) >= 0.01;
 
   const { token } = theme.useToken();
-  // Desktop column reorder (the DndContext lives in Kanban.tsx); disabled on mobile
+  // Desktop column reorder (the DndContext lives in KanbanBoard.tsx); disabled on mobile
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition } = useSortable({
     id: category.id,
     disabled: isMobile,
