@@ -186,21 +186,27 @@ function SidebarContent({
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button
-            type={currentRoute === 'settings' ? 'primary' : 'default'}
-            icon={<SettingOutlined />}
-            style={{ flex: 1 }}
-            onClick={() => {
-              onNavigate('settings');
-              onCloseDrawer?.();
-            }}
-          >
-            Settings
-          </Button>
-          <Tooltip title="Coming soon">
-            <Button icon={<LogoutOutlined />} disabled style={{ flex: 1 }}>
-              Sign out
-            </Button>
+          <Tooltip title="Settings">
+            <Button
+              variant="text"
+              color={currentRoute === 'settings' ? 'primary' : 'default'}
+              icon={<SettingOutlined />}
+              aria-label="Settings"
+              style={{ flex: 1 }}
+              onClick={() => {
+                onNavigate('settings');
+                onCloseDrawer?.();
+              }}
+            />
+          </Tooltip>
+          <Tooltip title="Sign out (coming soon)">
+            <Button
+              variant="text"
+              icon={<LogoutOutlined />}
+              aria-label="Sign out"
+              disabled
+              style={{ flex: 1 }}
+            />
           </Tooltip>
         </div>
       </div>
