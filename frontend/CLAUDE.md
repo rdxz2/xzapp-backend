@@ -107,7 +107,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 - `isMobile = Grid.useBreakpoint().md === false` (in `App.tsx`, `Kanban.tsx`; passed to `KanbanToolbar` and `CategoryColumn`).
 - `App.tsx`: sidebar becomes an off-canvas `Drawer` opened from a header button; page padding shrinks. The root `ConfigProvider` caps every `Tooltip`, `Popover` and `Popconfirm` at `calc(100vw - 32px)` so they wrap instead of overflowing the screen.
 - Control Panel (`KanbanToolbar`): controls collapse to a 2-row card; `StatsBanner` becomes 2x2 compact.
-- `MobileCategoryView`: one category at a time, sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (420px each) with drag reorder.
+- `MobileCategoryView`: one category at a time, sticky pill switcher (income pill shows a lock icon) with a dashed "Add" pill, swipe left/right (`useSwipe`). Desktop shows all columns side by side (`CATEGORY_COLUMN_WIDTH` in `src/pages/kanban/CategoryColumn.tsx`, shared with the Add Category button) with drag reorder.
 
 ---
 

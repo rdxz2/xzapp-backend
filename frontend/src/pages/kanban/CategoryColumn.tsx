@@ -12,6 +12,9 @@ import { formatCurrency } from '../../utils/formatters';
 import { useAmountMode } from '../../hooks/useAmountMode';
 import dayjs from 'dayjs';
 
+/** Desktop width of a category column; the board's Add Category button uses it too. */
+export const CATEGORY_COLUMN_WIDTH = 420;
+
 const { Text } = Typography;
 
 interface CategoryColumnProps {
@@ -190,9 +193,9 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
       onDragLeave={(e) => onCategoryDragLeave(e, category.id)}
       onDrop={(e) => onCategoryDrop(e, category.id)}
       style={{
-        width: isMobile ? '100%' : 420,
-        minWidth: isMobile ? 0 : 420,
-        maxWidth: isMobile ? '100%' : 420,
+        width: isMobile ? '100%' : CATEGORY_COLUMN_WIDTH,
+        minWidth: isMobile ? 0 : CATEGORY_COLUMN_WIDTH,
+        maxWidth: isMobile ? '100%' : CATEGORY_COLUMN_WIDTH,
         display: 'flex',
         flexDirection: 'column',
         height: columnHeight,

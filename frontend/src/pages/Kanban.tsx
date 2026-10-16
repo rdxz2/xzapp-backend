@@ -12,7 +12,7 @@ import {
   reorderCategories,
 } from '../api';
 import { StatsBanner } from './kanban/StatsBanner';
-import { CategoryColumn } from './kanban/CategoryColumn';
+import { CATEGORY_COLUMN_WIDTH, CategoryColumn } from './kanban/CategoryColumn';
 import { EditCategoryModal } from './kanban/EditCategoryModal';
 import { CreateCategoryModal } from './kanban/CreateCategoryModal';
 import { CreateBoardModal } from './kanban/CreateBoardModal';
@@ -283,23 +283,11 @@ export const Kanban: React.FC<KanbanProps> = ({
           >
             {categories.map((cat) => renderColumn(cat, false))}
 
-            <Button
-              type="dashed"
-              style={{
-                width: 420,
-                minWidth: 420,
-                height: columnHeight,
-                maxHeight: columnHeight,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              onClick={openCreateCategory}
-              icon={<PlusOutlined />}
-            >
-              Add Category
-            </Button>
+            <div style={{ width: CATEGORY_COLUMN_WIDTH, flexShrink: 0 }}>
+              <Button type="dashed" block onClick={openCreateCategory} icon={<PlusOutlined />}>
+                Add Category
+              </Button>
+            </div>
           </div>
         )}
       </>
