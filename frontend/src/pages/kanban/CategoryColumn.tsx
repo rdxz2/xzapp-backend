@@ -29,6 +29,8 @@ interface CategoryColumnProps {
   activeCardRef: React.RefObject<HTMLDivElement | null>;
   submittingForm: boolean;
   submittingEdit: boolean;
+  /** Newly created transaction to scroll to and highlight */
+  highlightedTxId: number | null;
   onOpenEditCategory: (category: Category) => void;
   onOpenAddForm: (categoryId: number, isIncomeCategory?: boolean) => void;
   /** This MOB's allocations across all spending categories (used by the income column) */
@@ -55,6 +57,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   activeCardRef,
   submittingForm,
   submittingEdit,
+  highlightedTxId,
   onOpenEditCategory,
   onOpenAddForm,
   onStartEditTx,
@@ -421,6 +424,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
                   key={tx.id}
                   tx={tx}
                   categoryId={category.id}
+                  highlighted={highlightedTxId === tx.id}
                   onClick={() => onStartEditTx(tx, category.id)}
                   onCopy={() => onCopyTx(category.id, tx)}
                   onDelete={() => onDeleteTx(tx.id)}

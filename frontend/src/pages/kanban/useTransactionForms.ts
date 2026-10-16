@@ -7,6 +7,9 @@ import type { ActiveFormState, EditingTxState, FormBuffer } from './types';
 
 const EMPTY_BUFFER: FormBuffer = { name: '', amount: null, note: '' };
 
+// How long a newly created transaction stays highlighted (matches the blink in TransactionCard)
+const HIGHLIGHT_DURATION_MS = 1000;
+
 // Mirrors the backend: zero and positive amounts are income
 const transactionType = (tx: Transaction): 'income' | 'expense' => (Number(tx.amount) < 0 ? 'expense' : 'income');
 
@@ -21,6 +24,9 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
   const [formBuffer, setFormBuffer] = useState<FormBuffer>(EMPTY_BUFFER);
   const [submittingForm, setSubmittingForm] = useState(false);
   const [submittingEdit, setSubmittingEdit] = useState(false);
+  // Newly created transaction: its row scrolls into view and blinks, then this resets
+  const [highlightedTxId, setHighlightedTxId] = useState<number | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Refs mirror state so submit/Esc handlers always see the latest field values
   const activeFormRef = useRef(activeForm);
@@ -55,6 +61,16 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  useEffect(() => () => {
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+  }, []);
+
+  const highlightTransaction = (txId: number) => {
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    setHighlightedTxId(txId);
+    highlightTimerRef.current = setTimeout(() => setHighlightedTxId(null), HIGHLIGHT_DURATION_MS);
+  };
+
   // The income column defaults to income; spending columns default to expense
   const openAddForm = (categoryId: number, isIncomeCategory = false) => {
     setEditingTx(null);
@@ -76,9 +92,10 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     if (!form || mobId === null) return;
     const name = form.name.trim();
     if (!name || form.amount === null || form.amount <= 0) return;
+    let createdId: number | null = null;
     try {
       setSubmittingForm(true);
-      await createTransaction({
+      const created = await createTransaction({
         category: form.categoryId,
         mob: mobId,
         date: form.date,
@@ -88,6 +105,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
         type: form.type,
         is_paid: form.is_paid,
       });
+      createdId = created.id;
       message.success('Transaction added');
       await reload();
     } catch (err: unknown) {
@@ -99,6 +117,8 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     // The card closes and the draft clears even when the request failed
     setActiveForm(null);
     setFormBuffer(EMPTY_BUFFER);
+    // Set in the same render that removes the add card, so the scroll lands on the final layout
+    if (createdId !== null) highlightTransaction(createdId);
   };
 
   const startEdit = (tx: Transaction, categoryId: number) => {
@@ -206,6 +226,7 @@ export function useTransactionForms(reload: () => Promise<void>, message: Feedba
     activeCardRef,
     submittingForm,
     submittingEdit,
+    highlightedTxId,
     onOpenAddForm: openAddForm,
     onStartEditTx: startEdit,
     onCopyTx: copyTransaction,

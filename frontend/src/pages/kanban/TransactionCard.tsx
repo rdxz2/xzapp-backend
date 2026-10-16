@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Typography, Dropdown, Button, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@ant-design/icons';
@@ -13,6 +13,8 @@ const { Text } = Typography;
 interface TransactionCardProps {
   tx: Transaction;
   categoryId: number;
+  /** Just created: scroll into view and blink */
+  highlighted?: boolean;
   onClick: () => void;
   onCopy: () => void;
   onDelete: () => void;
@@ -21,6 +23,7 @@ interface TransactionCardProps {
 
 export const TransactionCard: React.FC<TransactionCardProps> = ({
   tx,
+  highlighted = false,
   onClick,
   onCopy,
   onDelete,
@@ -31,6 +34,24 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
   const { settings } = useSettings();
   const amount = Number(tx.amount);
   const isPaid = tx.is_paid !== false; // defaults to true
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  // Scroll the new row into view, then blink its background (Web Animations API, no CSS needed)
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!highlighted || !row) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    const animation = row.animate(
+      [
+        { backgroundColor: 'transparent', boxShadow: 'none' },
+        { backgroundColor: token.colorPrimaryBg, boxShadow: `inset 0 0 0 1px ${token.colorPrimaryBorder}` },
+        { backgroundColor: 'transparent', boxShadow: 'none' },
+      ],
+      { duration: 500, iterations: reduceMotion ? 1 : 2, easing: 'ease-in-out' },
+    );
+    return () => animation.cancel();
+  }, [highlighted, token.colorPrimaryBg, token.colorPrimaryBorder]);
 
   const menuItems: MenuProps['items'] = [
     {
@@ -63,6 +84,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
   return (
     <Dropdown menu={menu} trigger={['contextMenu']}>
       <div
+        ref={rowRef}
         onClick={onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
