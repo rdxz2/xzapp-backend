@@ -19,7 +19,7 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for te
 ## Execution rules (IMPORTANT)
 - Edit code directly, then run fast checks only: `npm run lint` and `npm run build` in `frontend/`, `uv run python manage.py check` (and `uv run python manage.py test`) in `backend/`.
 - Do **not** run `migrate`, `docker compose exec`, container restarts or manual container validation. You may create migration files with `makemigrations`; the user applies them.
-- Commands: `make dd` (build + run all), `make up` / `make down`, `make test` (backend tests + frontend lint + build).
+- Commands: `make dd` (build + run all), `make ddd` (same, plus fresh `node_modules` / `.venv` volumes; tell the user to run it after adding a dependency), `make up` / `make down`, `make test` (backend tests + frontend lint + build).
 
 ## Core business rules (source of truth)
 1. **Hierarchy**: `Board` -> `MOB` and `Board` -> `Category`; each `Transaction` belongs to one category and one MOB of the same board. Categories are board-level (shared by every month, stable ids), so carry-over follows a category by id across renames. There is no Template model and no budget field anywhere: all plan values are transactions.

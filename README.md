@@ -21,6 +21,7 @@ The goal is a tool to both **plan** (where income should go) and **track** (what
 ## Quick start
 ```bash
 make dd        # build and run all 3 containers
+make ddd       # same, plus fresh node_modules/.venv volumes (after adding dependencies)
 make up        # start in background
 make down      # stop
 make migrate   # apply DB migrations in a one-shot backend container
