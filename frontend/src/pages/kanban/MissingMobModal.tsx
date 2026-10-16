@@ -18,7 +18,7 @@ export const MissingMobModal: React.FC<MissingMobModalProps> = ({ mob, creating,
     onCancel={() => {
       if (!creating) onCancel();
     }}
-    maskClosable={!creating}
+    mask={{ closable: !creating }}
     closable={!creating}
     footer={[
       <Button key="cancel" disabled={creating} onClick={onCancel}>
