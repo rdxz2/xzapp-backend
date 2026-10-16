@@ -50,6 +50,12 @@ export interface Board {
   updated_at: string;
 }
 
+export interface UserSettings {
+  expense_shade_min: string;
+  expense_shade_max: string;
+  updated_at: string;
+}
+
 export interface BoardStats {
   starting_balance: string;
   defined_income?: string;

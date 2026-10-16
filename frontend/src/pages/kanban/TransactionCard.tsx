@@ -5,6 +5,8 @@ import { CopyOutlined, DeleteOutlined, CheckOutlined, EllipsisOutlined } from '@
 import dayjs from 'dayjs';
 import type { Transaction } from '../../types';
 import { formatTransactionAmount } from '../../utils/formatters';
+import { getExpenseShadeColor } from '../../utils/expenseShade';
+import { useSettings } from '../../hooks/useSettings';
 
 const { Text } = Typography;
 
@@ -25,6 +27,8 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
   onTogglePaid,
 }) => {
   const { token } = theme.useToken();
+  const { settings } = useSettings();
+  const amount = Number(tx.amount);
   const isPaid = tx.is_paid !== false; // defaults to true
 
   const menuItems: MenuProps['items'] = [
@@ -107,7 +111,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
             <Text
               strong
               style={{
-                color: token.colorError,
+                color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : token.colorError,
                 fontSize: 13,
                 lineHeight: '18px',
               }}

@@ -1,7 +1,7 @@
 from django.db.models import Max, Sum
 from decimal import Decimal
 from rest_framework import serializers
-from .models import Board, MOB, Category, Transaction
+from .models import Board, MOB, Category, Transaction, UserSettings
 
 
 class TransactionSerializer(serializers.ModelSerializer):
@@ -177,3 +177,19 @@ class BoardSerializer(serializers.ModelSerializer):
             'income', 'monthly_budget', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
+
+
+class UserSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UserSettings
+        fields = ['expense_shade_min', 'expense_shade_max', 'updated_at']
+        read_only_fields = ['updated_at']
+
+    def validate(self, attrs):
+        shade_min = attrs.get('expense_shade_min', getattr(self.instance, 'expense_shade_min', Decimal('0.00')))
+        shade_max = attrs.get('expense_shade_max', getattr(self.instance, 'expense_shade_max', Decimal('0.00')))
+        if shade_min < 0:
+            raise serializers.ValidationError({'expense_shade_min': 'Minimum cannot be negative.'})
+        if shade_max <= shade_min:
+            raise serializers.ValidationError({'expense_shade_max': 'Maximum must be greater than minimum.'})
+        return attrs

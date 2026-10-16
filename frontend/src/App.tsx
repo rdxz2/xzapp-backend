@@ -22,12 +22,15 @@ import {
   CalendarOutlined,
   BarChartOutlined,
   MenuOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Board } from './types';
 import { getBoards } from './api';
 import { Kanban } from './pages/Kanban';
 import { Dashboard } from './pages/Dashboard';
+import { Settings } from './pages/Settings';
+import { SettingsProvider } from './components/SettingsProvider';
 import { useFeedback } from './hooks/useFeedback';
 
 antdStaticMessage.config({
@@ -39,11 +42,13 @@ const { Sider, Content, Header } = Layout;
 const { Title, Text } = Typography;
 const { useBreakpoint } = Grid;
 
+type Route = 'kanban' | 'dashboard' | 'settings';
+
 interface SidebarContentProps {
   isDarkMode: boolean;
   setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
-  currentRoute: 'kanban' | 'dashboard' | 'not_found';
-  onNavigate: (route: 'kanban' | 'dashboard') => void;
+  currentRoute: Route | 'not_found';
+  onNavigate: (route: Route) => void;
   onCloseDrawer?: () => void;
 }
 
@@ -133,7 +138,7 @@ function SidebarContent({
           mode="inline"
           selectedKeys={[currentRoute]}
           onSelect={({ key }) => {
-            onNavigate(key as 'kanban' | 'dashboard');
+            onNavigate(key as Route);
             onCloseDrawer?.();
           }}
           style={{ borderRight: 0 }}
@@ -178,11 +183,25 @@ function SidebarContent({
             </Text>
           </div>
         </div>
-        <Tooltip title="Sign out (available with login feature)">
-          <Button type="text" size="small" disabled style={{ fontSize: 12 }}>
-            Sign out
-          </Button>
-        </Tooltip>
+        <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+          <Tooltip title="Settings">
+            <Button
+              type={currentRoute === 'settings' ? 'link' : 'text'}
+              size="small"
+              icon={<SettingOutlined />}
+              aria-label="Settings"
+              onClick={() => {
+                onNavigate('settings');
+                onCloseDrawer?.();
+              }}
+            />
+          </Tooltip>
+          <Tooltip title="Sign out (available with login feature)">
+            <Button type="text" size="small" disabled style={{ fontSize: 12 }}>
+              Sign out
+            </Button>
+          </Tooltip>
+        </div>
       </div>
     </div>
   );
@@ -201,7 +220,7 @@ function MainLayout({
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   // Simple router based on window.location.pathname
-  const getCurrentRoute = (): 'kanban' | 'dashboard' | 'not_found' => {
+  const getCurrentRoute = (): Route | 'not_found' => {
     const path = window.location.pathname;
     if (path === '/' || path === '/kanban') {
       return 'kanban';
@@ -209,10 +228,13 @@ function MainLayout({
     if (path === '/dashboard') {
       return 'dashboard';
     }
+    if (path === '/settings') {
+      return 'settings';
+    }
     return 'not_found';
   };
 
-  const [currentRoute, setCurrentRoute] = useState<'kanban' | 'dashboard' | 'not_found'>(getCurrentRoute);
+  const [currentRoute, setCurrentRoute] = useState<Route | 'not_found'>(getCurrentRoute);
   const [boards, setBoards] = useState<Board[]>([]);
   const [selectedBoardId, setSelectedBoardId] = useState<number | null>(null);
   const [selectedMob, setSelectedMob] = useState<string>(dayjs().format('YYYY-MM'));
@@ -226,8 +248,8 @@ function MainLayout({
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const navigateTo = (route: 'kanban' | 'dashboard') => {
-    const targetPath = route === 'dashboard' ? '/dashboard' : '/kanban';
+  const navigateTo = (route: Route) => {
+    const targetPath = `/${route}`;
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
@@ -299,7 +321,7 @@ function MainLayout({
         open={mobileDrawerOpen}
         onClose={() => setMobileDrawerOpen(false)}
         placement="left"
-        width={260}
+        size={260}
         closable={false}
         styles={{
           body: {
@@ -394,6 +416,10 @@ function MainLayout({
               isDarkMode={isDarkMode}
             />
           </Content>
+        ) : currentRoute === 'settings' ? (
+          <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
+            <Settings />
+          </Content>
         ) : (
           <Content
             style={{
@@ -466,7 +492,9 @@ export function App() {
         }}
         message={{ top: 72, maxCount: 3 }}
       >
-        <MainLayout isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode} />
+        <SettingsProvider>
+          <MainLayout isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode} />
+        </SettingsProvider>
       </AntdApp>
     </ConfigProvider>
   );

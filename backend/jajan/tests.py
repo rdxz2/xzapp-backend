@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Board, MOB, Category, Transaction
+from .models import Board, MOB, Category, Transaction, UserSettings
 from .serializers import TransactionSerializer
 
 
@@ -420,3 +420,35 @@ class JajanModelAndPeriodTests(TestCase):
         }, format="json")
         self.assertEqual(extra_res.status_code, 400)
 
+
+
+class UserSettingsApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_get_creates_defaults(self):
+        res = self.client.get("/api/settings/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Decimal(res.data["expense_shade_min"]), Decimal("0.00"))
+        self.assertEqual(Decimal(res.data["expense_shade_max"]), Decimal("1000000.00"))
+        self.assertEqual(UserSettings.objects.count(), 1)
+
+    def test_patch_updates_singleton(self):
+        res = self.client.patch("/api/settings/", {
+            "expense_shade_min": "200000",
+            "expense_shade_max": "1000000",
+        }, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Decimal(res.data["expense_shade_min"]), Decimal("200000.00"))
+        self.assertEqual(UserSettings.objects.count(), 1)
+        self.assertEqual(self.client.get("/api/settings/").data["expense_shade_min"], "200000.00")
+
+    def test_patch_rejects_max_not_above_min(self):
+        res = self.client.patch("/api/settings/", {"expense_shade_min": "1000000"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("expense_shade_max", res.data)
+
+    def test_patch_rejects_negative_min(self):
+        res = self.client.patch("/api/settings/", {"expense_shade_min": "-1"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("expense_shade_min", res.data)

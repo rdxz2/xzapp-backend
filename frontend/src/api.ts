@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { Board, BoardMobData, Category, Transaction } from './types';
+import type { Board, BoardMobData, Category, Transaction, UserSettings } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
@@ -166,4 +166,19 @@ export const moveTransactionDate = async (id: number, newDate: string): Promise<
 
 export const deleteTransaction = async (id: number): Promise<void> => {
   await api.delete(`/transactions/${id}/`);
+};
+
+export const getSettings = async (): Promise<UserSettings> => {
+  const res = await api.get('/settings/');
+  return res.data;
+};
+
+export const updateSettings = async (
+  data: Partial<{
+    expense_shade_min: string | number;
+    expense_shade_max: string | number;
+  }>
+): Promise<UserSettings> => {
+  const res = await api.patch('/settings/', data);
+  return res.data;
 };

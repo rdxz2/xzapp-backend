@@ -17,6 +17,7 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
   - Visualization charts powered by `@ant-design/plots` (spending trends, category distribution, cumulative cycle pace).
   - Category budget utilization table with progress tracking.
 - **CSV Import & Export**: One-click import and export directly from the header toolbar.
+- **Settings (`/settings`)**: Gear icon in the sidebar user section; configure the min/max range for expense amount red shading (auto-saved to the backend).
 
 ## Directory Structure
 ```
@@ -24,6 +25,7 @@ src/
 ├── pages/
 │   ├── Kanban.tsx          # Main Kanban ledger view
 │   ├── Dashboard.tsx       # Analytics & insights view
+│   ├── Settings.tsx        # User settings (expense shading range)
 │   └── kanban/             # Specialized kanban subcomponents
 ├── App.tsx                 # Main layout, router, sidebar, and theme provider
 ├── api.ts                  # Axios API service

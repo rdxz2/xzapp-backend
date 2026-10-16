@@ -1,14 +1,16 @@
 from django.http import HttpResponse
 from rest_framework import viewsets, status
+from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from .models import Board, MOB, Category, Transaction
+from .models import Board, MOB, Category, Transaction, UserSettings
 from .serializers import (
     BoardSerializer,
     MOBSerializer,
     CategorySerializer,
     TransactionSerializer,
+    UserSettingsSerializer,
 )
 from .services import (
     get_mob_data,
@@ -155,3 +157,21 @@ class TransactionViewSet(viewsets.ModelViewSet):
         transaction.date = new_date
         transaction.save()
         return Response(TransactionSerializer(transaction).data)
+
+
+class UserSettingsView(APIView):
+    """Singleton settings resource: GET returns (creating defaults if needed), PATCH updates."""
+
+    def _get_settings(self, request):
+        user = request.user if request.user.is_authenticated else None
+        settings_obj, _ = UserSettings.objects.get_or_create(user=user)
+        return settings_obj
+
+    def get(self, request):
+        return Response(UserSettingsSerializer(self._get_settings(request)).data)
+
+    def patch(self, request):
+        serializer = UserSettingsSerializer(self._get_settings(request), data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)

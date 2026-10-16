@@ -10,7 +10,7 @@ This guide outlines the frontend architecture, file structure, component hierarc
 - **Styling Paradigm**: Pure Ant Design standard components and Design Tokens via `theme.useToken()`. No raw CSS hacking; global styles in `src/index.css` configure base resets. Supports dark mode toggle via `antdTheme.darkAlgorithm`.
 - **Date Management**: Day.js (`dayjs`)
 - **HTTP Client**: Axios (`axios`)
-- **Navigation**: Dual-view application layout (Kanban Ledger at `/` or `/kanban` and Insights Dashboard at `/dashboard`).
+- **Navigation**: Kanban Ledger at `/` or `/kanban`, Insights Dashboard at `/dashboard`, Settings at `/settings` (gear icon in the sidebar user section).
 
 ---
 
@@ -26,23 +26,27 @@ frontend/
     ├── index.css               # Global baseline styles & resets (html, body, #root height 100%)
     ├── types.ts                # TypeScript interfaces (Board, MOB, Category, Transaction, Insights, etc.)
     ├── api.ts                  # Axios API service functions (boards, mobs, categories, transactions, insights, csv)
-    ├── App.tsx                 # Main layout, view routing, dark mode toggle, sidebar, board list
+    ├── App.tsx                 # Main layout, view routing, dark mode toggle, sidebar, board list, SettingsProvider
     ├── hooks/
-    │   └── useFeedback.ts      # Closeable toast wrapper around antd App message (success/error/warning/info/loading)
+    │   ├── useFeedback.ts      # Closeable toast wrapper around antd App message (success/error/warning/info/loading)
+    │   └── useSettings.ts      # Global user settings context/hook (AppSettings, defaults, API mapping)
     ├── components/
     │   ├── index.ts            # Shared component exports
-    │   └── HumanAmount.tsx     # Compact amount display with tooltip popup, copy-on-click & a11y
+    │   ├── HumanAmount.tsx     # Compact amount display with tooltip popup, copy-on-click & a11y
+    │   └── SettingsProvider.tsx# Loads settings from `/api/settings/`, optimistic PATCH with revert on error
     ├── utils/
     │   ├── formatters.ts       # Amount formatting & InputNumber helpers (formatCurrency, formatWholeAmount, formatHumanAmount, amountFormatter/Parser, handleAmountKeyDown)
     │   ├── apiError.ts         # firstFieldError(): first DRF validation message for given fields
-    │   └── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
+    │   ├── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
+    │   └── expenseShade.ts     # getExpenseShadeColor(): grey below min, red4->red8 ramp from min to max
     └── pages/
         ├── Kanban.tsx          # Kanban page composition: board/category handlers, desktop column row, modals
         ├── Dashboard.tsx       # Analytics & insights dashboard (time scope, budget utilization, trends, breakdowns)
+        ├── Settings.tsx        # Settings page: expense shading min/max with live preview
         └── kanban/
             ├── KanbanToolbar.tsx       # Top control card: board selector, create/edit board, MOB navigator, CSV import/export
             ├── MobileCategoryView.tsx  # Mobile: one column at a time, pill switcher, swipe navigation
-            ├── CategoryColumn.tsx      # Kanban column, category title, budget progress bar, Add Transaction button, drag handle
+            ├── CategoryColumn.tsx      # Kanban column: header (title, Add button, budget progress, drag handle), scrollable list, pinned grand-total footer
             ├── TransactionCard.tsx     # Transaction item card, date on secondary line above, amount, paid badge, context menu
             ├── TransactionAddCard.tsx  # In-place inline transaction creation card (with auto-opened DatePicker)
             ├── TransactionEditCard.tsx # In-place inline transaction editor card
@@ -69,12 +73,14 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 | User Description / UI Element | File | Component / Section | Exact Details & Behavior |
 | :--- | :--- | :--- | :--- |
-| **Transaction Add Button ("Add transaction")** | `src/pages/kanban/CategoryColumn.tsx` | Top of Category column body | Dashed button calling `onOpenAddForm(category.id)` |
+| **Transaction Add Button ("Add")** | `src/pages/kanban/CategoryColumn.tsx` | Column header, next to the edit pencil | Small dashed button calling `onOpenAddForm(category.id)`, disabled while the add card is open; the add card renders at the top of the list and is scrolled into view |
+| **Category Grand Total Footer** | `src/pages/kanban/CategoryColumn.tsx` | Bottom of the column body, outside the scroll area (always visible) | `Grand total: <Realized> (<Unrealized>)` of expenses; the unrealized part is hidden when there are no unpaid expenses |
 | **Transaction Add In-place Form / Input Card** | `src/pages/kanban/TransactionAddCard.tsx` | Inline card | Inline card with inputs for date (auto-opened DatePicker), name, amount (with comma formatting), note, Paid toggle, Confirm/Cancel buttons |
 | **Transaction Edit In-place Card** | `src/pages/kanban/TransactionEditCard.tsx` | Inline card replacing clicked tx | Inline card with inputs to edit date, name, amount, and note directly |
 | **Transaction Item Card** | `src/pages/kanban/TransactionCard.tsx` | Item card | Card with date on secondary line above, name, amount, paid badge |
 | **Transaction Context Menu (Right Click)** | `src/pages/kanban/TransactionCard.tsx` | Dropdown menu | Actions: "Mark as Paid" / "Mark as Unpaid", "Copy transaction", "Delete transaction" |
-| **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | Colored by error token using `formatTransactionAmount()` |
+| **Transaction Amount Display** | `src/pages/kanban/TransactionCard.tsx` | Card right side | `formatTransactionAmount()`; expenses colored by `getExpenseShadeColor()` using the Settings min/max, positive amounts use the error token |
+| **Settings Page / Gear Icon** | `src/pages/Settings.tsx`, gear in `src/App.tsx` sidebar user section | `/settings` | Expense shading min/max (max must exceed min), live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |
 | **Category Column Header** | `src/pages/kanban/CategoryColumn.tsx` | Column card header | Category name, remaining format (`Remaining: <Realized> (<Unrealized>) / <TotalBudget>`), hover Popover breakdown (Base Budget, Carryover, Total Quota), progress bar, edit pencil button, drag handle |
 | **Create Category Modal** | `src/pages/kanban/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Allows creating a category for current MOB with Enter-to-submit, confirmLoading, optional `starting_balance`, total quota preview, and unallocated balance display |
 | **Edit Category Modal** | `src/pages/kanban/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Allows modifying category `name`, `monthly_budget`, `starting_balance` (carryover), total quota preview, or deleting the category with cascading transaction warnings |
@@ -106,6 +112,7 @@ When user asks to change or style specific parts of the UI, use this lookup:
 1. **Root State (`src/App.tsx`)**:
    - `currentRoute`: Active view (`'kanban'` or `'dashboard'`), synchronized with browser history (`pushState` / `popstate`).
    - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`).
+   - `SettingsProvider` wraps the layout; read settings anywhere with `useSettings()` (backed by `/api/settings/`; defaults 0 / 1,000,000 are used until it loads).
 
 2. **Kanban (`src/pages/Kanban.tsx` + `pages/kanban/` hooks)**:
    - `useMobData`: `boardMobData` (board, period, categories with transactions, stats), derived `loading`, `reload()` after every mutation, missing-MOB prompt.

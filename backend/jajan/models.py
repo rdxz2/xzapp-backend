@@ -118,3 +118,24 @@ class Transaction(models.Model):
 
     def __str__(self):
         return f"{self.date} | {self.name} | {self.amount}"
+
+
+class UserSettings(models.Model):
+    """Global UI preferences. Single-tenant mode keeps one row with user=None."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='settings', null=True, blank=True)
+    expense_shade_min = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text="Expenses below this absolute amount are not shaded (shown grey)"
+    )
+    expense_shade_max = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=Decimal('1000000.00'),
+        help_text="Expenses at or above this absolute amount get the deepest red shade"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Settings ({self.user or 'default'})"

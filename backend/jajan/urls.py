@@ -5,6 +5,7 @@ from .views import (
     MOBViewSet,
     CategoryViewSet,
     TransactionViewSet,
+    UserSettingsView,
 )
 
 router = DefaultRouter()
@@ -14,5 +15,6 @@ router.register(r'categories', CategoryViewSet, basename='category')
 router.register(r'transactions', TransactionViewSet, basename='transaction')
 
 urlpatterns = [
+    path('settings/', UserSettingsView.as_view(), name='settings'),
     path('', include(router.urls)),
 ]

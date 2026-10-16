@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Card, Typography, Button, Tooltip, Progress, Popover, Divider, theme } from 'antd';
 import { HolderOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { Category, Transaction } from '../../types';
@@ -90,6 +91,7 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const remainingRealized = totalBudget > 0 ? (totalBudget - realizedSpent) : -realizedSpent;
   const remainingUnrealized = totalBudget > 0 ? (totalBudget - unrealizedSpent) : -unrealizedSpent;
   const hasUnrealized = Math.abs(remainingRealized - remainingUnrealized) >= 0.01;
+  const hasUnpaidSpent = Math.abs(unrealizedSpent - realizedSpent) >= 0.01;
   const remainingPct = totalBudget > 0 ? Math.round((Math.max(0, remainingUnrealized) / totalBudget) * 100) : 0;
 
   const { token } = theme.useToken();
@@ -97,6 +99,13 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
   const progressStrokeColor = getColor(remainingPct, { preset: 'category' });
 
   const isFormActive = activeForm && activeForm.categoryId === category.id;
+
+  // The add card renders at the top of the list; bring it into view if the list was scrolled down
+  useEffect(() => {
+    if (isFormActive) {
+      activeCardRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [isFormActive, activeCardRef]);
 
   // Budget breakdown popover content when carryover exists
   const budgetBreakdownContent = (
@@ -191,20 +200,17 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
         outlineOffset: 2,
         transition: 'opacity 0.2s ease, outline 0.15s ease',
       }}
-      classNames={{
-        body: 'category-card-body',
-      }}
       styles={{
         header: {
           padding: isMobile ? '8px 10px' : 12,
           minHeight: 'auto',
         },
         body: {
-          overflowY: 'auto',
           padding: isMobile ? '8px 10px' : 12,
           flex: 1,
-          scrollbarWidth: 'thin',
-          scrollbarColor: `${token.colorTextPlaceholder} ${token.colorBgContainer}`,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
         },
       }}
       title={
@@ -244,6 +250,21 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
               </Tooltip>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <Tooltip title="Add transaction">
+                <Button
+                  type="dashed"
+                  size="small"
+                  icon={<PlusOutlined style={{ fontSize: 12 }} />}
+                  disabled={!!isFormActive}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenAddForm(category.id);
+                  }}
+                  style={{ height: 22, fontSize: 12 }}
+                >
+                  Add
+                </Button>
+              </Tooltip>
               <Tooltip title="Edit category">
                 <Button
                   type="text"
@@ -310,86 +331,82 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
         </div>
       }
     >
-      {/* Option A: Single Add Transaction button at the top */}
-      {!isFormActive && (
-        <Button
-          type="dashed"
-          icon={<PlusOutlined />}
-          onClick={() => onOpenAddForm(category.id)}
-          style={{
-            width: '100%',
-            marginBottom: isMobile ? 6 : 10,
-            borderRadius: 6,
-          }}
-        >
-          Add transaction
-        </Button>
-      )}
-
-      {/* In-place creation form when "Add transaction" clicked */}
-      {isFormActive && (
-        <div style={{ marginBottom: 10 }}>
-          <TransactionAddCard
-            cardRef={activeCardRef}
-            activeForm={activeForm}
-            submitting={submittingForm}
-            onFieldChange={onActiveFormFieldChange}
-            onSubmit={onSubmitForm}
-            onCancel={onCancelForm}
-          />
-        </div>
-      )}
-
-      {/* List of transaction cards ordered by date asc, creation date asc */}
-      {sortedTransactions.map((tx) => {
-        const isEditingThisTx = editingTx?.id === tx.id;
-
-        if (isEditingThisTx && editingTx) {
-          return (
-            <TransactionEditCard
-              key={`edit-${tx.id}`}
+      {/* Scrollable transaction list; the total footer below stays pinned */}
+      <div
+        className="category-card-body"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          scrollbarWidth: 'thin',
+          scrollbarColor: `${token.colorTextPlaceholder} ${token.colorBgContainer}`,
+        }}
+      >
+        {/* In-place creation form opened from the header "Add" button */}
+        {isFormActive && (
+          <div style={{ marginBottom: 10 }}>
+            <TransactionAddCard
               cardRef={activeCardRef}
-              editingTx={editingTx}
-              submitting={submittingEdit}
-              onFieldChange={onEditingTxFieldChange}
-              onSubmit={onSubmitEdit}
-              onCancel={onCancelEdit}
+              activeForm={activeForm}
+              submitting={submittingForm}
+              onFieldChange={onActiveFormFieldChange}
+              onSubmit={onSubmitForm}
+              onCancel={onCancelForm}
+            />
+          </div>
+        )}
+
+        {/* List of transaction cards ordered by date asc, creation date asc */}
+        {sortedTransactions.map((tx) => {
+          const isEditingThisTx = editingTx?.id === tx.id;
+
+          if (isEditingThisTx && editingTx) {
+            return (
+              <TransactionEditCard
+                key={`edit-${tx.id}`}
+                cardRef={activeCardRef}
+                editingTx={editingTx}
+                submitting={submittingEdit}
+                onFieldChange={onEditingTxFieldChange}
+                onSubmit={onSubmitEdit}
+                onCancel={onCancelEdit}
+              />
+            );
+          }
+
+          return (
+            <TransactionCard
+              key={tx.id}
+              tx={tx}
+              categoryId={category.id}
+              onClick={() => onStartEditTx(tx, category.id)}
+              onCopy={() => onCopyTx(category.id, tx)}
+              onDelete={() => onDeleteTx(tx.id)}
+              onTogglePaid={onTogglePaid ? () => onTogglePaid(tx) : undefined}
             />
           );
-        }
+        })}
 
-        return (
-          <TransactionCard
-            key={tx.id}
-            tx={tx}
-            categoryId={category.id}
-            onClick={() => onStartEditTx(tx, category.id)}
-            onCopy={() => onCopyTx(category.id, tx)}
-            onDelete={() => onDeleteTx(tx.id)}
-            onTogglePaid={onTogglePaid ? () => onTogglePaid(tx) : undefined}
-          />
-        );
-      })}
+        {sortedTransactions.length === 0 && !isFormActive && (
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '28px 8px',
+              color: token.colorTextQuaternary,
+              fontSize: 13,
+            }}
+          >
+            No transactions yet
+          </div>
+        )}
+      </div>
 
-      {sortedTransactions.length === 0 && !isFormActive && (
-        <div
-          style={{
-            textAlign: 'center',
-            padding: '28px 8px',
-            color: token.colorTextQuaternary,
-            fontSize: 13,
-          }}
-        >
-          No transactions yet
-        </div>
-      )}
-
-      {/* Grand Total Footer Card */}
+      {/* Grand Total Footer Card (pinned to the column bottom) */}
       <Card
         size="small"
         style={{
-          marginTop: 10,
-          marginBottom: 4,
+          marginTop: isMobile ? 6 : 10,
+          flexShrink: 0,
           background: token.colorFillAlter,
           border: `1px solid ${token.colorBorderSecondary}`,
           borderRadius: 6,
@@ -418,14 +435,15 @@ export const CategoryColumn: React.FC<CategoryColumnProps> = ({
             strong
             style={{ color: token.colorError, fontSize: 13 }}
           />
-          <span style={{ color: token.colorTextQuaternary, margin: '0 4px', fontWeight: 400 }}>
-            /
-          </span>
-          <HumanAmount
-            value={unrealizedSpent}
-            strong
-            style={{ color: token.colorError, opacity: 0.45, fontSize: 13 }}
-          />
+          {hasUnpaidSpent && (
+            <HumanAmount
+              value={unrealizedSpent}
+              prefix="("
+              suffix=")"
+              strong
+              style={{ color: token.colorError, opacity: 0.5, marginLeft: 4, fontSize: 13 }}
+            />
+          )}
         </div>
       </Card>
     </Card>

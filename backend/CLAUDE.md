@@ -26,9 +26,9 @@ backend/
 │   ├── wsgi.py                 # WSGI entry point
 │   └── asgi.py                 # ASGI entry point
 └── jajan/                      # Main application module
-    ├── models.py               # Board, MOB, Category, Transaction models + date calculations
+    ├── models.py               # Board, MOB, Category, Transaction, UserSettings models + date calculations
     ├── serializers.py          # DRF Serializers, validation, budget enforcement, and sign handling
-    ├── views.py                # ViewSets (BoardViewSet, MOBViewSet, CategoryViewSet, TransactionViewSet)
+    ├── views.py                # ViewSets (BoardViewSet, MOBViewSet, CategoryViewSet, TransactionViewSet) + UserSettingsView
     ├── urls.py                 # API router endpoints (/boards/, /mobs/, /categories/, /transactions/)
     ├── admin.py                # Django admin site configuration
     ├── apps.py                 # AppConfig declaration
@@ -93,6 +93,15 @@ backend/
   - `note`: TextField (optional notes).
   - `created_at`, `updated_at`: DateTimeField.
 
+### `UserSettings`
+- Global UI preferences; single-tenant mode keeps one row with `user=None` (created on first access).
+- **Fields**:
+  - `user`: OneToOneField to `auth.User` (nullable).
+  - `expense_shade_min`: DecimalField (default `0.00`): expenses below this absolute amount are shown grey.
+  - `expense_shade_max`: DecimalField (default `1000000.00`): expenses at or above it get the deepest red.
+  - `updated_at`: DateTimeField.
+- Validation (`UserSettingsSerializer`): min >= 0 and max > min.
+
 ---
 
 ## 4. API Endpoints & ViewSets Lookup
@@ -113,6 +122,7 @@ backend/
 | `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates column ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
 | `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction with auto-sign assignment and budget validation | `TransactionSerializer.create` |
 | `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, note), or delete transaction | `TransactionViewSet` |
+| `/api/settings/` | `GET`, `PATCH` | `UserSettingsView` | Get (auto-creating defaults) or partially update the global settings singleton | `UserSettingsView` |
 | `/api/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Moves transaction date: `{ "date": "YYYY-MM-DD" }` | `TransactionViewSet.move_date` |
 
 ---
