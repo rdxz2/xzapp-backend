@@ -33,7 +33,9 @@ import {
   isSelectableCategory,
   orderRows,
   signedAmount,
+  toDraftBuffer,
   type ColKey,
+  type DraftBuffer,
   type FilterState,
   type RowKind,
   type RowValues,
@@ -304,6 +306,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     draftRef.current = next;
     setDraftState(next);
   };
+  // Typed values of a draft closed with Esc, prefilled into the next new row until one is created
+  const draftBufferRef = useRef<DraftBuffer | null>(null);
 
   const gridRows: GridRow[] = [
     ...(draft
@@ -334,6 +338,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     if (!values || !isDraftComplete(values)) return;
     setDraft(null);
     const id = await mutations.createRow(values);
+    if (id !== null) draftBufferRef.current = null;
     // Keep what was typed when creating failed
     if (id === null) {
       if (!draftRef.current) setDraft(values);
@@ -420,7 +425,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     select(next, (move === 'left' || move === 'right') && next.row === cell.row && !sameCell);
   };
 
-  const discardDraft = () => {
+  // Esc keeps what was typed for the next new row; Delete drops it
+  const discardDraft = (keepTyped: boolean) => {
+    draftBufferRef.current = keepTyped && draftRef.current ? toDraftBuffer(draftRef.current) : null;
     setDraft(null);
     if (store.get().active?.row === 'draft') select(null);
   };
@@ -443,6 +450,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       amount: null,
       is_paid: true,
       note: '',
+      ...draftBufferRef.current,
     };
     setDraft(next);
     select({ row: 'draft', col: next.categoryId === null ? 'category' : 'name' }, true);
@@ -465,7 +473,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       return;
     }
     if (cell.row === 'draft') {
-      discardDraft();
+      discardDraft(false);
       return;
     }
     const row = rowsById.get(cell.row);
@@ -499,7 +507,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       togglePaid(cell.row);
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      if (cell.row === 'draft') discardDraft();
+      if (cell.row === 'draft') discardDraft(true);
       else select(null);
     } else if (e.key === 'Delete') {
       e.preventDefault();

@@ -9,9 +9,10 @@ const TRANSACTIONS_PATH = /^\/transactions(?:\/(\d+)(?:\/([^/]+))?)?\/?$/;
 const LEGACY_PATH = /^\/(?:transactions\/(?:kanban|table)|kanban)(?:\/(\d+)(?:\/([^/]+))?)?\/?$/;
 const MOB_FORMAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-// Keys predate the rename to Monthly Transactions; kept so devices keep their last board and month
+// Keys predate the rename to Monthly Transactions; kept so devices keep their last board, month and mobile category
 const LAST_BOARD_KEY = 'kanban.lastBoardId';
 const LAST_MOB_KEY = 'kanban.lastMobByBoard';
+const LAST_CATEGORY_KEY = 'kanban.lastCategoryByBoard';
 
 export const currentMob = () => dayjs().format('YYYY-MM');
 
@@ -37,18 +38,18 @@ export const parseTransactionsPath = (path: string): TransactionsLocation | null
   };
 };
 
-// Per-device memory of the last board and month (per board).
+// Per-device memory of the last board, month (per board) and mobile category filter (per board).
 // Storage can be unavailable (private mode, blocked site data), so every access is guarded.
-const readMap = (key: string): Record<string, string | number> => {
+const readMap = (key: string): Record<string, string | number | null> => {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(key) || '{}');
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string | number>) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string | number | null>) : {};
   } catch {
     return {};
   }
 };
 
-const writeMapEntry = (key: string, boardId: number, value: string | number) => {
+const writeMapEntry = (key: string, boardId: number, value: string | number | null) => {
   try {
     localStorage.setItem(key, JSON.stringify({ ...readMap(key), [boardId]: value }));
   } catch (err) {
@@ -82,3 +83,12 @@ export const rememberMob = (boardId: number, mob: string) => {
 
 /** Month shown when the URL names none: the board's last viewed month, else the current month. */
 export const defaultMob = (boardId: number | null) => (boardId && getLastMob(boardId)) || currentMob();
+
+/** Category the mobile list was last filtered to on this board (null: all categories). */
+export const getLastCategoryId = (boardId: number): number | null => {
+  const id = readMap(LAST_CATEGORY_KEY)[boardId];
+  return typeof id === 'number' ? id : null;
+};
+
+export const rememberCategory = (boardId: number, categoryId: number | null) =>
+  writeMapEntry(LAST_CATEGORY_KEY, boardId, categoryId);

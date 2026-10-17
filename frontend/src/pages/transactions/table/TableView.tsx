@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { BoardMobData, Category } from '../../../types';
 import { reorderCategories } from '../../../api';
+import { getLastCategoryId, rememberCategory } from '../../../utils/transactionsLocation';
 import type { FeedbackApi } from '../../../hooks/useFeedback';
 import { CategoryOverview } from './CategoryOverview';
 import { MobileTransactionList } from './MobileTransactionList';
@@ -20,7 +21,8 @@ interface TableViewProps {
 /**
  * Table of a month with the category overview: overview panel left of the spreadsheet grid on desktop; on mobile a
  * collapsed overview above a compact list with an edit drawer. The category filter is shared: clicking a category
- * in the overview filters the table to it. Mount with a board/month `key` so the filter resets.
+ * in the overview filters the table to it. Mount with a board/month `key` so the filter resets; on mobile it starts
+ * from the category last filtered to on this board (remembered per device).
  */
 export const TableView: React.FC<TableViewProps> = ({
   boardMobData,
@@ -32,7 +34,15 @@ export const TableView: React.FC<TableViewProps> = ({
   onEditCategory,
 }) => {
   const mutations = useTransactionMutations(boardMobData, setBoardMobData, reload, message);
-  const [selectedFilter, setCategoryFilter] = useState<number[]>([]);
+  const boardId = boardMobData.board.id;
+  const [selectedFilter, setSelectedFilter] = useState<number[]>(() => {
+    const last = isMobile ? getLastCategoryId(boardId) : null;
+    return last === null ? [] : [last];
+  });
+  const setCategoryFilter = (next: number[]) => {
+    setSelectedFilter(next);
+    if (isMobile) rememberCategory(boardId, next.length === 1 ? next[0] : null);
+  };
   // Ids of categories no longer shown (deleted) are dropped; the same array is kept otherwise, since a new one
   // re-orders the grid
   const categories = boardMobData.categories;
@@ -43,7 +53,7 @@ export const TableView: React.FC<TableViewProps> = ({
 
   // Clicking the only filtered category clears the filter
   const selectCategory = (categoryId: number) =>
-    setCategoryFilter((prev) => (prev.length === 1 && prev[0] === categoryId ? [] : [categoryId]));
+    setCategoryFilter(categoryFilter.length === 1 && categoryFilter[0] === categoryId ? [] : [categoryId]);
 
   // Optimistic reorder; reload from the server if saving fails
   const handleReorder = async (categoryIds: number[]) => {

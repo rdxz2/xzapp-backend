@@ -55,6 +55,8 @@ interface TransactionDrawerProps {
   onSave: (values: RowValues) => void;
   onDelete?: () => void;
   onClose: () => void;
+  /** Every field change, with the whole form */
+  onChange?: (values: RowValues) => void;
 }
 
 /** Mobile table view: bottom drawer with every field of one transaction, saved with the Save button. */
@@ -67,6 +69,7 @@ export const TransactionDrawer: React.FC<TransactionDrawerProps> = ({
   onSave,
   onDelete,
   onClose,
+  onChange,
 }) => {
   const open = initial !== null;
   useBackButtonClose(open, onClose);
@@ -91,6 +94,7 @@ export const TransactionDrawer: React.FC<TransactionDrawerProps> = ({
           onSave={onSave}
           onDelete={onDelete}
           onClose={onClose}
+          onChange={onChange}
         />
       )}
     </Drawer>
@@ -106,10 +110,14 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
   onSave,
   onDelete,
   onClose,
+  onChange,
 }) => {
   const [form, setForm] = useState<RowValues>(initial);
-  const setField = <K extends keyof RowValues>(field: K, value: RowValues[K]) =>
-    setForm((prev) => ({ ...prev, [field]: value }));
+  const setField = <K extends keyof RowValues>(field: K, value: RowValues[K]) => {
+    const next = { ...form, [field]: value };
+    setForm(next);
+    onChange?.(next);
+  };
   const category = categories.find((c) => c.id === form.categoryId) ?? null;
 
   return (

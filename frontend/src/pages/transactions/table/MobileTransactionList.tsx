@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Button, Card, Divider, Dropdown, Empty, Select, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
@@ -18,6 +18,8 @@ import {
   defaultDraftDate,
   flattenRows,
   isSelectableCategory,
+  toDraftBuffer,
+  type DraftBuffer,
   type RowValues,
   type TableRow,
 } from './rows';
@@ -56,6 +58,8 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [saving, setSaving] = useState(false);
+  // Typed values of a new-row drawer closed without saving, prefilled into the next one until a row is created
+  const draftBufferRef = useRef<DraftBuffer | null>(null);
 
   const rows = useMemo(
     () =>
@@ -84,6 +88,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
         amount: null,
         is_paid: true,
         note: '',
+        ...draftBufferRef.current,
       },
     });
 
@@ -100,7 +105,8 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
       ) as Partial<RowValues>;
       await mutations.updateRow(drawer.row, change, 'Transaction updated');
     } else {
-      await mutations.createRow(cleaned);
+      const id = await mutations.createRow(cleaned);
+      if (id !== null) draftBufferRef.current = null;
     }
     setSaving(false);
     setDrawer(null);
@@ -260,6 +266,13 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
             : undefined
         }
         onClose={() => setDrawer(null)}
+        onChange={
+          drawer && !drawer.row
+            ? (values) => {
+                draftBufferRef.current = toDraftBuffer(values);
+              }
+            : undefined
+        }
       />
     </div>
   );

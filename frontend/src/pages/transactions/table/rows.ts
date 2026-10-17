@@ -69,6 +69,15 @@ export const defaultDraftDate = (period: MobPeriod) => {
   return today >= period.start_date && today <= period.end_date ? today : period.start_date;
 };
 
+/** What was typed into a new row that was closed without saving; prefilled into the next new row */
+export type DraftBuffer = Pick<RowValues, 'name' | 'type' | 'amount' | 'note'>;
+
+/** The typed part of a new row, or null when nothing was typed */
+export const toDraftBuffer = (values: RowValues): DraftBuffer | null =>
+  values.name.trim() || values.amount !== null || values.note.trim()
+    ? { name: values.name, type: values.type, amount: values.amount, note: values.note }
+    : null;
+
 export const isDraftComplete = (values: RowValues) =>
   values.categoryId !== null && !!values.name.trim() && values.amount !== null && values.amount > 0;
 
