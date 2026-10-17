@@ -10,13 +10,14 @@ import React, {
 } from 'react';
 import { App, Button, ConfigProvider, Dropdown, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
 import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
 import { useTableHeight } from './useTableHeight';
+import { CategoryLabel } from './CategoryLabel';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
 import { TotalsBar } from './TotalsBar';
@@ -181,7 +182,7 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
     case 'date':
       return values.date;
     case 'category':
-      return category ? category.name : placeholder('Category');
+      return category ? <CategoryLabel name={category.name} isIncome={category.is_income} /> : placeholder('Category');
     case 'name':
       return values.name ? <Text strong>{values.name}</Text> : placeholder('Name');
     case 'amount': {
@@ -237,6 +238,7 @@ interface TransactionTableProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
   onAddCategory: () => void;
+  onEditCategory: (category: Category) => void;
 }
 
 /**
@@ -244,7 +246,12 @@ interface TransactionTableProps {
  * to edit it; each cell saves on its own. Arrow keys and Tab move the selection. Rows keep their place
  * while editing and are only re-sorted when a sort or filter changes (mount with a board/month `key`).
  */
-export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData, mutations, onAddCategory }) => {
+export const TransactionTable: React.FC<TransactionTableProps> = ({
+  boardMobData,
+  mutations,
+  onAddCategory,
+  onEditCategory,
+}) => {
   const { token } = theme.useToken();
   const { modal } = App.useApp();
 
@@ -530,6 +537,12 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
           onClick: () => togglePaid(row.key),
         },
         { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openDraft({ ...row.values }) },
+        {
+          key: 'edit-category',
+          icon: <EditOutlined />,
+          label: `Edit category "${row.category.name}"`,
+          onClick: () => onEditCategory(row.category),
+        },
         { type: 'divider' },
         { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void deleteRow(row) },
       ],
@@ -574,7 +587,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
     sorter: true,
     sortOrder: sort?.field === col ? sort.order : null,
     ...(col === 'category' && {
-      filters: categories.map((c) => ({ text: c.name, value: c.id })),
+      filters: categories.map((c) => ({ text: <CategoryLabel name={c.name} isIncome={c.is_income} />, value: c.id })),
       filteredValue: filters.category,
     }),
     // Amount filters both the type (from the sign) and paid status

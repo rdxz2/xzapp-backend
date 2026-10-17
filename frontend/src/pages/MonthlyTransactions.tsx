@@ -219,6 +219,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
           message={message}
           isMobile={isMobile}
           onAddCategory={() => setIsCreateCatModalOpen(true)}
+          onEditCategory={setEditingCategory}
         />
       </>
     );

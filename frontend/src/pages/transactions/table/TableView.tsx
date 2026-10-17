@@ -1,5 +1,5 @@
 import React from 'react';
-import type { BoardMobData } from '../../../types';
+import type { BoardMobData, Category } from '../../../types';
 import type { FeedbackApi } from '../../../hooks/useFeedback';
 import { MobileTransactionList } from './MobileTransactionList';
 import { TransactionTable } from './TransactionTable';
@@ -12,6 +12,7 @@ interface TableViewProps {
   message: FeedbackApi;
   isMobile: boolean;
   onAddCategory: () => void;
+  onEditCategory: (category: Category) => void;
 }
 
 /** Table view of a month: spreadsheet grid on desktop, compact list with an edit drawer on mobile. */
@@ -22,11 +23,22 @@ export const TableView: React.FC<TableViewProps> = ({
   message,
   isMobile,
   onAddCategory,
+  onEditCategory,
 }) => {
   const mutations = useTransactionMutations(boardMobData, setBoardMobData, reload, message);
   return isMobile ? (
-    <MobileTransactionList boardMobData={boardMobData} mutations={mutations} onAddCategory={onAddCategory} />
+    <MobileTransactionList
+      boardMobData={boardMobData}
+      mutations={mutations}
+      onAddCategory={onAddCategory}
+      onEditCategory={onEditCategory}
+    />
   ) : (
-    <TransactionTable boardMobData={boardMobData} mutations={mutations} onAddCategory={onAddCategory} />
+    <TransactionTable
+      boardMobData={boardMobData}
+      mutations={mutations}
+      onAddCategory={onAddCategory}
+      onEditCategory={onEditCategory}
+    />
   );
 };

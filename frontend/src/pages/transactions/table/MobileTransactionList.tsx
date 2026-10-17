@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Button, Card, Divider, Dropdown, Empty, Select, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
-import type { BoardMobData } from '../../../types';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
+import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
 import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
+import { CategoryLabel } from './CategoryLabel';
 import { PaidBadge } from './PaidBadge';
 import { TotalsBar } from './TotalsBar';
 import { TransactionDrawer } from './TransactionDrawer';
@@ -29,15 +30,21 @@ interface MobileTransactionListProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
   onAddCategory: () => void;
+  onEditCategory: (category: Category) => void;
 }
 
 /**
  * Mobile table view: compact list in ledger order (date, name, amount, paid) with a category filter and totals.
- * The filter's dropdown ends with an "Add category" button.
+ * The filter's dropdown ends with "Add category" (and "Edit category" while one is selected).
  * Tapping a row opens the edit drawer; long press opens the row menu (Mark as Paid/Unpaid, Copy, Delete).
  * Mount with a board/month `key` so the filter resets.
  */
-export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ boardMobData, mutations, onAddCategory }) => {
+export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
+  boardMobData,
+  mutations,
+  onAddCategory,
+  onEditCategory,
+}) => {
   const { token } = theme.useToken();
   const { settings } = useSettings();
   const categories = boardMobData.categories;
@@ -53,6 +60,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ bo
         .sort(compareLedger),
     [boardMobData, categoryFilter],
   );
+  const filteredCategory = categories.find((c) => c.id === categoryFilter);
   const categoryOptions = categories
     .filter((c) => isSelectableCategory(c, boardMobData.mob))
     .map((c) => ({ label: c.name, value: c.id }));
@@ -99,6 +107,12 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ bo
         onClick: () => void mutations.updateRow(row, { is_paid: !row.values.is_paid }),
       },
       { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openNew({ ...row.values }) },
+      {
+        key: 'edit-category',
+        icon: <EditOutlined />,
+        label: `Edit category "${row.category.name}"`,
+        onClick: () => onEditCategory(row.category),
+      },
       { type: 'divider' },
       { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void mutations.deleteRow(row) },
     ],
@@ -114,7 +128,15 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ bo
           placeholder="All categories"
           value={categoryFilter ?? undefined}
           onChange={(id) => setCategoryFilter(id ?? null)}
-          options={categories.map((c) => ({ label: c.name, value: c.id }))}
+          options={categories.map((c) => ({ label: c.name, value: c.id, isIncome: c.is_income }))}
+          optionRender={(option) => <CategoryLabel name={String(option.data.label)} isIncome={option.data.isIncome} />}
+          labelRender={(option) =>
+            filteredCategory && option.value === filteredCategory.id ? (
+              <CategoryLabel name={filteredCategory.name} isIncome={filteredCategory.is_income} />
+            ) : (
+              option.label
+            )
+          }
           open={filterOpen}
           onOpenChange={setFilterOpen}
           popupRender={(menu) => (
@@ -132,6 +154,19 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ bo
               >
                 Add category
               </Button>
+              {filteredCategory && (
+                <Button
+                  type="text"
+                  block
+                  icon={<EditOutlined />}
+                  onClick={() => {
+                    setFilterOpen(false);
+                    onEditCategory(filteredCategory);
+                  }}
+                >
+                  Edit category "{filteredCategory.name}"
+                </Button>
+              )}
             </>
           )}
         />
@@ -161,7 +196,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ bo
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
-                      {row.tx.date} · {row.category.name}
+                      {row.tx.date} · <CategoryLabel name={row.category.name} isIncome={row.category.is_income} />
                     </Text>
                     <Text strong style={{ fontSize: 13, display: 'block', wordBreak: 'break-word' }}>
                       {row.tx.name}
