@@ -173,25 +173,27 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
     </Tooltip>
   );
 
-  // MOB navigator joined into one button group
+  // MOB stepper (prev, month, next) joined into one button group, with the jump to this month after it
   const mobNavigator = (
-    <Space.Compact size={size} block={isMobile}>
-      <Button icon={<LeftOutlined />} onClick={() => shiftMob(-1)} aria-label="Previous Month" />
-      <DatePicker
-        picker="month"
-        value={dayjs(selectedMob, 'YYYY-MM')}
-        onChange={(date) => {
-          if (date) setSelectedMob(date.format('YYYY-MM'));
-        }}
-        format="YYYY MMM"
-        allowClear={false}
-        style={isMobile ? { flex: 1, minWidth: 0, textAlign: 'center' } : { width: 130, textAlign: 'center' }}
-      />
-      <Button disabled={selectedMob === currentMob} onClick={() => setSelectedMob(currentMob)}>
-        Current
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: isMobile ? '100%' : undefined }}>
+      <Space.Compact size={size} block={isMobile} style={isMobile ? { flex: 1, minWidth: 0 } : undefined}>
+        <Button icon={<LeftOutlined />} onClick={() => shiftMob(-1)} aria-label="Previous Month" />
+        <DatePicker
+          picker="month"
+          value={dayjs(selectedMob, 'YYYY-MM')}
+          onChange={(date) => {
+            if (date) setSelectedMob(date.format('YYYY-MM'));
+          }}
+          format="YYYY MMM"
+          allowClear={false}
+          style={isMobile ? { flex: 1, minWidth: 0, textAlign: 'center' } : { width: 130, textAlign: 'center' }}
+        />
+        <Button icon={<RightOutlined />} onClick={() => shiftMob(1)} aria-label="Next Month" />
+      </Space.Compact>
+      <Button size={size} disabled={selectedMob === currentMob} onClick={() => setSelectedMob(currentMob)}>
+        This month
       </Button>
-      <Button icon={<RightOutlined />} onClick={() => shiftMob(1)} aria-label="Next Month" />
-    </Space.Compact>
+    </div>
   );
 
   return (
