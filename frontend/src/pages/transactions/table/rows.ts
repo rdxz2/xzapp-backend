@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import type { BoardMobData, Category, MobPeriod, Transaction } from '../../../types';
+import { isFlow } from './categorySummary';
 
 export type TxType = 'income' | 'expense';
 
@@ -18,6 +19,8 @@ export interface RowValues {
   type: TxType | null;
   amount: number | null;
   is_paid: boolean;
+  /** Copied into the next month as an unpaid row */
+  is_recurring: boolean;
   note: string;
 }
 
@@ -51,6 +54,7 @@ export const toRowValues = (tx: Transaction): RowValues => ({
   type: transactionType(tx),
   amount: Math.abs(Number(tx.amount)),
   is_paid: tx.is_paid !== false,
+  is_recurring: !!tx.is_recurring,
   note: tx.note || '',
 });
 
@@ -73,8 +77,12 @@ export const defaultDraftDate = (period: MobPeriod) => {
 export type DraftBuffer = Pick<RowValues, 'name' | 'type' | 'amount' | 'note'>;
 
 /** The typed part of a new row, or null when nothing was typed */
-/** Values of a copy of a row: the same fields, with " (Copy)" appended to the name */
-export const copyValues = (values: RowValues): RowValues => ({ ...values, name: `${values.name} (Copy)` });
+/** Values of a copy of a row: the same fields, with " (Copy)" appended to the name; a copy is not recurring */
+export const copyValues = (values: RowValues): RowValues => ({
+  ...values,
+  name: `${values.name} (Copy)`,
+  is_recurring: false,
+});
 
 export const toDraftBuffer = (values: RowValues): DraftBuffer | null =>
   values.name.trim() || values.amount !== null || values.note.trim()
@@ -155,8 +163,9 @@ export const computeTotals = (rows: TableRow[]): Totals => {
     const amount = Number(row.tx.amount);
     const paid = row.values.is_paid;
     if (row.category.is_income) add(totals.income, amount, paid);
-    else if (amount >= 0) add(totals.allocated, amount, paid);
-    else add(totals.expenses, -amount, paid);
+    else if (amount < 0) add(totals.expenses, -amount, paid);
+    // Allocation rows of a flow category have no effect
+    else if (!isFlow(row.category)) add(totals.allocated, amount, paid);
   }
   return totals;
 };

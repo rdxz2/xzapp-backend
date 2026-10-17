@@ -29,7 +29,7 @@ class TransactionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Transaction
         fields = [
-            'id', 'category', 'mob', 'date', 'name', 'amount', 'is_paid', 'note',
+            'id', 'category', 'mob', 'date', 'name', 'amount', 'is_paid', 'is_recurring', 'note',
             'type', 'kind', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
@@ -64,7 +64,7 @@ class TransactionSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ['id', 'board', 'name', 'order', 'color', 'is_income', 'archived_from', 'created_at']
+        fields = ['id', 'board', 'name', 'order', 'color', 'is_income', 'budget_mode', 'archived_from', 'created_at']
         read_only_fields = ['id', 'is_income', 'archived_from', 'created_at']
 
     def validate_name(self, value):
@@ -106,8 +106,9 @@ class CategorySerializer(serializers.ModelSerializer):
         if restore:
             restore.name = validated_data['name']
             restore.archived_from = None
-            if 'color' in validated_data:
-                restore.color = validated_data['color']
+            for field in ('color', 'budget_mode'):
+                if field in validated_data:
+                    setattr(restore, field, validated_data[field])
             restore.order = self._next_order(restore.board)
             restore.save()
             return restore

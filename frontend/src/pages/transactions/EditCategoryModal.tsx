@@ -1,13 +1,16 @@
 import React, { useEffect } from 'react';
 import { Modal, Form, Input, Button, Popconfirm, Typography } from 'antd';
 import { DeleteOutlined, LockOutlined } from '@ant-design/icons';
-import type { Category } from '../../types';
+import type { BudgetMode, Category } from '../../types';
+import { BudgetModeField } from './BudgetModeField';
 import { CategoryColorField } from './CategoryColorField';
 
 export interface CategoryFormValues {
   name: string;
   /** '#rrggbb' */
   color: string;
+  /** Absent for the income category (the field is not shown) */
+  budget_mode?: BudgetMode;
 }
 
 export interface EditCategoryModalProps {
@@ -37,7 +40,7 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
 
   useEffect(() => {
     if (open && initialData) {
-      form.setFieldsValue({ name: initialData.name, color: initialData.color });
+      form.setFieldsValue({ name: initialData.name, color: initialData.color, budget_mode: initialData.budget_mode });
     } else if (open) {
       form.resetFields();
     }
@@ -103,6 +106,8 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
         >
           <Input placeholder="e.g. Food, Groceries, Savings" autoFocus />
         </Form.Item>
+
+        {!isIncome && <BudgetModeField />}
 
         <CategoryColorField />
       </Form>

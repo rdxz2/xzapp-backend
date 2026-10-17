@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Button, Card, Divider, Dropdown, Empty, Select, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined, SyncOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
@@ -9,6 +9,7 @@ import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
 import { CategoryLabel } from './CategoryLabel';
 import { PaidBadge } from './PaidBadge';
+import { RecurringIcon } from './RecurringIcon';
 import { TotalsBar } from './TotalsBar';
 import { TransactionDrawer } from './TransactionDrawer';
 import type { TransactionMutations } from './useTransactionMutations';
@@ -88,6 +89,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
         type: null,
         amount: null,
         is_paid: true,
+        is_recurring: false,
         note: '',
         ...draftBufferRef.current,
       },
@@ -120,6 +122,12 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
         icon: <CheckOutlined />,
         label: row.values.is_paid ? 'Mark as unpaid' : 'Mark as paid',
         onClick: () => void mutations.updateRow(row, { is_paid: !row.values.is_paid }),
+      },
+      {
+        key: 'toggle-recurring',
+        icon: <SyncOutlined />,
+        label: row.values.is_recurring ? 'Stop recurring' : 'Make recurring',
+        onClick: () => void mutations.updateRow(row, { is_recurring: !row.values.is_recurring }),
       },
       { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openNew(copyValues(row.values)) },
       { type: 'divider' },
@@ -209,6 +217,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
                     </Text>
                     <Text strong style={{ fontSize: 13, display: 'block', wordBreak: 'break-word' }}>
                       {row.tx.name}
+                      {row.values.is_recurring && <RecurringIcon />}
                     </Text>
                     {row.tx.note && (
                       <Text type="secondary" style={{ fontSize: 11, display: 'block', wordBreak: 'break-word' }}>

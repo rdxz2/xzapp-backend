@@ -133,7 +133,12 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     const name = values.name.trim();
     try {
       setCreateCategorySubmitting(true);
-      await createCategory({ board: boardMobData.board.id, name, color: values.color });
+      await createCategory({
+        board: boardMobData.board.id,
+        name,
+        color: values.color,
+        budget_mode: values.budget_mode ?? 'flow',
+      });
       message.success(`Category "${name}" created!`);
       setIsCreateCatModalOpen(false);
       await reload();
@@ -152,7 +157,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     if (!name) return;
     try {
       setEditCategorySubmitting(true);
-      await updateCategory(editingCategory.id, { name, color: values.color });
+      await updateCategory(editingCategory.id, { name, color: values.color, budget_mode: values.budget_mode });
       message.success('Category updated');
     } catch (err: unknown) {
       console.error(err);

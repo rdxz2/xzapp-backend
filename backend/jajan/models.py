@@ -75,9 +75,20 @@ def random_category_color() -> str:
 class Category(models.Model):
     """
     Board-level column shared by every MOB, so carry-over can follow it across months.
-    Exactly one category per board is the income pool (`is_income`); the others are
-    spending categories funded by allocation rows.
+    Exactly one category per board is the income pool (`is_income`); the others are spending
+    categories in one of three budget modes (`budget_mode`, ignored for the income category):
+    - envelope: funded by allocation rows from the pool; its balance carries over month to month;
+    - monthly: funded by allocation rows like an envelope, but it resets every month: its leftover (or overspend)
+      goes back to the pool and it never carries anything over;
+    - flow: no budget; its expenses draw on the pool directly, it never carries anything over and its
+      positive rows have no effect (record a refund as income instead).
     """
+    ENVELOPE = 'envelope'
+    MONTHLY = 'monthly'
+    FLOW = 'flow'
+    BUDGET_MODES = [(ENVELOPE, 'Envelope'), (MONTHLY, 'Monthly'), (FLOW, 'Flow')]
+    BUDGETED_MODES = (ENVELOPE, MONTHLY)
+
     board = models.ForeignKey(Board, on_delete=models.CASCADE, related_name='categories')
     name = models.CharField(max_length=100)
     order = models.PositiveIntegerField(default=0)
@@ -89,6 +100,15 @@ class Category(models.Model):
     is_income = models.BooleanField(
         default=False,
         help_text="The board's income pool; its rows are real income, not allocations"
+    )
+    budget_mode = models.CharField(
+        max_length=8,
+        choices=BUDGET_MODES,
+        default=FLOW,
+        help_text=(
+            "envelope: funded by allocations, balance carries over; monthly: funded by allocations, resets every "
+            "month; flow: spends from the pool directly"
+        )
     )
     archived_from = models.CharField(
         max_length=7,
@@ -112,6 +132,11 @@ class Category(models.Model):
     def __str__(self):
         return f"{self.board.name} - {self.name}"
 
+    @property
+    def is_budgeted(self) -> bool:
+        """Spending category funded by allocations (envelope or monthly)"""
+        return not self.is_income and self.budget_mode in self.BUDGETED_MODES
+
     def is_visible_in(self, mob_str: str) -> bool:
         return not self.archived_from or mob_str < self.archived_from
 
@@ -134,7 +159,9 @@ class Transaction(models.Model):
     """
     Signed amount whose meaning depends on the category:
     - income category: real income (positive) or an income correction (negative);
-    - spending category: allocation from the income pool (positive) or expense (negative).
+    - spending category: allocation from the income pool (positive) or expense (negative). In a flow category
+      the expense comes straight from the pool and an allocation has no effect.
+    `is_recurring` rows are copied into the next MOB as unpaid (planned) rows.
     """
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='transactions')
     mob = models.ForeignKey(MOB, on_delete=models.CASCADE, related_name='transactions')
@@ -150,6 +177,10 @@ class Transaction(models.Model):
         help_text="Paid rows are actual; unpaid rows are planned"
     )
     note = models.TextField(blank=True, default='')
+    is_recurring = models.BooleanField(
+        default=False,
+        help_text="Copied into the next MOB as an unpaid (planned) row"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

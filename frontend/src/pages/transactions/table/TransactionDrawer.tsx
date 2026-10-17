@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space } from 'antd';
+import { Button, Checkbox, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Category } from '../../../types';
@@ -166,6 +166,9 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
           <PaidBadge paid={form.is_paid} onToggle={() => setField('is_paid', !form.is_paid)} />
         </div>
         <Input placeholder="Note (optional)" value={form.note} onChange={(e) => setField('note', e.target.value)} />
+        <Checkbox checked={form.is_recurring} onChange={(e) => setField('is_recurring', e.target.checked)}>
+          Recurring (copied into next month as unpaid)
+        </Checkbox>
         <div style={{ display: 'flex', gap: 8 }}>
           {!isNew && onDelete && (
             <Popconfirm title="Delete this transaction?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={onDelete}>

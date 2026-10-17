@@ -34,7 +34,7 @@ export const MissingMobModal: React.FC<MissingMobModalProps> = ({ mob, creating,
         <Text strong>{mob}</Text> doesn't exist in this board yet.
       </Text>
       <Text type="secondary" style={{ fontSize: 13 }}>
-        Last month's income and allocations will be copied in as unpaid rows.
+        Last month's income, allocations and recurring rows will be copied in as unpaid rows.
       </Text>
     </Space>
   </Modal>

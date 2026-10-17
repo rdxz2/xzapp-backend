@@ -64,9 +64,10 @@ backend/
   - `order`: PositiveIntegerField (board-wide display order).
   - `color`: CharField `#rrggbb` (lowercase); defaults to `random_category_color()`, a random pick from `CATEGORY_COLOR_POOL` (20 colors, `jajan/models.py`, mirrored in `frontend/src/utils/categoryColors.ts`). Migration `0002_category_color` gives each existing category its own random pool color.
   - `is_income`: BooleanField; at most one per board (`unique_income_category_per_board`, partial unique constraint).
+  - `budget_mode`: `'envelope'`, `'monthly'` or `'flow'` (default; `Category.ENVELOPE` / `MONTHLY` / `FLOW`, `BUDGETED_MODES` = envelope and monthly), ignored for the income category. Migration `0003_budget_mode_and_recurring` makes every spending category that already had a positive row an envelope; `0004_budget_mode_monthly` adds the monthly choice.
   - `archived_from`: `'YYYY-MM'` or null; hidden from that MOB onward unless the MOB has rows in it.
   - `created_at`: DateTimeField.
-- **Key Methods**: `is_visible_in(mob_str)`.
+- **Key Methods**: `is_visible_in(mob_str)`, `is_budgeted` (property: spending category in envelope or monthly mode).
 - **Income category guard**: `protect_income_category` (`pre_delete` receiver in `jajan/models.py`) raises `ProtectedError` for any delete of the income category (instance, queryset, admin, shell) unless the delete originates from its `Board` (cascade). `CategoryViewSet.destroy` also returns 400 before deleting.
 
 ### `Transaction`
@@ -77,9 +78,10 @@ backend/
   - `name`: CharField (max 255).
   - `amount`: DecimalField (signed).
   - `is_paid`: BooleanField (default `True`; unpaid = planned).
+  - `is_recurring`: BooleanField (default `False`); copied into the next MOB as an unpaid row.
   - `note`: TextField (optional notes).
   - `created_at`, `updated_at`: DateTimeField.
-- **`kind` property** (serialized read-only): `income` (row of the income category), `allocation` (positive row of a spending category), `expense` (negative row of a spending category).
+- **`kind` property** (serialized read-only): `income` (row of the income category), `allocation` (positive row of a spending category; no effect in a flow category), `expense` (negative row of a spending category).
 
 ### `UserSettings`
 - Global UI preferences; single-tenant mode keeps one row with `user=None` (created on first access).
@@ -100,19 +102,19 @@ backend/
 | :--- | :--- | :--- | :--- | :--- |
 | `/api/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board (also creates its "Income" category; no spending category) | `BoardViewSet.perform_create` |
 | `/api/boards/{id}/` | `GET`, `PATCH`, `DELETE` | `BoardViewSet` | Retrieve, update board properties, or delete board | `BoardViewSet` |
-| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, visible categories (with `color`) with `carryover` and rows, paid/expected stats, `allocated`/`unallocated` | `services/mob_service.py:get_mob_data` |
+| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, visible categories (with `color`, `budget_mode`) with `carryover` and rows, paid/expected stats, `allocated`/`flow_spent`/`unallocated` | `services/mob_service.py:get_mob_data` |
 | `/api/boards/{id}/import_csv/` | `POST` | `BoardViewSet.import_csv` | Multipart CSV upload; parses transactions and auto-assigns MOB/category | `services/csv_service.py:import_board_csv` |
 | `/api/boards/{id}/export_csv/` | `GET` | `BoardViewSet.export_csv` | Downloads CSV export of all transactions across all categories/MOBs for board | `services/csv_service.py:export_board_csv` |
 | `/api/boards/insights/` | `GET` | `BoardViewSet.insights` | Multi-board and multi-MOB analytics (trends, cumulative daily pacing, category breakdown) | `services/insight_service.py:calculate_insights` |
 | `/api/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records (plain CRUD; the UI creates MOBs through `mob_data`) | `MOBViewSet` |
 | `/api/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve, update or delete a MOB | `MOBViewSet` |
-| `/api/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name, color? }`, no color = random pool color); creating an archived name restores it (with the given color, if any) | `CategorySerializer` |
-| `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename or recolor a category (`name`, `color`) | `CategorySerializer` |
+| `/api/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name, color?, budget_mode? }`, no color = random pool color, no mode = flow); creating an archived name restores it (with the given color and mode, if any) | `CategorySerializer` |
+| `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename, recolor or switch the budget mode of a category (`name`, `color`, `budget_mode`) | `CategorySerializer` |
 | `/api/categories/{id}/?mob=YYYY-MM` | `DELETE` | `CategoryViewSet.destroy` | Delete its rows from that MOB onward and archive it (or delete it when no rows are left); 400 for the income category; without `mob` deletes the category and all its rows | `CategoryViewSet.destroy` |
 | `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV into a category; each row goes to the MOB of its `trx_date` | `services/csv_service.py:import_category_csv` |
 | `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide category ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
 | `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction (`category`, `mob`, ...) with auto-sign from `type`; no budget limits | `TransactionSerializer` |
-| `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, note), or delete transaction | `TransactionViewSet` |
+| `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, recurring, note), or delete transaction | `TransactionViewSet` |
 | `/api/settings/` | `GET`, `PATCH` | `UserSettingsView` | Get (auto-creating defaults) or partially update the global settings singleton | `UserSettingsView` |
 | `/api/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Moves transaction date: `{ "date": "YYYY-MM-DD" }` | `TransactionViewSet.move_date` |
 
@@ -121,12 +123,12 @@ backend/
 ## 5. Key Business Logic Rules
 The rules themselves live in the root `CLAUDE.md` ("Core business rules"); this maps them to code.
 
-1. **MOB creation (`services/mob_service.py`)**: `get_or_create_mob()` runs `ensure_income_category()` and, for a new MOB, `copy_plan_forward()` (previous MOB's positive rows as unpaid rows, same day clamped). `get_mob_data()` auto-creates the current MOB, or any MOB with `auto_create=true`, else returns `exists: False`. CSV imports call `get_or_create_mob(copy_plan=False)`.
-2. **Carry-over (`get_category_carryovers()`)**: per category id, cumulative over earlier MOBs, paid and unpaid; the income category's value is its rows minus all earlier allocations.
-3. **Stats (`get_mob_data()`)**: real money = income-category rows + negative rows of spending categories. Paid: `starting_balance`, `total_income`, `total_expenses`, `net_change`, `ending_balance`, `remaining_percentage`. All rows: `expected_starting_balance` (= sum of carry-overs), `expected_income`, `expected_expenses`, `expected_net_change`, `expected_ending_balance`, `expected_percentage`, plus `allocated` (this MOB's allocations) and `unallocated` (pool carry-over + expected income - allocated).
+1. **MOB creation (`services/mob_service.py`)**: `get_or_create_mob()` runs `ensure_income_category()` and, for a new MOB, `copy_plan_forward()` (previous MOB's income rows, envelope and monthly allocations and recurring rows as unpaid rows, same day clamped). `get_mob_data()` auto-creates the current MOB, or any MOB with `auto_create=true`, else returns `exists: False`. CSV imports call `get_or_create_mob(copy_plan=False)`.
+2. **Carry-over (`get_category_carryovers()`)**: per category id, cumulative over earlier MOBs, paid and unpaid; monthly and flow categories get none (`NO_CARRYOVER`); the income category's value is its rows minus all earlier envelope allocations and all earlier monthly and flow expenses. Row filters (`EXPENSES`, `FLOW_EXPENSES`, `ALLOCATIONS`, `ENVELOPE_ALLOCATIONS`, `REAL_MONEY`, `NO_CARRYOVER`) are module constants of `mob_service.py`.
+3. **Stats (`get_mob_data()`)**: real money = income-category rows + negative rows of spending categories. Paid: `starting_balance`, `total_income`, `total_expenses`, `net_change`, `ending_balance`, `remaining_percentage`. All rows: `expected_starting_balance` (= sum of carry-overs), `expected_income`, `expected_expenses`, `expected_net_change`, `expected_ending_balance`, `expected_percentage`, plus `allocated` (this MOB's envelope and monthly allocations), `flow_spent` (this MOB's flow expenses, positive) and `unallocated` (pool carry-over + expected income - allocated - flow_spent).
 4. **Validation (`serializers.py`)**: category names trimmed and unique per board (case-insensitive), category `color` trimmed, lowercased and checked against `#rrggbb` (`HEX_COLOR`), categories cannot change board, transaction `mob` required and on the category's board. No budget or overspend checks.
-5. **Insights (`services/insight_service.py`)**: income = income-category rows, expenses = expense rows, budget = allocation rows (per board, per MOB, per category); allocations are excluded from weekly/daily/top-expense figures.
-6. **CSV (`services/csv_service.py`)**: columns `mob_date` (optional), `trx_date`, `category`, `name`, `amount`, `note`, `is_paid` (optional, default true). Categories matched case-insensitively by name on the board and created when missing (with a random pool color); export writes the same columns.
+5. **Insights (`services/insight_service.py`)**: income = income-category rows, expenses = expense rows, budget = allocation rows of envelope and monthly categories (per board, per MOB, per category); budget utilization (summary and per board) compares their expenses with the budget, so flow spending is not counted against it; allocations are excluded from weekly/daily/top-expense figures.
+6. **CSV (`services/csv_service.py`)**: categories created by an import are flow categories and `is_recurring` is not part of the CSV; columns `mob_date` (optional), `trx_date`, `category`, `name`, `amount`, `note`, `is_paid` (optional, default true). Categories matched case-insensitively by name on the board and created when missing (with a random pool color); export writes the same columns.
 
 ## 6. Tests & Commands
 - Tests: single file `jajan/tests.py`; run one with `uv run python manage.py test jajan.tests.<Class>.<test>`. Tests use SQLite.

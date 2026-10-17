@@ -11,6 +11,18 @@ from ..serializers import BoardSerializer, TransactionSerializer
 
 ZERO = Decimal('0.00')
 
+# Row filters by meaning (see Transaction.kind). Allocations only move money from the pool into a budgeted
+# (envelope or monthly) category; expenses are real money leaving the board (a flow category's straight from the
+# pool). Allocation rows of a flow category have no effect, so a category's balance survives a switch of its mode.
+# Envelopes carry their balance over; monthly and flow categories carry nothing, so only their expenses leave the
+# pool for good (a monthly category's leftover returns to it).
+EXPENSES = Q(category__is_income=False, amount__lt=0)
+FLOW_EXPENSES = EXPENSES & Q(category__budget_mode=Category.FLOW)
+ALLOCATIONS = Q(category__is_income=False, category__budget_mode__in=Category.BUDGETED_MODES, amount__gt=0)
+ENVELOPE_ALLOCATIONS = ALLOCATIONS & Q(category__budget_mode=Category.ENVELOPE)
+REAL_MONEY = Q(category__is_income=True) | EXPENSES
+NO_CARRYOVER = Q(category__is_income=False, category__budget_mode__in=(Category.MONTHLY, Category.FLOW))
+
 
 def _sum(qs: QuerySet) -> Decimal:
     return qs.aggregate(total=Sum('amount'))['total'] or ZERO
@@ -25,9 +37,10 @@ def ensure_income_category(board: Board) -> None:
 
 def copy_plan_forward(mob_obj: MOB) -> None:
     """
-    Copies the previous MOB's income and allocation rows (positive amounts) into a new MOB
-    as unpaid (planned) rows on the same day of month, clamped to the month's length.
-    Expenses are not copied. Categories archived in the new MOB are skipped.
+    Copies the previous MOB's plan into a new MOB as unpaid (planned) rows on the same day of month,
+    clamped to the month's length: income rows and allocations (positive rows of the income, envelope and
+    monthly categories) plus every recurring row (kept recurring). Other rows are not copied. Categories archived
+    in the new MOB are skipped.
     """
     previous = (
         MOB.objects.filter(board=mob_obj.board, mob_str__lt=mob_obj.mob_str)
@@ -39,7 +52,8 @@ def copy_plan_forward(mob_obj: MOB) -> None:
 
     last_day = calendar.monthrange(mob_obj.start_date.year, mob_obj.start_date.month)[1]
     rows = []
-    for tx in previous.transactions.filter(amount__gt=0).select_related('category'):
+    plan = Q(amount__gt=0) & (Q(category__is_income=True) | ALLOCATIONS) | Q(is_recurring=True)
+    for tx in previous.transactions.filter(plan).select_related('category'):
         if not tx.category.is_visible_in(mob_obj.mob_str):
             continue
         rows.append(Transaction(
@@ -50,6 +64,7 @@ def copy_plan_forward(mob_obj: MOB) -> None:
             amount=tx.amount,
             is_paid=False,
             note=tx.note,
+            is_recurring=tx.is_recurring,
         ))
     Transaction.objects.bulk_create(rows)
 
@@ -67,18 +82,21 @@ def get_or_create_mob(board: Board, mob_str: str, copy_plan: bool = True) -> Tup
 def get_category_carryovers(board: Board, mob_str: str) -> Dict[int, Decimal]:
     """
     Cumulative carry-over per category id into `mob_str`, counting paid and unpaid rows of all earlier MOBs:
-    - spending category: sum of its rows (allocations minus expenses, can be negative);
-    - income category: sum of its rows minus every allocation (the unallocated pool).
+    - envelope category: sum of its rows (allocations minus expenses, can be negative);
+    - monthly and flow categories: nothing (they reset every month);
+    - income category: sum of its rows minus every envelope allocation and every monthly or flow expense
+      (the unallocated pool).
+    A category's budget mode applies to its whole history, so switching it moves its balance to or from the pool.
     """
     prior = Transaction.objects.filter(mob__board=board, mob__mob_str__lt=mob_str)
     carryovers = {
         row['category_id']: row['total']
-        for row in prior.values('category_id').annotate(total=Sum('amount'))
+        for row in prior.exclude(NO_CARRYOVER).values('category_id').annotate(total=Sum('amount'))
     }
-    prior_allocations = _sum(prior.filter(category__is_income=False, amount__gt=0))
+    pool_outflow = _sum(prior.filter(ENVELOPE_ALLOCATIONS)) - _sum(prior.filter(EXPENSES & NO_CARRYOVER))
     income_category = board.categories.filter(is_income=True).first()
     if income_category:
-        carryovers[income_category.id] = carryovers.get(income_category.id, ZERO) - prior_allocations
+        carryovers[income_category.id] = carryovers.get(income_category.id, ZERO) - pool_outflow
     return carryovers
 
 
@@ -150,22 +168,20 @@ def get_mob_data(
             'order': category.order,
             'color': category.color,
             'is_income': category.is_income,
+            'budget_mode': category.budget_mode,
             'archived_from': category.archived_from,
             'carryover': carryovers.get(category.id, ZERO),
             'transactions': TransactionSerializer(txs, many=True).data,
         })
 
     # Ledger chaining: real money is income-category rows plus expenses; allocations only move
-    # money between the pool and a category, so they never change the board balance.
-    def real_money(qs: QuerySet) -> QuerySet:
-        return qs.filter(Q(category__is_income=True) | Q(amount__lt=0))
-
+    # money between the pool and a budgeted category, so they never change the board balance.
     prior_txs = Transaction.objects.filter(mob__board=board, mob__mob_str__lt=mob_obj.mob_str)
-    starting_balance = _sum(real_money(prior_txs.filter(is_paid=True)))
-    expected_starting_balance = _sum(real_money(prior_txs))
+    starting_balance = _sum(prior_txs.filter(REAL_MONEY, is_paid=True))
+    expected_starting_balance = _sum(prior_txs.filter(REAL_MONEY))
 
     income_txs = period_txs.filter(category__is_income=True)
-    expense_txs = period_txs.filter(category__is_income=False, amount__lt=0)
+    expense_txs = period_txs.filter(EXPENSES)
 
     total_income = _sum(income_txs.filter(is_paid=True))
     total_expenses = _sum(expense_txs.filter(is_paid=True))  # negative
@@ -177,11 +193,12 @@ def get_mob_data(
     expected_net_change = expected_income + expected_expenses
     expected_ending_balance = expected_starting_balance + expected_net_change
 
-    # Allocation plan (paid and unpaid): the pool's balance after this month's allocations
-    allocated = _sum(period_txs.filter(category__is_income=False, amount__gt=0))
+    # Pool plan (paid and unpaid): the pool's balance after this month's allocations and flow spending
+    allocated = _sum(period_txs.filter(ALLOCATIONS))
+    flow_spent = -_sum(period_txs.filter(FLOW_EXPENSES))
     income_category = board.categories.filter(is_income=True).first()
     pool_carryover = carryovers.get(income_category.id, ZERO) if income_category else ZERO
-    unallocated = pool_carryover + expected_income - allocated
+    unallocated = pool_carryover + expected_income - allocated - flow_spent
 
     total_funds = starting_balance + total_income
     remaining_pct = (ending_balance / total_funds) * Decimal('100.00') if total_funds > ZERO else ZERO
@@ -214,6 +231,7 @@ def get_mob_data(
             'expected_ending_balance': expected_ending_balance,
             'expected_percentage': round(float(expected_pct), 2),
             'allocated': allocated,
+            'flow_spent': flow_spent,
             'unallocated': unallocated,
         }
     }

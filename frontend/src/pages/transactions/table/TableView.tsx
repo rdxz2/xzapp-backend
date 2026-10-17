@@ -74,7 +74,6 @@ export const TableView: React.FC<TableViewProps> = ({
   const overview = (
     <CategoryOverview
       categories={categories}
-      boardAllocated={Number(boardMobData.stats.allocated ?? 0)}
       isMobile={isMobile}
       selectedIds={categoryFilter}
       onSelectCategory={selectCategory}

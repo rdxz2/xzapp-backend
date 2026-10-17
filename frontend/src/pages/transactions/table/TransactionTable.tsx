@@ -10,7 +10,15 @@ import React, {
 } from 'react';
 import { App, Button, ConfigProvider, Dropdown, Popover, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
-import { CheckOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import {
+  CheckOutlined,
+  CloseOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  PlusOutlined,
+  QuestionCircleOutlined,
+  SyncOutlined,
+} from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
@@ -20,6 +28,7 @@ import { useTableHeight } from './useTableHeight';
 import { CategoryLabel } from './CategoryLabel';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
+import { RecurringIcon } from './RecurringIcon';
 import { TotalsBar } from './TotalsBar';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
@@ -125,6 +134,7 @@ const TABLE_TIPS = [
   'Delete clears a note, or deletes the row after asking',
   'Ctrl/Cmd-click rows (or tick their boxes) to select several, Shift-click to select a range',
   'Right-click a row for more actions; on a selected row they apply to every selected row',
+  'Make a row recurring (right-click) to copy it into next month as an unpaid row',
   'Esc clears the selection',
 ];
 
@@ -207,7 +217,14 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
     case 'category':
       return category ? <CategoryLabel category={category} /> : placeholder('Category');
     case 'name':
-      return values.name ? <Text strong>{values.name}</Text> : placeholder('Name');
+      return values.name ? (
+        <>
+          <Text strong>{values.name}</Text>
+          {values.is_recurring && <RecurringIcon />}
+        </>
+      ) : (
+        placeholder('Name')
+      );
     case 'amount': {
       const amount = values.amount === null ? null : signedAmount(values.amount, type);
       return (
@@ -509,6 +526,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       type: null,
       amount: null,
       is_paid: true,
+      is_recurring: false,
       note: '',
       ...draftBufferRef.current,
     };
@@ -653,6 +671,12 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
             label: row.values.is_paid ? 'Mark as unpaid' : 'Mark as paid',
             onClick: () => togglePaid(row.key),
           },
+          {
+            key: 'toggle-recurring',
+            icon: <SyncOutlined />,
+            label: row.values.is_recurring ? 'Stop recurring' : 'Make recurring',
+            onClick: () => void mutations.updateRow(row, { is_recurring: !row.values.is_recurring }),
+          },
           { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openDraft(copyValues(row.values)) },
           { type: 'divider' },
           { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void deleteRow(row) },
@@ -664,6 +688,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     const count = countLabel(targets.length);
     const unpaid = targets.filter((r) => !r.values.is_paid);
     const paid = targets.filter((r) => r.values.is_paid);
+    const oneOff = targets.filter((r) => !r.values.is_recurring);
+    const recurring = targets.filter((r) => r.values.is_recurring);
     const items: MenuProps['items'] = [
       ...(unpaid.length > 0
         ? [
@@ -682,6 +708,26 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
               icon: <CheckOutlined />,
               label: `Mark ${count} as unpaid`,
               onClick: () => void mutations.updateRows(paid, { is_paid: false }),
+            },
+          ]
+        : []),
+      ...(oneOff.length > 0
+        ? [
+            {
+              key: 'make-recurring',
+              icon: <SyncOutlined />,
+              label: `Make ${count} recurring`,
+              onClick: () => void mutations.updateRows(oneOff, { is_recurring: true }),
+            },
+          ]
+        : []),
+      ...(recurring.length > 0
+        ? [
+            {
+              key: 'stop-recurring',
+              icon: <SyncOutlined />,
+              label: `Stop ${count} recurring`,
+              onClick: () => void mutations.updateRows(recurring, { is_recurring: false }),
             },
           ]
         : []),

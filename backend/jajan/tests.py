@@ -37,8 +37,10 @@ class JajanTestCase(TestCase):
     def category(self, data, name):
         return next(c for c in data["categories"] if c["name"] == name)
 
-    def add_category(self, board_id, name):
-        res = self.client.post("/api/categories/", {"board": board_id, "name": name}, format="json")
+    def add_category(self, board_id, name, budget_mode="envelope"):
+        res = self.client.post(
+            "/api/categories/", {"board": board_id, "name": name, "budget_mode": budget_mode}, format="json",
+        )
         self.assertEqual(res.status_code, 201, res.data)
         return res.data["id"]
 
@@ -223,6 +225,7 @@ class TransactionTests(JajanTestCase):
         salary = self.post_tx(income_id, mob_id, "2026-10-25", "Salary", "8000000", "income")
         self.assertEqual(salary.data["kind"], "income")
 
+
     def test_mob_required_and_same_board(self):
         board_id = self.make_board()
         data = self.mob_data(board_id, "2026-10")
@@ -324,6 +327,91 @@ class LedgerTests(JajanTestCase):
         stats = self.mob_data(self.board_id, "2026-10")["stats"]
         self.assertEqual(dec(stats["starting_balance"]), dec("3500000"))
         self.assertEqual(dec(stats["expected_starting_balance"]), dec("4500000"))
+
+    def test_flow_category_spends_from_pool_without_carryover(self):
+        home_id = self.add_category(self.board_id, "Home", budget_mode="flow")
+        sep = self.mob_data(self.board_id, "2026-09")
+        self.post_tx(self.income_id, sep["mob_id"], "2026-09-25", "Salary", "10000000", "income")
+        self.post_tx(self.food_id, sep["mob_id"], "2026-09-01", "Food budget", "2000000", "income")
+        self.post_tx(self.food_id, sep["mob_id"], "2026-09-05", "Groceries", "500000", "expense")
+        self.post_tx(home_id, sep["mob_id"], "2026-09-10", "AC repair", "3000000", "expense")
+        # An allocation into a flow category has no effect
+        self.post_tx(home_id, sep["mob_id"], "2026-09-12", "Home budget", "200000", "income")
+
+        stats = self.mob_data(self.board_id, "2026-09")["stats"]
+        self.assertEqual(dec(stats["allocated"]), dec("2000000"))
+        self.assertEqual(dec(stats["flow_spent"]), dec("3000000"))
+        self.assertEqual(dec(stats["unallocated"]), dec("5000000"))
+        self.assertEqual(dec(stats["total_expenses"]), dec("-3500000"))
+        self.assertEqual(dec(stats["ending_balance"]), dec("6500000"))
+
+        oct_ = self.mob_data(self.board_id, "2026-10")
+        self.assertEqual(dec(self.category(oct_, "Home")["carryover"]), dec("0"))
+        self.assertEqual(dec(self.category(oct_, "Food")["carryover"]), dec("1500000"))
+        self.assertEqual(dec(self.category(oct_, "Income")["carryover"]), dec("5000000"))
+        total_carryover = sum(dec(c["carryover"]) for c in oct_["categories"])
+        self.assertEqual(total_carryover, dec(oct_["stats"]["expected_starting_balance"]))
+        self.assertEqual(dec(oct_["stats"]["starting_balance"]), dec("6500000"))
+
+        # Switching Food to flow applies to its history: its balance returns to the pool
+        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "flow"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        oct_ = self.mob_data(self.board_id, "2026-10")
+        self.assertEqual(dec(self.category(oct_, "Food")["carryover"]), dec("0"))
+        self.assertEqual(dec(self.category(oct_, "Income")["carryover"]), dec("6500000"))
+        self.assertEqual(dec(oct_["stats"]["expected_starting_balance"]), dec("6500000"))
+
+    def test_monthly_category_resets_every_month(self):
+        snacks_id = self.add_category(self.board_id, "Snacks", budget_mode="monthly")
+        sep = self.mob_data(self.board_id, "2026-09")
+        self.post_tx(self.income_id, sep["mob_id"], "2026-09-25", "Salary", "10000000", "income")
+        self.post_tx(snacks_id, sep["mob_id"], "2026-09-01", "Snack budget", "2000000", "income")
+        self.post_tx(snacks_id, sep["mob_id"], "2026-09-05", "Coffee", "500000", "expense")
+
+        # Within the month the allocation is held back from the pool like an envelope's
+        stats = self.mob_data(self.board_id, "2026-09")["stats"]
+        self.assertEqual(dec(stats["allocated"]), dec("2000000"))
+        self.assertEqual(dec(stats["unallocated"]), dec("8000000"))
+
+        # Next month it starts from zero and its 1.5M leftover is back in the pool; the plan is copied forward
+        oct_ = self.mob_data(self.board_id, "2026-10")
+        snacks = self.category(oct_, "Snacks")
+        self.assertEqual(dec(snacks["carryover"]), dec("0"))
+        self.assertEqual([(t["name"], dec(t["amount"]), t["is_paid"]) for t in snacks["transactions"]],
+                         [("Snack budget", dec("2000000.00"), False)])
+        self.assertEqual(dec(self.category(oct_, "Income")["carryover"]), dec("9500000"))
+        total_carryover = sum(dec(c["carryover"]) for c in oct_["categories"])
+        self.assertEqual(total_carryover, dec(oct_["stats"]["expected_starting_balance"]))
+
+        # Overspending resets too: only what was spent leaves the pool (two salaries - 0.5M - 2.5M)
+        self.post_tx(snacks_id, oct_["mob_id"], "2026-10-05", "Party", "2500000", "expense")
+        nov = self.mob_data(self.board_id, "2026-11")
+        self.assertEqual(dec(self.category(nov, "Snacks")["carryover"]), dec("0"))
+        self.assertEqual(dec(self.category(nov, "Income")["carryover"]), dec("17000000"))
+        self.assertEqual(dec(nov["stats"]["expected_starting_balance"]), dec("17000000"))
+
+    def test_invalid_budget_mode_is_rejected(self):
+        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "weekly"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("budget_mode", res.data)
+
+    def test_copy_plan_forward_copies_recurring_rows(self):
+        home_id = self.add_category(self.board_id, "Home", budget_mode="flow")
+        jan = self.mob_data(self.board_id, "2027-01")
+        self.post_tx(home_id, jan["mob_id"], "2027-01-03", "Installment", "3400000", "expense", is_recurring=True)
+        self.post_tx(home_id, jan["mob_id"], "2027-01-04", "Gorden", "88000", "expense")
+        self.post_tx(home_id, jan["mob_id"], "2027-01-05", "Home budget", "10000", "income")
+        self.post_tx(self.food_id, jan["mob_id"], "2027-01-06", "Lunch", "50000", "expense")
+
+        feb = self.mob_data(self.board_id, "2027-02")
+        copied = Transaction.objects.filter(mob_id=feb["mob_id"])
+        self.assertEqual(
+            [(t.category_id, t.name, t.amount, t.date.isoformat(), t.is_paid, t.is_recurring) for t in copied],
+            [(home_id, "Installment", dec("-3400000.00"), "2027-02-03", False, True)],
+        )
+        # The copy stays recurring, so the chain continues
+        mar = self.mob_data(self.board_id, "2027-03")
+        self.assertEqual(Transaction.objects.filter(mob_id=mar["mob_id"], is_recurring=True).count(), 1)
 
     def test_copy_plan_forward(self):
         jan = self.mob_data(self.board_id, "2027-01")
@@ -452,6 +540,35 @@ class InsightsTests(JajanTestCase):
         self.assertEqual(summary["budget_utilization_pct"], 75.0)
         expenses_row = next(c for c in res.data["category_breakdown"] if c["category_id"] == expenses_id)
         self.assertEqual((expenses_row["budget"], expenses_row["expenses"], expenses_row["income"]), (2000000.0, 1500000.0, 0.0))
+
+    def test_flow_spending_is_not_measured_against_the_budget(self):
+        board_id = self.make_board()
+        data = self.mob_data(board_id, "2026-10")
+        expenses_id = self.category(data, "Expenses")["id"]
+        home_id = self.add_category(board_id, "Home", budget_mode="flow")
+        self.post_tx(expenses_id, data["mob_id"], "2026-10-01", "Budget", "2000000", "income")
+        self.post_tx(expenses_id, data["mob_id"], "2026-10-05", "Groceries", "1000000", "expense")
+        self.post_tx(home_id, data["mob_id"], "2026-10-06", "Repair", "3000000", "expense")
+        self.post_tx(home_id, data["mob_id"], "2026-10-07", "Home budget", "500000", "income")
+
+        res = self.client.get(f"/api/boards/insights/?board_ids={board_id}&mob=2026-10")
+        summary = res.data["summary"]
+        self.assertEqual(summary["total_expenses"], 4000000.0)
+        self.assertEqual(summary["total_budget"], 2000000.0)
+        # Utilization only measures envelope spending against allocations
+        self.assertEqual(summary["budget_utilization_pct"], 50.0)
+        home_row = next(c for c in res.data["category_breakdown"] if c["category_id"] == home_id)
+        self.assertEqual((home_row["budget"], home_row["expenses"]), (0.0, 3000000.0))
+
+    def test_monthly_budget_counts_towards_utilization(self):
+        board_id = self.make_board(categories=())
+        data = self.mob_data(board_id, "2026-10")
+        snacks_id = self.add_category(board_id, "Snacks", budget_mode="monthly")
+        self.post_tx(snacks_id, data["mob_id"], "2026-10-01", "Budget", "1000000", "income")
+        self.post_tx(snacks_id, data["mob_id"], "2026-10-05", "Coffee", "250000", "expense")
+
+        summary = self.client.get(f"/api/boards/insights/?board_ids={board_id}&mob=2026-10").data["summary"]
+        self.assertEqual((summary["total_budget"], summary["budget_utilization_pct"]), (1000000.0, 25.0))
 
 
 class UserSettingsApiTests(TestCase):

@@ -13,7 +13,7 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
   - Add transaction and Add category from the table (mobile: Add category at the bottom of the category filter).
   - Paid/unpaid settlement toggles with visual status feedback.
   - MOB period switcher with auto-generation and prompt confirmations.
-  - Income category (the month's income pool) and spending categories funded by allocation rows, each with carry-over.
+  - Income category (the month's income pool) and spending categories: envelopes funded by allocation rows (with carry-over), monthly budgets (reset every month) or flow categories spending straight from the pool; rows can be marked recurring to copy them into next month.
   - Totals row under the table: the month's starting balance, income (with allocations) and expenses of the rows on screen, and the month's remaining with a percentage bar, paid vs expected.
   - Control Panel (top card) for board and MOB selection.
   - Control Panel switch between compact (`1.5 Mio`) and full amounts, remembered per device; hover/click any amount to copy the full value.

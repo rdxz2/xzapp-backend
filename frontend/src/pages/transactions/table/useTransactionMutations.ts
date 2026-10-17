@@ -75,6 +75,7 @@ export function useTransactionMutations(
       payload.type = type;
     }
     if (change.is_paid !== undefined) payload.is_paid = next.is_paid;
+    if (change.is_recurring !== undefined) payload.is_recurring = next.is_recurring;
     if (change.note !== undefined) payload.note = next.note;
     if (Object.keys(payload).length === 0) return null;
     const patch: Partial<Transaction> = {
@@ -83,6 +84,7 @@ export function useTransactionMutations(
       ...(payload.name !== undefined && { name: payload.name }),
       ...(payload.amount !== undefined && { amount: String(signedAmount(amount, type)) }),
       ...(payload.is_paid !== undefined && { is_paid: payload.is_paid }),
+      ...(payload.is_recurring !== undefined && { is_recurring: payload.is_recurring }),
       ...(payload.note !== undefined && { note: payload.note }),
     };
     return { payload, patch };
@@ -125,6 +127,7 @@ export function useTransactionMutations(
       note: values.note.trim(),
       type: effectiveType(values, category),
       is_paid: values.is_paid,
+      is_recurring: values.is_recurring,
     };
   };
 

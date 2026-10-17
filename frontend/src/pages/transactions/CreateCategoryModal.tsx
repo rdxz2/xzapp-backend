@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Modal, Form, Input } from 'antd';
 import { randomCategoryColor } from '../../utils/categoryColors';
+import { BudgetModeField } from './BudgetModeField';
 import { CategoryColorField } from './CategoryColorField';
 import type { CategoryFormValues } from './EditCategoryModal';
 
@@ -23,7 +24,7 @@ export const CreateCategoryModal: React.FC<CreateCategoryModalProps> = ({
     // Each new category starts with a random pool color the user can change
     if (open) {
       form.resetFields();
-      form.setFieldsValue({ color: randomCategoryColor() });
+      form.setFieldsValue({ color: randomCategoryColor(), budget_mode: 'flow' });
     }
   }, [open, form]);
 
@@ -51,11 +52,13 @@ export const CreateCategoryModal: React.FC<CreateCategoryModalProps> = ({
         <Form.Item
           name="name"
           label="Category Name"
-          extra="Then add an Allocate row in the new category to give it money. Using a deleted category's name brings it back."
+          extra="Using a deleted category's name brings it back."
           rules={[{ required: true, whitespace: true, message: 'Please enter category name' }]}
         >
           <Input placeholder="e.g. Food, Groceries, Snacking, Bills" autoFocus />
         </Form.Item>
+
+        <BudgetModeField />
 
         <CategoryColorField />
       </Form>

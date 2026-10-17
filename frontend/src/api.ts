@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { Board, BoardMobData, Category, Transaction, UserSettings } from './types';
+import type { Board, BoardMobData, BudgetMode, Category, Transaction, UserSettings } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
@@ -40,14 +40,19 @@ export const getBoardMobData = async (
   return res.data;
 };
 
-export const createCategory = async (data: { board: number; name: string; color: string }): Promise<Category> => {
+export const createCategory = async (data: {
+  board: number;
+  name: string;
+  color: string;
+  budget_mode: BudgetMode;
+}): Promise<Category> => {
   const res = await api.post('/categories/', data);
   return res.data;
 };
 
 export const updateCategory = async (
   id: number,
-  data: Partial<{ name: string; order: number; color: string }>
+  data: Partial<{ name: string; order: number; color: string; budget_mode: BudgetMode }>
 ): Promise<Category> => {
   const res = await api.patch(`/categories/${id}/`, data);
   return res.data;
@@ -114,6 +119,7 @@ export const createTransaction = async (data: {
   name: string;
   amount: number | string;
   is_paid?: boolean;
+  is_recurring?: boolean;
   note?: string;
   type?: 'income' | 'expense';
 }): Promise<Transaction> => {
@@ -129,6 +135,7 @@ export const updateTransaction = async (
     name: string;
     amount: number | string;
     is_paid: boolean;
+    is_recurring: boolean;
     note: string;
     type: 'income' | 'expense';
   }>

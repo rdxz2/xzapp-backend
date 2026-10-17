@@ -10,7 +10,14 @@ import type { Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useStatusColor } from '../../../utils/statusColor';
 import { CategoryLabel } from './CategoryLabel';
-import { differs, summarizeCategory, type CategorySummary } from './categorySummary';
+import {
+  differs,
+  isFlow,
+  summarizeCategory,
+  summarizePoolOutflow,
+  type CategorySummary,
+  type PoolOutflow,
+} from './categorySummary';
 import type { PaidAndAll } from './rows';
 import { useTableHeight } from './useTableHeight';
 
@@ -61,10 +68,14 @@ const Breakdown: React.FC<{ category: Category; summary: CategorySummary }> = ({
         { label: 'Income', value: summary.income.all },
         { label: 'Pool', value: summary.funds, total: true },
         { label: 'Allocated', value: -summary.allocated },
+        { label: 'Flow spending', value: -summary.flowSpent.all },
         { label: 'Unallocated', value: summary.remaining.all, total: true },
       ]
     : [
-        { label: 'Carry-over', value: summary.carryover },
+        {
+          label: category.budget_mode === 'monthly' ? 'Carry-over (resets monthly)' : 'Carry-over',
+          value: summary.carryover,
+        },
         { label: 'Allocated', value: summary.allocated },
         { label: 'Funds', value: summary.funds, total: true },
         { label: 'Spent', value: -summary.spent.all },
@@ -105,7 +116,7 @@ const Breakdown: React.FC<{ category: Category; summary: CategorySummary }> = ({
 
 interface CategoryRowProps {
   category: Category;
-  boardAllocated: number;
+  pool: PoolOutflow;
   selected: boolean;
   /** Top border separating it from the row above */
   divided: boolean;
@@ -114,12 +125,13 @@ interface CategoryRowProps {
 }
 
 /**
- * One category, sortable by its drag handle and selected by a click: name and edit button; Remaining (spending) or Unallocated (income) with its share of the funds
- * and a progress bar; Spent (or Income) and the funds (or pool) with a breakdown on hover.
+ * One category, sortable by its drag handle and selected by a click: name and edit button; Remaining (envelope) or
+ * Unallocated (income) with its share of the funds and a progress bar; Spent (or Income) and the funds (or pool) with
+ * a breakdown on hover. A flow category has no funds: it shows what it spent from the pool.
  */
 const CategoryRow: React.FC<CategoryRowProps> = ({
   category,
-  boardAllocated,
+  pool,
   selected,
   divided,
   onSelect,
@@ -130,11 +142,12 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
     id: category.id,
   });
   const { getColor } = useStatusColor();
-  const summary = summarizeCategory(category, boardAllocated);
+  const summary = summarizeCategory(category, pool);
   const isIncome = category.is_income;
+  const flow = isFlow(category);
 
-  // Spending: colored by the remaining share of funds. Income: secondary text, red
-  // only when over-allocated, and a bar splitting the pool into allocated (green) and unallocated (grey).
+  // Envelope: colored by the remaining share of funds. Income: secondary text, red only when the pool is over-spent,
+  // and a bar splitting the pool into used (allocated or spent by flow categories, green) and unallocated (grey).
   const color = isIncome
     ? summary.remaining.all > -0.01
       ? token.colorTextSecondary
@@ -194,6 +207,34 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
           style={{ width: 22, height: 22 }}
         />
       </div>
+      {flow ? (
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, paddingLeft: 20 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            Spent: <PaidAll value={summary.spent} color={token.colorError} strong />
+          </Text>
+          <Tooltip title="Flow: no budget, expenses come straight out of the unallocated pool">
+            <Text type="secondary" style={{ fontSize: 11, cursor: 'help', flexShrink: 0 }}>
+              Flow
+            </Text>
+          </Tooltip>
+        </div>
+      ) : (
+        <EnvelopeOrPoolFigures category={category} summary={summary} color={color} />
+      )}
+    </div>
+  );
+};
+
+/** Remaining / Unallocated with its share, the bar, and Spent / Income with the funds (or pool) breakdown */
+const EnvelopeOrPoolFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
+  category,
+  summary,
+  color,
+}) => {
+  const { token } = theme.useToken();
+  const isIncome = category.is_income;
+  return (
+    <>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, paddingLeft: 20 }}>
         <Text type="secondary" style={{ fontSize: 12 }}>
           {isIncome ? 'Unallocated' : 'Remaining'}: <PaidAll value={summary.remaining} color={color} strong />
@@ -206,8 +247,8 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
       <div style={{ paddingLeft: 20 }}>
         {isIncome ? (
           <Progress
-            percent={summary.allocatedPct + Math.min(100 - summary.allocatedPct, summary.remainingPct.all)}
-            success={{ percent: summary.allocatedPct, strokeColor: token.colorSuccess }}
+            percent={summary.usedPct + Math.min(100 - summary.usedPct, summary.remainingPct.all)}
+            success={{ percent: summary.usedPct, strokeColor: token.colorSuccess }}
             showInfo={false}
             size="small"
             strokeColor={token.colorTextQuaternary}
@@ -230,19 +271,18 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
         </Text>
         <Popover content={<Breakdown category={category} summary={summary} />} placement="right">
           <Text type="secondary" style={{ fontSize: 11, cursor: 'help', flexShrink: 0 }}>
-            {isIncome ? 'Pool' : 'Funds'}: <HumanAmount value={summary.funds} style={{ fontSize: 11 }} />
+            {isIncome ? 'Pool' : category.budget_mode === 'monthly' ? 'Monthly funds' : 'Funds'}:{' '}
+            <HumanAmount value={summary.funds} style={{ fontSize: 11 }} />
           </Text>
         </Popover>
       </div>
-    </div>
+    </>
   );
 };
 
 interface CategoryOverviewProps {
   /** Categories shown in this MOB, in board order */
   categories: Category[];
-  /** This MOB's allocations across all spending categories (`stats.allocated`) */
-  boardAllocated: number;
   isMobile: boolean;
   /** Categories the table is filtered to; highlighted */
   selectedIds: number[];
@@ -261,7 +301,6 @@ interface CategoryOverviewProps {
  */
 export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
   categories,
-  boardAllocated,
   isMobile,
   selectedIds,
   onSelectCategory,
@@ -270,6 +309,7 @@ export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
   onEditCategory,
 }) => {
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const pool = summarizePoolOutflow(categories);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const height = useTableHeight(panelRef, collapsed);
 
@@ -297,7 +337,7 @@ export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
           <CategoryRow
             key={category.id}
             category={category}
-            boardAllocated={boardAllocated}
+            pool={pool}
             selected={selectedIds.includes(category.id)}
             divided={i > 0}
             onSelect={() => onSelectCategory(category.id)}
