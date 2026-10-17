@@ -1,6 +1,6 @@
 # Jajan
 
-Personal financial ledger that tracks monthly income and expenses across customizable boards ("buckets"), with a Monthly Transactions page (Kanban board or table view) and an insights dashboard.
+Personal financial ledger that tracks monthly income and expenses across customizable boards ("buckets"), with a Monthly Transactions page (spreadsheet-style table of one month) and an insights dashboard.
 
 The goal is a tool to both **plan** (where income should go) and **track** (what was actually earned and spent) personal finances. It is a personal project for now, intended for a commercial release later.
 
@@ -10,8 +10,8 @@ The goal is a tool to both **plan** (where income should go) and **track** (what
 - **Containers**: `postgres`, `backend`, `frontend` via Docker Compose.
 
 ## Features
-- Boards with per-month ledgers (Month-Of-Book, `YYYY-MM`) and board-wide category columns.
-- An income column (the month's income pool) allocated to spending categories; everything, including the plan, is a transaction.
+- Boards with per-month ledgers (Month-Of-Book, `YYYY-MM`) and board-wide categories.
+- An income category (the month's income pool) allocated to spending categories; everything, including the plan, is a transaction.
 - Paid (actual) vs. unpaid (planned) rows, cumulative carry-over per category, balances chained across months.
 - Each new month copies the previous month's income and allocations as planned rows.
 - Insights dashboard (trends, category breakdown, cycle burn).

@@ -5,15 +5,14 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 ## Features
 - **React 19 + TypeScript + Vite**: Ultra-fast build and reactive state updates.
 - **Ant Design (antd v6)**: Consistent component library, responsive grid, and built-in dark mode toggle (`darkAlgorithm`).
-- **Monthly Transactions (`/transactions/<view>/<boardId>/<YYYY-MM>`)**, a Kanban or table view of one month, switched from the Control Panel:
-  - Table: spreadsheet-style grid where every cell is editable (keyboard navigation, sort, filters, totals); on mobile a compact list with an edit drawer.
-  - Kanban: dynamic category columns with category reordering via drag-and-drop.
-  - In-place transaction creation and editing with draft retention.
-  - Mobile layout: single-column category switcher with swipe navigation.
+- **Monthly Transactions (`/transactions/<boardId>/<YYYY-MM>`)**, a table of one month:
+  - Desktop: spreadsheet-style grid where every cell is editable (keyboard navigation, sort, filters, totals).
+  - Mobile: compact list with a category filter and an edit drawer.
+  - Add transaction and Add category from the table (mobile: Add category at the bottom of the category filter).
   - Paid/unpaid settlement toggles with visual status feedback.
   - MOB period switcher with auto-generation and prompt confirmations.
-  - Income column (the month's income pool) and spending columns funded by allocation rows, each with carry-over.
-  - Stats banner displaying starting balance, expenses and remaining, paid vs expected; income and unallocated are shown in the income column.
+  - Income category (the month's income pool) and spending categories funded by allocation rows, each with carry-over.
+  - Stats banner displaying starting balance, expenses and remaining, paid vs expected.
   - Control Panel (top card) for board and MOB selection.
   - Control Panel switch between compact (`1.5 Mio`) and full amounts, remembered per device; hover/click any amount to copy the full value.
 - **Insights Dashboard (`/dashboard`)**:
@@ -27,10 +26,10 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 ```
 src/
 ├── pages/
-│   ├── MonthlyTransactions.tsx # Monthly Transactions page (Kanban or table view of a month)
+│   ├── MonthlyTransactions.tsx # Monthly Transactions page (table of a month)
 │   ├── Dashboard.tsx       # Analytics & insights view
 │   ├── Settings.tsx        # User settings (expense and income shading ranges)
-│   └── transactions/       # Toolbar, stats, modals and data hooks; `kanban/` holds the Kanban view
+│   └── transactions/       # Toolbar, stats, modals and data hooks; `table/` holds the table and mobile list
 ├── App.tsx                 # Main layout, router, sidebar, and theme provider
 ├── api.ts                  # Axios API service
 └── types.ts                # TypeScript interfaces

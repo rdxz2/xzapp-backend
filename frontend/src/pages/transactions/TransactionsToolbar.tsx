@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Button, Card, DatePicker, Dropdown, Segmented, Select, Space, Switch, Tooltip, Typography, theme } from 'antd';
+import { Button, Card, DatePicker, Dropdown, Select, Space, Switch, Tooltip, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   DownloadOutlined,
@@ -7,9 +7,7 @@ import {
   EllipsisOutlined,
   LeftOutlined,
   PlusOutlined,
-  ProjectOutlined,
   RightOutlined,
-  TableOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -17,7 +15,6 @@ import type { Board } from '../../types';
 import { exportBoardCsv, importBoardCsv } from '../../api';
 import type { FeedbackApi } from '../../hooks/useFeedback';
 import { useAmountMode } from '../../hooks/useAmountMode';
-import type { TransactionsView } from '../../utils/transactionsLocation';
 
 const { Text } = Typography;
 
@@ -42,8 +39,6 @@ const downloadBlob = (blob: Blob, filename: string) => {
 };
 
 interface TransactionsToolbarProps {
-  view: TransactionsView;
-  setView: (view: TransactionsView) => void;
   boards: Board[];
   selectedBoardId: number | null;
   setSelectedBoardId: (id: number | null) => void;
@@ -57,12 +52,10 @@ interface TransactionsToolbarProps {
 }
 
 /**
- * Top control card: board selector, board create/edit, MOB navigator, Kanban/Table view switch, amount display
- * toggle and CSV import/export.
+ * Top control card: board selector, board create/edit, MOB navigator, amount display toggle and CSV
+ * import/export.
  */
 export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
-  view,
-  setView,
   boards,
   selectedBoardId,
   setSelectedBoardId,
@@ -180,19 +173,6 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
     </Tooltip>
   );
 
-  // Icon-only on mobile, where the switch shares a row with the MOB navigator
-  const viewToggle = (
-    <Segmented<TransactionsView>
-      size={size}
-      value={view}
-      onChange={setView}
-      options={[
-        { value: 'kanban', icon: <ProjectOutlined />, label: isMobile ? undefined : 'Kanban', title: 'Kanban view' },
-        { value: 'table', icon: <TableOutlined />, label: isMobile ? undefined : 'Table', title: 'Table view' },
-      ]}
-    />
-  );
-
   // MOB navigator joined into one button group
   const mobNavigator = (
     <Space.Compact size={size} block={isMobile}>
@@ -259,11 +239,8 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
             </Dropdown>
           </div>
 
-          {/* Row 2: MOB navigator, view switch */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
-            <div style={{ flex: 1, minWidth: 0 }}>{mobNavigator}</div>
-            {viewToggle}
-          </div>
+          {/* Row 2: MOB navigator */}
+          {mobNavigator}
         </div>
       ) : (
         <div
@@ -295,7 +272,6 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
           </div>
 
           <Space size={12} align="center">
-            {viewToggle}
             {amountModeToggle}
             <Space.Compact>
               <Button

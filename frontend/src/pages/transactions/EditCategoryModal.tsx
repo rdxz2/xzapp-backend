@@ -57,7 +57,7 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           {isIncome ? (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              <LockOutlined /> Income column: can be renamed, not deleted
+              <LockOutlined /> Income category: can be renamed, not deleted
             </Typography.Text>
           ) : onDelete ? (
             <Popconfirm

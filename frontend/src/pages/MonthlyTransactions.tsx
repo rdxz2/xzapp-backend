@@ -10,11 +10,10 @@ import { EditBoardModal } from './transactions/EditBoardModal';
 import { MissingMobModal } from './transactions/MissingMobModal';
 import { TransactionsToolbar } from './transactions/TransactionsToolbar';
 import { useMobData } from './transactions/useMobData';
-import { KanbanBoard } from './transactions/kanban/KanbanBoard';
 import { TableView } from './transactions/table/TableView';
 import { useFeedback } from '../hooks/useFeedback';
 import { firstFieldError } from '../utils/apiError';
-import { currentMob, defaultMob, type TransactionsView } from '../utils/transactionsLocation';
+import { currentMob, defaultMob } from '../utils/transactionsLocation';
 
 const { Content } = Layout;
 const { Text } = Typography;
@@ -24,8 +23,6 @@ type BoardFormValues = { name: string };
 type CategoryFormValues = { name: string };
 
 export interface MonthlyTransactionsProps {
-  view: TransactionsView;
-  setView: (view: TransactionsView) => void;
   boards: Board[];
   selectedBoardId: number | null;
   setSelectedBoardId: (id: number | null) => void;
@@ -36,10 +33,8 @@ export interface MonthlyTransactionsProps {
   onBoardsChange: () => Promise<void>;
 }
 
-/** Monthly Transactions page: toolbar, stats and the selected month as a Kanban board or a table. */
+/** Monthly Transactions page: toolbar, stats and the selected month's transactions table. */
 export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
-  view,
-  setView,
   boards,
   selectedBoardId,
   setSelectedBoardId,
@@ -190,8 +185,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     }
   };
 
-  const openCreateCategory = () => setIsCreateCatModalOpen(true);
-
   const renderBoard = () => {
     if (loading && !boardMobData) {
       return (
@@ -218,26 +211,15 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
       <>
         <StatsBanner stats={boardMobData.stats} />
 
-        {view === 'kanban' ? (
-          <KanbanBoard
-            boardMobData={boardMobData}
-            setBoardMobData={setBoardMobData}
-            reload={reload}
-            message={message}
-            isMobile={isMobile}
-            onOpenEditCategory={setEditingCategory}
-            onAddCategory={openCreateCategory}
-          />
-        ) : (
-          <TableView
-            key={`${boardMobData.board.id}:${boardMobData.mob}`}
-            boardMobData={boardMobData}
-            setBoardMobData={setBoardMobData}
-            reload={reload}
-            message={message}
-            isMobile={isMobile}
-          />
-        )}
+        <TableView
+          key={`${boardMobData.board.id}:${boardMobData.mob}`}
+          boardMobData={boardMobData}
+          setBoardMobData={setBoardMobData}
+          reload={reload}
+          message={message}
+          isMobile={isMobile}
+          onAddCategory={() => setIsCreateCatModalOpen(true)}
+        />
       </>
     );
   };
@@ -246,8 +228,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
         <TransactionsToolbar
-          view={view}
-          setView={setView}
           boards={boards}
           selectedBoardId={selectedBoardId}
           setSelectedBoardId={setSelectedBoardId}

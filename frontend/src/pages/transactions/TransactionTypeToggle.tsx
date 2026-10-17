@@ -1,13 +1,11 @@
 import React from 'react';
 import { ConfigProvider, Segmented, theme } from 'antd';
-import type { ActiveFormState } from './types';
-
-type TransactionType = ActiveFormState['type'];
+import type { TxType as TransactionType } from './table/rows';
 
 interface TransactionTypeToggleProps {
   value: TransactionType;
   onChange: (value: TransactionType) => void;
-  /** In the income column a positive row is income; in a spending column it is an allocation from the pool */
+  /** In the income category a positive row is income; in a spending category it is an allocation from the pool */
   isIncomeCategory?: boolean;
 }
 

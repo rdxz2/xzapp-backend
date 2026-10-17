@@ -14,7 +14,7 @@ const isDrawerHistoryEntry = () => !!(window.history.state as Record<string, unk
 
 /**
  * While open, an extra same-URL history entry sits on top, so the phone back button closes the drawer instead
- * of leaving the month; closing it any other way removes that entry again (same approach as the Kanban cards).
+ * of leaving the month; closing it any other way removes that entry again.
  */
 function useBackButtonClose(open: boolean, onClose: () => void) {
   const onCloseRef = useRef(onClose);

@@ -29,7 +29,7 @@ The application uses a lightweight browser history router built into `src/App.ts
 ### How Routing Works
 - Active page is tracked by `currentRoute` state (`'transactions' | 'dashboard' | 'settings' | 'not_found'`).
 - `window.location.pathname` matches:
-  - `'/'`, `'/transactions/...'` or legacy `'/kanban/...'` -> `MonthlyTransactions` (see `src/utils/transactionsLocation.ts`)
+  - `'/'`, `'/transactions/...'` or legacy `'/transactions/<kanban|table>/...'` / `'/kanban/...'` -> `MonthlyTransactions` (see `src/utils/transactionsLocation.ts`)
   - `'/dashboard'` -> `Dashboard`
   - Other paths -> `<Result status="404" />`
 - State is synchronized with browser Back/Forward buttons via `window.addEventListener('popstate', ...)`.
@@ -399,12 +399,13 @@ For transaction payment status toggles, reuse the established clickable pill bad
 </span>
 ```
 
-### F. Dynamic Column Height (`src/pages/transactions/useColumnHeight.ts`)
-When building scrollable Kanban columns or viewport-constrained panels:
+### F. Viewport-Filling Table Height (`src/pages/transactions/table/useTableHeight.ts`)
+When a panel should fill the space between its top edge and the bottom of the viewport:
 ```tsx
-import { useColumnHeight } from './useColumnHeight';
+import { useTableHeight } from './useTableHeight';
 
-const columnBodyHeight = useColumnHeight(); // Dynamically offsets for header, banner, and bottom padding
+const gridRef = useRef<HTMLDivElement | null>(null);
+const height = useTableHeight(gridRef, rows.length); // Recomputes on resize and when the key changes
 ```
 
 ---

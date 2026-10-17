@@ -47,7 +47,7 @@ export const CreateCategoryModal: React.FC<CreateCategoryModalProps> = ({
         <Form.Item
           name="name"
           label="Category Name"
-          extra="Then use Allocate in the new column to give it money. Using a deleted category's name brings it back."
+          extra="Then add an Allocate row in the new category to give it money. Using a deleted category's name brings it back."
           rules={[{ required: true, whitespace: true, message: 'Please enter category name' }]}
         >
           <Input placeholder="e.g. Food, Groceries, Snacking, Bills" autoFocus />

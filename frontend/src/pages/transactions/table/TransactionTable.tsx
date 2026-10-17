@@ -10,13 +10,13 @@ import React, {
 } from 'react';
 import { App, Button, ConfigProvider, Dropdown, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
 import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
-import { useColumnHeight } from '../useColumnHeight';
+import { useTableHeight } from './useTableHeight';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
 import { TotalsBar } from './TotalsBar';
@@ -110,7 +110,7 @@ const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 // Header and pinned totals row, subtracted from the space left for the scrolling body
 const TABLE_CHROME_HEIGHT = 31 + 33;
 
-// How long a newly created row stays highlighted (same blink as the Kanban rows)
+// How long a newly created row stays highlighted
 const HIGHLIGHT_DURATION_MS = 1000;
 
 // Right-click menu of a row, provided to the custom body row below
@@ -236,6 +236,7 @@ const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col })
 interface TransactionTableProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
+  onAddCategory: () => void;
 }
 
 /**
@@ -243,7 +244,7 @@ interface TransactionTableProps {
  * to edit it; each cell saves on its own. Arrow keys and Tab move the selection. Rows keep their place
  * while editing and are only re-sorted when a sort or filter changes (mount with a board/month `key`).
  */
-export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData, mutations }) => {
+export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData, mutations, onAddCategory }) => {
   const { token } = theme.useToken();
   const { modal } = App.useApp();
 
@@ -298,7 +299,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
   }, []);
 
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const tableHeight = useColumnHeight(gridRef, false, gridRows.length);
+  const tableHeight = useTableHeight(gridRef, gridRows.length);
 
   const highlight = (id: number) => {
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
@@ -615,6 +616,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({ boardMobData
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 12, flexWrap: 'wrap' }}>
         <Button type="dashed" icon={<PlusOutlined />} onClick={() => openDraft()}>
           Add transaction
+        </Button>
+        <Button icon={<FolderAddOutlined />} onClick={onAddCategory}>
+          Add category
         </Button>
         <Text type="secondary" style={{ fontSize: 12 }}>
           Click a cell or press Enter to edit · negative amount = expense · Enter / Tab saves · Esc cancels · arrows move ·

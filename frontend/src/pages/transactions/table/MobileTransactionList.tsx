@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Button, Card, Dropdown, Empty, Select, Typography, theme } from 'antd';
+import { Button, Card, Divider, Dropdown, Empty, Select, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
 import type { BoardMobData } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
@@ -28,18 +28,21 @@ type DrawerState = { row: TableRow | null; initial: RowValues } | null;
 interface MobileTransactionListProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
+  onAddCategory: () => void;
 }
 
 /**
  * Mobile table view: compact list in ledger order (date, name, amount, paid) with a category filter and totals.
- * Tapping a row opens the edit drawer; long press opens the same menu as the Kanban rows.
+ * The filter's dropdown ends with an "Add category" button.
+ * Tapping a row opens the edit drawer; long press opens the row menu (Mark as Paid/Unpaid, Copy, Delete).
  * Mount with a board/month `key` so the filter resets.
  */
-export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ boardMobData, mutations }) => {
+export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ boardMobData, mutations, onAddCategory }) => {
   const { token } = theme.useToken();
   const { settings } = useSettings();
   const categories = boardMobData.categories;
   const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [saving, setSaving] = useState(false);
 
@@ -112,6 +115,25 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({ bo
           value={categoryFilter ?? undefined}
           onChange={(id) => setCategoryFilter(id ?? null)}
           options={categories.map((c) => ({ label: c.name, value: c.id }))}
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          popupRender={(menu) => (
+            <>
+              {menu}
+              <Divider style={{ margin: '4px 0' }} />
+              <Button
+                type="text"
+                block
+                icon={<FolderAddOutlined />}
+                onClick={() => {
+                  setFilterOpen(false);
+                  onAddCategory();
+                }}
+              >
+                Add category
+              </Button>
+            </>
+          )}
         />
         <Button type="dashed" icon={<PlusOutlined />} onClick={() => openNew()}>
           Add

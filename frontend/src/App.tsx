@@ -36,12 +36,9 @@ import { useFeedback } from './hooks/useFeedback';
 import {
   defaultMob,
   getLastBoardId,
-  getLastView,
   isTransactionsPath,
   parseTransactionsPath,
-  rememberView,
   transactionsPath,
-  type TransactionsView,
 } from './utils/transactionsLocation';
 
 antdStaticMessage.config({
@@ -252,11 +249,8 @@ function MainLayout({
 
   const [currentRoute, setCurrentRoute] = useState<Route | 'not_found'>(getCurrentRoute);
   const [boards, setBoards] = useState<Board[]>([]);
-  // Initial view/board/month come from the URL (`/transactions/<view>/<boardId>/<mob>`), else the last viewed
-  // ones on this device
-  const [selectedView, setSelectedView] = useState<TransactionsView>(
-    () => parseTransactionsPath(window.location.pathname)?.view ?? getLastView()
-  );
+  // Initial board/month come from the URL (`/transactions/<boardId>/<mob>`), else the last viewed ones on this
+  // device
   const [selectedBoardId, setSelectedBoardId] = useState<number | null>(
     () => parseTransactionsPath(window.location.pathname)?.boardId ?? getLastBoardId()
   );
@@ -269,13 +263,12 @@ function MainLayout({
   // Set when the next URL sync should replace the history entry instead of pushing one
   const replaceUrlRef = useRef(false);
 
-  // Sync route, view and board/month selection from the URL on browser back/forward
+  // Sync route and board/month selection from the URL on browser back/forward
   useEffect(() => {
     const handlePopState = () => {
       setCurrentRoute(getCurrentRoute());
       const fromUrl = parseTransactionsPath(window.location.pathname);
       if (fromUrl) {
-        if (fromUrl.view) setSelectedView(fromUrl.view);
         if (fromUrl.boardId) setSelectedBoardId(fromUrl.boardId);
         if (fromUrl.mob) setSelectedMob(fromUrl.mob);
       }
@@ -284,33 +277,27 @@ function MainLayout({
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Keep the URL on the selected view, board and month. Incomplete, invalid or legacy URLs (`/`,
-  // `/transactions`, `/kanban/...`, unknown board, malformed month) and redirects replace the history entry;
-  // user navigation pushes one.
+  // Keep the URL on the selected board and month. Incomplete, invalid or legacy URLs (`/`, `/transactions`,
+  // `/transactions/kanban/...`, `/kanban/...`, unknown board, malformed month) and redirects replace the
+  // history entry; user navigation pushes one.
   useEffect(() => {
     if (currentRoute !== 'transactions' || !activeBoardId) return;
-    const target = transactionsPath(selectedView, activeBoardId, selectedMob);
+    const target = transactionsPath(activeBoardId, selectedMob);
     const path = window.location.pathname;
     const replace = replaceUrlRef.current;
     replaceUrlRef.current = false;
     if (path === target) return;
     const fromUrl = parseTransactionsPath(path);
     const urlWasValid =
-      !!fromUrl?.view &&
-      !!fromUrl.mob &&
+      !!fromUrl?.mob &&
       boards.some((b) => b.id === fromUrl.boardId) &&
-      path === transactionsPath(fromUrl.view, fromUrl.boardId as number, fromUrl.mob);
+      path === transactionsPath(fromUrl.boardId as number, fromUrl.mob);
     if (replace || !urlWasValid) {
       window.history.replaceState({}, '', target);
     } else {
       window.history.pushState({}, '', target);
     }
-  }, [currentRoute, activeBoardId, selectedView, selectedMob, boards]);
-
-  // The last view shown fills in URLs that name none
-  useEffect(() => {
-    if (currentRoute === 'transactions') rememberView(selectedView);
-  }, [currentRoute, selectedView]);
+  }, [currentRoute, activeBoardId, selectedMob, boards]);
 
   const replaceSelectedMob = useCallback((mob: string) => {
     replaceUrlRef.current = true;
@@ -320,7 +307,7 @@ function MainLayout({
   const navigateTo = (route: Route) => {
     const targetPath =
       route === 'transactions' && activeBoardId
-        ? transactionsPath(selectedView, activeBoardId, selectedMob)
+        ? transactionsPath(activeBoardId, selectedMob)
         : `/${route}`;
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
@@ -472,8 +459,6 @@ function MainLayout({
 
         {currentRoute === 'transactions' ? (
           <MonthlyTransactions
-            view={selectedView}
-            setView={setSelectedView}
             boards={boards}
             selectedBoardId={activeBoardId}
             setSelectedBoardId={setSelectedBoardId}

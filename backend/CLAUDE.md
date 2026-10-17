@@ -61,7 +61,7 @@ backend/
 - **Fields**:
   - `board`: ForeignKey to `Board` (`related_name='categories'`).
   - `name`: CharField (max 100); unique per board case-insensitively (`unique_category_name_per_board`, on `Lower('name')`).
-  - `order`: PositiveIntegerField (board-wide column order).
+  - `order`: PositiveIntegerField (board-wide display order).
   - `is_income`: BooleanField; at most one per board (`unique_income_category_per_board`, partial unique constraint).
   - `archived_from`: `'YYYY-MM'` or null; hidden from that MOB onward unless the MOB has rows in it.
   - `created_at`: DateTimeField.
@@ -109,7 +109,7 @@ backend/
 | `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename a category | `CategorySerializer` |
 | `/api/categories/{id}/?mob=YYYY-MM` | `DELETE` | `CategoryViewSet.destroy` | Delete its rows from that MOB onward and archive it (or delete it when no rows are left); 400 for the income category; without `mob` deletes the category and all its rows | `CategoryViewSet.destroy` |
 | `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV into a category; each row goes to the MOB of its `trx_date` | `services/csv_service.py:import_category_csv` |
-| `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide column ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
+| `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide category ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
 | `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction (`category`, `mob`, ...) with auto-sign from `type`; no budget limits | `TransactionSerializer` |
 | `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, note), or delete transaction | `TransactionViewSet` |
 | `/api/settings/` | `GET`, `PATCH` | `UserSettingsView` | Get (auto-creating defaults) or partially update the global settings singleton | `UserSettingsView` |

@@ -7,7 +7,7 @@ interface PaidBadgeProps {
   onToggle?: () => void;
 }
 
-/** "Paid" badge of the table and mobile list: filled when paid, greyed out when unpaid (same look as the Kanban rows). */
+/** "Paid" badge of the table and mobile list: filled when paid, greyed out when unpaid. */
 export const PaidBadge: React.FC<PaidBadgeProps> = ({ paid, onToggle }) => {
   const { token } = theme.useToken();
   return (

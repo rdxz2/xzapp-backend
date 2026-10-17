@@ -11,14 +11,22 @@ interface TableViewProps {
   reload: () => Promise<void>;
   message: FeedbackApi;
   isMobile: boolean;
+  onAddCategory: () => void;
 }
 
 /** Table view of a month: spreadsheet grid on desktop, compact list with an edit drawer on mobile. */
-export const TableView: React.FC<TableViewProps> = ({ boardMobData, setBoardMobData, reload, message, isMobile }) => {
+export const TableView: React.FC<TableViewProps> = ({
+  boardMobData,
+  setBoardMobData,
+  reload,
+  message,
+  isMobile,
+  onAddCategory,
+}) => {
   const mutations = useTransactionMutations(boardMobData, setBoardMobData, reload, message);
   return isMobile ? (
-    <MobileTransactionList boardMobData={boardMobData} mutations={mutations} />
+    <MobileTransactionList boardMobData={boardMobData} mutations={mutations} onAddCategory={onAddCategory} />
   ) : (
-    <TransactionTable boardMobData={boardMobData} mutations={mutations} />
+    <TransactionTable boardMobData={boardMobData} mutations={mutations} onAddCategory={onAddCategory} />
   );
 };
