@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Layout, Typography, Spin, Grid } from 'antd';
 import type { Board, Category } from '../types';
 import { createBoard, updateBoard, deleteBoard, createCategory, updateCategory, deleteCategory } from '../api';
-import { StatsBanner } from './transactions/StatsBanner';
 import { EditCategoryModal } from './transactions/EditCategoryModal';
 import { CreateCategoryModal } from './transactions/CreateCategoryModal';
 import { CreateBoardModal } from './transactions/CreateBoardModal';
@@ -33,7 +32,7 @@ export interface MonthlyTransactionsProps {
   onBoardsChange: () => Promise<void>;
 }
 
-/** Monthly Transactions page: toolbar, stats and the selected month's transactions table. */
+/** Monthly Transactions page: toolbar and the selected month's transactions table. */
 export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
   boards,
   selectedBoardId,
@@ -208,20 +207,16 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
       );
     }
     return (
-      <>
-        <StatsBanner stats={boardMobData.stats} />
-
-        <TableView
-          key={`${boardMobData.board.id}:${boardMobData.mob}`}
-          boardMobData={boardMobData}
-          setBoardMobData={setBoardMobData}
-          reload={reload}
-          message={message}
-          isMobile={isMobile}
-          onAddCategory={() => setIsCreateCatModalOpen(true)}
-          onEditCategory={setEditingCategory}
-        />
-      </>
+      <TableView
+        key={`${boardMobData.board.id}:${boardMobData.mob}`}
+        boardMobData={boardMobData}
+        setBoardMobData={setBoardMobData}
+        reload={reload}
+        message={message}
+        isMobile={isMobile}
+        onAddCategory={() => setIsCreateCatModalOpen(true)}
+        onEditCategory={setEditingCategory}
+      />
     );
   };
 

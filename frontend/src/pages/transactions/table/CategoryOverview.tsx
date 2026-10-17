@@ -133,7 +133,7 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
   const summary = summarizeCategory(category, boardAllocated);
   const isIncome = category.is_income;
 
-  // Spending: colored by the remaining share of funds. Income (as in the stats banner): secondary text, red
+  // Spending: colored by the remaining share of funds. Income: secondary text, red
   // only when over-allocated, and a bar splitting the pool into allocated (green) and unallocated (grey).
   const color = isIncome
     ? summary.remaining.all > -0.01

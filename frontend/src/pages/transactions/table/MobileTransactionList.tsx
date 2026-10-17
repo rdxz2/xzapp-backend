@@ -246,7 +246,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
       </Card>
 
       <Card size="small">
-        <TotalsBar totals={computeTotals(rows)} rowCount={rows.length} />
+        <TotalsBar totals={computeTotals(rows)} rowCount={rows.length} stats={boardMobData.stats} />
       </Card>
 
       <TransactionDrawer

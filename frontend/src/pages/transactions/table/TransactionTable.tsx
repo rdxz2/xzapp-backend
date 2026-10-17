@@ -110,8 +110,10 @@ const POPUP_SELECTOR =
 // Denser than antd's small table: less vertical cell padding, so more rows fit on screen
 const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 
-// Header and pinned totals row, subtracted from the space left for the scrolling body
-const TABLE_CHROME_HEIGHT = 31 + 33;
+// Header row and the pinned totals row on one line, subtracted from the space left for the scrolling body; the
+// totals row is measured once rendered, since it wraps on narrow screens
+const HEADER_HEIGHT = 31;
+const DEFAULT_TOTALS_HEIGHT = 33;
 
 // How long a newly created row stays highlighted
 const HIGHLIGHT_DURATION_MS = 1000;
@@ -326,6 +328,15 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const gridRef = useRef<HTMLDivElement | null>(null);
   const tableHeight = useTableHeight(gridRef, gridRows.length);
+  const totalsRef = useRef<HTMLDivElement | null>(null);
+  const [totalsHeight, setTotalsHeight] = useState(DEFAULT_TOTALS_HEIGHT);
+  useLayoutEffect(() => {
+    const row = totalsRef.current?.closest('tr');
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setTotalsHeight(row.offsetHeight));
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
 
   const highlight = (id: number) => {
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
@@ -676,7 +687,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 components={TABLE_COMPONENTS}
                 pagination={false}
                 tableLayout="fixed"
-                scroll={{ x: 900, y: Math.max(tableHeight - TABLE_CHROME_HEIGHT, 200) }}
+                scroll={{ x: 900, y: Math.max(tableHeight - HEADER_HEIGHT - totalsHeight, 200) }}
                 showSorterTooltip={false}
                 onChange={handleTableChange}
                 locale={{ emptyText: 'No transactions this month' }}
@@ -684,7 +695,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                   <Table.Summary fixed="bottom">
                     <Table.Summary.Row>
                       <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length}>
-                        <TotalsBar totals={totals} rowCount={visibleRows.length} />
+                        <div ref={totalsRef}>
+                          <TotalsBar totals={totals} rowCount={visibleRows.length} stats={boardMobData.stats} />
+                        </div>
                       </Table.Summary.Cell>
                     </Table.Summary.Row>
                   </Table.Summary>
