@@ -84,6 +84,8 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
       setIsCreateBoardModalOpen(false);
       await onBoardsChange();
       setSelectedBoardId(newBoard.id);
+      // A new board starts at the current month, whichever month was open
+      setSelectedMob(currentMob());
     } catch (err: unknown) {
       console.error(err);
       message.error('Failed to create board');
