@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { App, Button, ConfigProvider, Dropdown, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
@@ -237,7 +237,6 @@ const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col })
 interface TransactionTableProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
-  onAddCategory: () => void;
   onEditCategory: (category: Category) => void;
 }
 
@@ -249,7 +248,6 @@ interface TransactionTableProps {
 export const TransactionTable: React.FC<TransactionTableProps> = ({
   boardMobData,
   mutations,
-  onAddCategory,
   onEditCategory,
 }) => {
   const { token } = theme.useToken();
@@ -630,9 +628,6 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
         <Button type="dashed" icon={<PlusOutlined />} onClick={() => openDraft()}>
           Add transaction
         </Button>
-        <Button icon={<FolderAddOutlined />} onClick={onAddCategory}>
-          Add category
-        </Button>
         <Text type="secondary" style={{ fontSize: 12 }}>
           Click a cell or press Enter to edit · negative amount = expense · Enter / Tab saves · Esc cancels · arrows move ·
           Space toggles paid · Delete removes · right-click for more
@@ -651,7 +646,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 components={TABLE_COMPONENTS}
                 pagination={false}
                 tableLayout="fixed"
-                scroll={{ x: 1000, y: Math.max(tableHeight - TABLE_CHROME_HEIGHT, 200) }}
+                scroll={{ x: 900, y: Math.max(tableHeight - TABLE_CHROME_HEIGHT, 200) }}
                 showSorterTooltip={false}
                 onChange={handleTableChange}
                 locale={{ emptyText: 'No transactions this month' }}
