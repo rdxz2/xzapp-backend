@@ -15,24 +15,18 @@ export const formatWholeAmount = (val: string | number) => {
   }).format(num);
 };
 
-export const formatHumanAmount =(val: string | number): string => {
+// Up to 2 decimals, trailing zeros dropped (47000 -> "47", 47234 -> "47.23")
+const trimDecimals = (num: number) => num.toFixed(2).replace(/\.?0+$/, '');
+
+export const formatHumanAmount = (val: string | number): string => {
   const num = Number(val);
   if (isNaN(num)) return '0';
   const sign = num < 0 ? '-' : '';
   const abs = Math.abs(num);
 
-  if (abs >= 1_000_000_000) {
-    const formatted = (abs / 1_000_000_000).toFixed(abs >= 10_000_000_000 ? 1 : 2).replace(/\.?0+$/, '');
-    return `${sign}${formatted} Bio`;
-  }
-  if (abs >= 1_000_000) {
-    const formatted = (abs / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2).replace(/\.?0+$/, '');
-    return `${sign}${formatted} Mio`;
-  }
-  if (abs >= 1_000) {
-    const formatted = (abs / 1_000).toFixed(abs >= 10_000 ? 1 : 2).replace(/\.?0+$/, '');
-    return `${sign}${formatted} K`;
-  }
+  if (abs >= 1_000_000_000) return `${sign}${trimDecimals(abs / 1_000_000_000)} Bio`;
+  if (abs >= 1_000_000) return `${sign}${trimDecimals(abs / 1_000_000)} Mio`;
+  if (abs >= 1_000) return `${sign}${trimDecimals(abs / 1_000)} K`;
   return `${sign}${new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 2,
   }).format(abs)}`;
