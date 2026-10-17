@@ -15,6 +15,7 @@ import type { TransactionMutations } from './useTransactionMutations';
 import {
   compareLedger,
   computeTotals,
+  copyValues,
   defaultDraftDate,
   flattenRows,
   isSelectableCategory,
@@ -41,7 +42,7 @@ interface MobileTransactionListProps {
 /**
  * Mobile table view: compact list in ledger order (date, name, amount, paid) with a category filter and totals.
  * The filter's dropdown ends with "Add category" (and "Edit category" while one is selected).
- * Tapping a row opens the edit drawer; long press opens the row menu (Mark as Paid/Unpaid, Copy, Delete).
+ * Tapping a row opens the edit drawer; long press opens the row menu (Mark as paid/unpaid, Copy, Delete).
  * New rows start in the filtered category when exactly one is filtered.
  */
 export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
@@ -117,16 +118,10 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
       {
         key: 'toggle-paid',
         icon: <CheckOutlined />,
-        label: row.values.is_paid ? 'Mark as Unpaid' : 'Mark as Paid',
+        label: row.values.is_paid ? 'Mark as unpaid' : 'Mark as paid',
         onClick: () => void mutations.updateRow(row, { is_paid: !row.values.is_paid }),
       },
-      { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openNew({ ...row.values }) },
-      {
-        key: 'edit-category',
-        icon: <EditOutlined />,
-        label: `Edit category "${row.category.name}"`,
-        onClick: () => onEditCategory(row.category),
-      },
+      { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openNew(copyValues(row.values)) },
       { type: 'divider' },
       { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void mutations.deleteRow(row) },
     ],

@@ -61,8 +61,8 @@ export function useTransactionMutations(
     }
   };
 
-  /** Saves the changed fields of a row; `successText` shows a toast (the grid saves silently). */
-  const updateRow = async (row: TableRow, change: Partial<RowValues>, successText?: string) => {
+  // Fields of a row's change to send, and the optimistic patch of the loaded transaction (null when nothing changed)
+  const buildUpdate = (row: TableRow, change: Partial<RowValues>) => {
     const next = { ...row.values, ...change };
     const type = effectiveType(next, row.category);
     const amount = next.amount ?? row.values.amount ?? 0;
@@ -76,45 +76,80 @@ export function useTransactionMutations(
     }
     if (change.is_paid !== undefined) payload.is_paid = next.is_paid;
     if (change.note !== undefined) payload.note = next.note;
-    if (Object.keys(payload).length === 0) return true;
+    if (Object.keys(payload).length === 0) return null;
+    const patch: Partial<Transaction> = {
+      ...(payload.date !== undefined && { date: payload.date }),
+      ...(payload.category !== undefined && { category: payload.category }),
+      ...(payload.name !== undefined && { name: payload.name }),
+      ...(payload.amount !== undefined && { amount: String(signedAmount(amount, type)) }),
+      ...(payload.is_paid !== undefined && { is_paid: payload.is_paid }),
+      ...(payload.note !== undefined && { note: payload.note }),
+    };
+    return { payload, patch };
+  };
 
-    setBoardMobData((data) =>
-      data
-        ? patchTransaction(data, row.key, {
-            ...(payload.date !== undefined && { date: payload.date }),
-            ...(payload.category !== undefined && { category: payload.category }),
-            ...(payload.name !== undefined && { name: payload.name }),
-            ...(payload.amount !== undefined && { amount: String(signedAmount(amount, type)) }),
-            ...(payload.is_paid !== undefined && { is_paid: payload.is_paid }),
-            ...(payload.note !== undefined && { note: payload.note }),
-          })
-        : data,
-    );
-    const saved = await run(() => updateTransaction(row.key, payload), 'Failed to update transaction');
+  /** Saves the changed fields of a row; `successText` shows a toast (the grid saves silently). */
+  const updateRow = async (row: TableRow, change: Partial<RowValues>, successText?: string) => {
+    const update = buildUpdate(row, change);
+    if (!update) return true;
+    setBoardMobData((data) => (data ? patchTransaction(data, row.key, update.patch) : data));
+    const saved = await run(() => updateTransaction(row.key, update.payload), 'Failed to update transaction');
     if (saved && successText) message.success(successText);
     return saved !== null;
   };
 
-  /** Creates a complete draft in the MOB on screen; returns the new transaction's id (null on failure). */
-  const createRow = async (values: RowValues): Promise<number | null> => {
+  /** Applies the same change to several rows, silently; one error toast when any of them fails. */
+  const updateRows = async (rows: TableRow[], change: Partial<RowValues>) => {
+    const updates = rows.flatMap((row) => {
+      const update = buildUpdate(row, change);
+      return update ? [{ row, ...update }] : [];
+    });
+    if (updates.length === 0) return;
+    setBoardMobData((data) => (data ? updates.reduce((d, u) => patchTransaction(d, u.row.key, u.patch), data) : data));
+    await run(async () => {
+      const results = await Promise.allSettled(updates.map((u) => updateTransaction(u.row.key, u.payload)));
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) throw failed.reason;
+    }, 'Failed to update some transactions');
+  };
+
+  const createPayload = (values: RowValues) => {
     const category = boardMobData.categories.find((c) => c.id === values.categoryId);
     if (!category || values.amount === null) return null;
-    const created = await run(
-      () =>
-        createTransaction({
-          category: category.id,
-          mob: boardMobData.mob_id,
-          date: values.date,
-          name: values.name.trim(),
-          amount: values.amount as number,
-          note: values.note.trim(),
-          type: effectiveType(values, category),
-          is_paid: values.is_paid,
-        }),
-      'Failed to add transaction',
-    );
+    return {
+      category: category.id,
+      mob: boardMobData.mob_id,
+      date: values.date,
+      name: values.name.trim(),
+      amount: values.amount,
+      note: values.note.trim(),
+      type: effectiveType(values, category),
+      is_paid: values.is_paid,
+    };
+  };
+
+  /** Creates a complete draft in the MOB on screen; returns the new transaction's id (null on failure). */
+  const createRow = async (values: RowValues): Promise<number | null> => {
+    const payload = createPayload(values);
+    if (!payload) return null;
+    const created = await run(() => createTransaction(payload), 'Failed to add transaction');
     if (created) message.success('Transaction added');
     return created?.id ?? null;
+  };
+
+  /** Creates several complete rows in the MOB on screen; returns the ids of those created. */
+  const createRows = async (valuesList: RowValues[]): Promise<number[]> => {
+    const payloads = valuesList.map(createPayload).filter((p): p is NonNullable<typeof p> => !!p);
+    if (payloads.length === 0) return [];
+    let ids: number[] = [];
+    await run(async () => {
+      const results = await Promise.allSettled(payloads.map((p) => createTransaction(p)));
+      ids = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value.id] : []));
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) throw failed.reason;
+    }, 'Failed to add some transactions');
+    if (ids.length > 0) message.success(`${ids.length} ${ids.length === 1 ? 'transaction' : 'transactions'} added`);
+    return ids;
   };
 
   const deleteRow = async (row: TableRow) => {
@@ -126,7 +161,20 @@ export function useTransactionMutations(
     if (deleted) message.success('Transaction deleted');
   };
 
-  return { updateRow, createRow, deleteRow };
+  const deleteRows = async (rows: TableRow[]) => {
+    if (rows.length === 0) return;
+    setBoardMobData((data) => (data ? rows.reduce((d, row) => removeTransaction(d, row.key), data) : data));
+    let count = 0;
+    await run(async () => {
+      const results = await Promise.allSettled(rows.map((row) => deleteTransaction(row.key)));
+      count = results.filter((r) => r.status === 'fulfilled').length;
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) throw failed.reason;
+    }, 'Failed to delete some transactions');
+    if (count > 0) message.success(`${count} ${count === 1 ? 'transaction' : 'transactions'} deleted`);
+  };
+
+  return { updateRow, updateRows, createRow, createRows, deleteRow, deleteRows };
 }
 
 export type TransactionMutations = ReturnType<typeof useTransactionMutations>;

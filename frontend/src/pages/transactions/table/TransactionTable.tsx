@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { App, Button, ConfigProvider, Dropdown, Popover, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
@@ -26,6 +26,7 @@ import {
   COLUMN_KEYS,
   EMPTY_FILTERS,
   computeTotals,
+  copyValues,
   defaultDraftDate,
   effectiveType,
   flattenRows,
@@ -122,8 +123,16 @@ const TABLE_TIPS = [
   'Arrow keys move the selection',
   'Space toggles paid',
   'Delete clears a note, or deletes the row after asking',
-  'Right-click a row for more actions',
+  'Ctrl/Cmd-click rows (or tick their boxes) to select several, Shift-click to select a range',
+  'Right-click a row for more actions; on a selected row they apply to every selected row',
+  'Esc clears the selection',
 ];
+
+// Width of the row selection (checkbox) column
+const SELECTION_COLUMN_WIDTH = 40;
+
+// "transaction" / "3 transactions"
+const countLabel = (count: number) => `${count} ${count === 1 ? 'transaction' : 'transactions'}`;
 
 // How long a newly created row stays highlighted
 const HIGHLIGHT_DURATION_MS = 1000;
@@ -254,21 +263,20 @@ interface TransactionTableProps {
   /** Category filter, shared with the category overview */
   categoryFilter: number[];
   onCategoryFilterChange: (categoryIds: number[]) => void;
-  onEditCategory: (category: Category) => void;
 }
 
 /**
  * Desktop table view: one spreadsheet-like grid of the month's transactions. Click a cell (or press Enter)
  * to edit it; each cell saves on its own. Arrow keys and Tab move the selection. Rows keep their place
  * while editing and are only re-sorted when a sort or filter changes (mount with a board/month `key`). With exactly
- * one category filtered, new rows start in that category.
+ * one category filtered, new rows start in that category. Rows can be multi-selected (checkboxes, Ctrl/Cmd-click,
+ * Shift-click); the right-click menu of a selected row applies to every selected row.
  */
 export const TransactionTable: React.FC<TransactionTableProps> = ({
   boardMobData,
   mutations,
   categoryFilter,
   onCategoryFilterChange,
-  onEditCategory,
 }) => {
   const { token } = theme.useToken();
   const { modal } = App.useApp();
@@ -330,7 +338,37 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const [store] = useState(createSelectionStore);
 
-  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  // Multi-selected rows; only rows still listed count (deleted or filtered-out rows drop out)
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const selectionAnchorRef = useRef<number | null>(null);
+  const selectedRows = useMemo(() => {
+    const selected = new Set(selectedIds);
+    return visibleRows.filter((r) => selected.has(r.key));
+  }, [selectedIds, visibleRows]);
+  const toggleRowSelected = (key: number) => {
+    selectionAnchorRef.current = key;
+    const keys = selectedRows.map((r) => r.key);
+    setSelectedIds(keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]);
+  };
+  // Adds the rows from the last toggled row to this one
+  const selectRangeTo = (key: number) => {
+    const keys = visibleRows.map((r) => r.key);
+    const anchor = selectionAnchorRef.current;
+    const from = anchor === null ? -1 : keys.indexOf(anchor);
+    const to = keys.indexOf(key);
+    if (from < 0) {
+      toggleRowSelected(key);
+      return;
+    }
+    const range = keys.slice(Math.min(from, to), Math.max(from, to) + 1);
+    setSelectedIds([...new Set([...selectedRows.map((r) => r.key), ...range])]);
+  };
+  const clearRowSelection = () => {
+    selectionAnchorRef.current = null;
+    setSelectedIds([]);
+  };
+
+  const [highlightedIds, setHighlightedIds] = useState<number[]>([]);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
@@ -349,10 +387,10 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const highlight = (id: number) => {
+  const highlight = (ids: number[]) => {
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-    setHighlightedId(id);
-    highlightTimerRef.current = setTimeout(() => setHighlightedId(null), HIGHLIGHT_DURATION_MS);
+    setHighlightedIds(ids);
+    highlightTimerRef.current = setTimeout(() => setHighlightedIds([]), HIGHLIGHT_DURATION_MS);
   };
 
   const saveDraft = async () => {
@@ -366,7 +404,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       if (!draftRef.current) setDraft(values);
       return;
     }
-    highlight(id);
+    highlight([id]);
   };
 
   const cellElement = (cell: Cell) =>
@@ -513,7 +551,10 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const { active: cell, editing } = store.get();
     // Keys from portals rendered by the table (filter dropdowns, row menu) bubble here too
-    if (!cell || editing || !e.currentTarget.contains(e.target as Node)) return;
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (e.key === 'Escape' && !editing && selectedRows.length > 0) clearRowSelection();
+    // Keys on a focused row checkbox are its own
+    if (!cell || editing || e.target instanceof HTMLInputElement) return;
     const arrow = ARROW_MOVES[e.key];
     if (arrow) {
       e.preventDefault();
@@ -555,47 +596,101 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
   }, [store]);
 
-  // Scroll a just-created row into view and blink its cells
-  const blinkedIdRef = useRef<number | null>(null);
+  // Scroll just-created rows into view (the first one) and blink their cells
+  const blinkedIdsRef = useRef<number[]>([]);
   useEffect(() => {
-    if (highlightedId === null || blinkedIdRef.current === highlightedId) return;
-    const tr = gridRef.current?.querySelector<HTMLElement>(`tr[data-row-key="${highlightedId}"]`);
-    if (!tr) return;
-    blinkedIdRef.current = highlightedId;
+    if (highlightedIds.length === 0 || blinkedIdsRef.current === highlightedIds) return;
+    const trs = highlightedIds
+      .map((id) => gridRef.current?.querySelector<HTMLElement>(`tr[data-row-key="${id}"]`))
+      .filter((tr): tr is HTMLElement => !!tr);
+    if (trs.length === 0) return;
+    blinkedIdsRef.current = highlightedIds;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    tr.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
-    tr.querySelectorAll('td').forEach((td) =>
-      td.animate(
-        [{ backgroundColor: token.colorBgContainer }, { backgroundColor: token.colorPrimaryBg }, { backgroundColor: token.colorBgContainer }],
-        { duration: 500, iterations: reduceMotion ? 1 : 2, easing: 'ease-in-out' },
+    trs[0].scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    trs.forEach((tr) =>
+      tr.querySelectorAll('td').forEach((td) =>
+        td.animate(
+          [{ backgroundColor: token.colorBgContainer }, { backgroundColor: token.colorPrimaryBg }, { backgroundColor: token.colorBgContainer }],
+          { duration: 500, iterations: reduceMotion ? 1 : 2, easing: 'ease-in-out' },
+        ),
       ),
     );
-  }, [highlightedId, visibleRows, token.colorBgContainer, token.colorPrimaryBg]);
+  }, [highlightedIds, visibleRows, token.colorBgContainer, token.colorPrimaryBg]);
 
+  const copyRows = async (targets: TableRow[]) => {
+    const ids = await mutations.createRows(targets.map((r) => copyValues(r.values)));
+    if (ids.length > 0) highlight(ids);
+  };
+
+  const confirmDeleteRows = (targets: TableRow[]) =>
+    modal.confirm({
+      title: `Delete ${countLabel(targets.length)}?`,
+      content: 'The selected transactions will be deleted.',
+      okText: 'Delete',
+      okButtonProps: { danger: true },
+      onOk: () => {
+        const ids = new Set(targets.map((r) => r.key));
+        const cell = store.get().active;
+        if (cell && typeof cell.row === 'number' && ids.has(cell.row)) select(null);
+        setSelectedIds(selectedRows.filter((r) => !ids.has(r.key)).map((r) => r.key));
+        return mutations.deleteRows(targets);
+      },
+      afterClose: () => gridRef.current?.focus({ preventScroll: true }),
+    });
+
+  // On a selected row the menu acts on every selected row, otherwise on that row alone
   const getRowMenu = (key: number): MenuProps | null => {
     const row = rowsById.get(key);
     if (!row) return null;
-    return {
-      items: [
-        {
-          key: 'toggle-paid',
-          icon: <CheckOutlined />,
-          label: row.values.is_paid ? 'Mark as Unpaid' : 'Mark as Paid',
-          onClick: () => togglePaid(row.key),
-        },
-        { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openDraft({ ...row.values }) },
-        {
-          key: 'edit-category',
-          icon: <EditOutlined />,
-          label: `Edit category "${row.category.name}"`,
-          onClick: () => onEditCategory(row.category),
-        },
-        { type: 'divider' },
-        { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void deleteRow(row) },
-      ],
-      // Menu clicks bubble through the React tree (despite the portal) to the cells below
-      onClick: ({ domEvent }) => domEvent.stopPropagation(),
-    };
+    const isSelected = selectedRows.some((r) => r.key === key);
+    const targets = isSelected ? selectedRows : [row];
+    if (targets.length === 1) {
+      return {
+        items: [
+          {
+            key: 'toggle-paid',
+            icon: <CheckOutlined />,
+            label: row.values.is_paid ? 'Mark as unpaid' : 'Mark as paid',
+            onClick: () => togglePaid(row.key),
+          },
+          { key: 'copy', icon: <CopyOutlined />, label: 'Copy', onClick: () => openDraft(copyValues(row.values)) },
+          { type: 'divider' },
+          { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => void deleteRow(row) },
+        ],
+        // Menu clicks bubble through the React tree (despite the portal) to the cells below
+        onClick: ({ domEvent }) => domEvent.stopPropagation(),
+      };
+    }
+    const count = countLabel(targets.length);
+    const unpaid = targets.filter((r) => !r.values.is_paid);
+    const paid = targets.filter((r) => r.values.is_paid);
+    const items: MenuProps['items'] = [
+      ...(unpaid.length > 0
+        ? [
+            {
+              key: 'mark-paid',
+              icon: <CheckOutlined />,
+              label: `Mark ${count} as paid`,
+              onClick: () => void mutations.updateRows(unpaid, { is_paid: true }),
+            },
+          ]
+        : []),
+      ...(paid.length > 0
+        ? [
+            {
+              key: 'mark-unpaid',
+              icon: <CheckOutlined />,
+              label: `Mark ${count} as unpaid`,
+              onClick: () => void mutations.updateRows(paid, { is_paid: false }),
+            },
+          ]
+        : []),
+      { key: 'copy', icon: <CopyOutlined />, label: `Copy ${count}`, onClick: () => void copyRows(targets) },
+      { key: 'clear-selection', icon: <CloseOutlined />, label: 'Clear selection', onClick: clearRowSelection },
+      { type: 'divider' },
+      { key: 'delete', icon: <DeleteOutlined />, danger: true, label: `Delete ${count}`, onClick: () => confirmDeleteRows(targets) },
+    ];
+    return { items, onClick: ({ domEvent }) => domEvent.stopPropagation() };
   };
 
   const handleCellClick = (e: React.MouseEvent<HTMLElement>, cell: Cell) => {
@@ -603,6 +698,13 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     const isEditing = editing && active?.row === cell.row && active.col === cell.col;
     // Ignore clicks bubbling from portals (select options, date panel) and from the open editor
     if (!e.currentTarget.contains(e.target as Node) || isEditing) return;
+    // Ctrl/Cmd-click toggles the row in the multi-selection, Shift-click selects a range; neither edits
+    if (cell.row !== 'draft' && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+      if (e.shiftKey) selectRangeTo(cell.row);
+      else toggleRowSelected(cell.row);
+      select(cell);
+      return;
+    }
     select(cell, true);
   };
 
@@ -648,6 +750,10 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       ({
         'data-cell': `${gridRow.key}:${col}`,
         onClick: (e: React.MouseEvent<HTMLElement>) => handleCellClick(e, { row: gridRow.key, col }),
+        // Shift-click selects rows, not text
+        onMouseDown: (e: React.MouseEvent<HTMLElement>) => {
+          if (e.shiftKey) e.preventDefault();
+        },
         style: {
           cursor: 'pointer',
           background: gridRow.key === 'draft' ? token.colorFillQuaternary : undefined,
@@ -706,6 +812,17 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 columns={columns}
                 dataSource={gridRows}
                 components={TABLE_COMPONENTS}
+                rowSelection={{
+                  columnWidth: SELECTION_COLUMN_WIDTH,
+                  selectedRowKeys: selectedRows.map((r) => String(r.key)),
+                  getCheckboxProps: (r) => ({ disabled: r.key === 'draft' }),
+                  onChange: (keys) => {
+                    const ids = keys.map(Number).filter((id) => !Number.isNaN(id));
+                    const added = ids.find((id) => !selectedRows.some((r) => r.key === id));
+                    if (added !== undefined) selectionAnchorRef.current = added;
+                    setSelectedIds(ids);
+                  },
+                }}
                 pagination={false}
                 tableLayout="fixed"
                 scroll={{ x: 900, y: Math.max(tableHeight - chromeHeight, 200) }}
@@ -715,7 +832,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 summary={() => (
                   <Table.Summary fixed="bottom">
                     <Table.Summary.Row>
-                      <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length}>
+                      <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length + 1}>
                         <TotalsBar totals={totals} rowCount={visibleRows.length} stats={boardMobData.stats} />
                       </Table.Summary.Cell>
                     </Table.Summary.Row>

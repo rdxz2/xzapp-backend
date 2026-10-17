@@ -73,6 +73,9 @@ export const defaultDraftDate = (period: MobPeriod) => {
 export type DraftBuffer = Pick<RowValues, 'name' | 'type' | 'amount' | 'note'>;
 
 /** The typed part of a new row, or null when nothing was typed */
+/** Values of a copy of a row: the same fields, with " (Copy)" appended to the name */
+export const copyValues = (values: RowValues): RowValues => ({ ...values, name: `${values.name} (Copy)` });
+
 export const toDraftBuffer = (values: RowValues): DraftBuffer | null =>
   values.name.trim() || values.amount !== null || values.note.trim()
     ? { name: values.name, type: values.type, amount: values.amount, note: values.note }

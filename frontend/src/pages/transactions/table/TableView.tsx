@@ -107,7 +107,6 @@ export const TableView: React.FC<TableViewProps> = ({
           mutations={mutations}
           categoryFilter={categoryFilter}
           onCategoryFilterChange={setCategoryFilter}
-          onEditCategory={onEditCategory}
         />
       </div>
     </div>
