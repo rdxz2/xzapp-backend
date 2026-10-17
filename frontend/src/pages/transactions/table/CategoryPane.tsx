@@ -77,7 +77,7 @@ interface CategoryRowProps {
  * One category, sortable by its drag handle and selected by a click: name and edit button, then its figures. Amounts
  * are plain text color; only Remaining (amount, percentage and bar) carries the red/yellow/green status color. Rollover
  * and budgeted: Carry-over (rollover only), Allocated and Spent, a divider, Remaining, Remaining % and the bar. Income:
- * Carry-over and Income, a divider, then Allocated, Flow spending and Unallocated, and the bar. A flow category has no
+ * Carry-over and Income, a divider, Allocated and Flow spending, a divider, Unallocated and the bar. A flow category has no
  * funds: it shows what it spent from the pool.
  */
 const CategoryRow: React.FC<CategoryRowProps> = ({
@@ -227,7 +227,7 @@ const FundedFigures: React.FC<{ category: Category; summary: CategorySummary; co
 };
 
 /**
- * Income: the pool (Carry-over and Income), a divider, what left it (Allocated, Flow spending) and Unallocated, then a
+ * Income: the pool (Carry-over and Income), a divider, what left it (Allocated, Flow spending), a divider, Unallocated, then a
  * bar splitting the pool into used (success) and unallocated (grey)
  */
 const IncomeFigures: React.FC<{ summary: CategorySummary; color: string }> = ({ summary, color }) => {
@@ -247,6 +247,7 @@ const IncomeFigures: React.FC<{ summary: CategorySummary; color: string }> = ({ 
       <FigureLine label="Flow spending">
         <PaidAll value={outflow(summary.flowSpent)} color={token.colorText} />
       </FigureLine>
+      <Divider style={{ margin: '2px 0' }} />
       <FigureLine label="Unallocated">
         <PaidAll value={summary.remaining} color={color} />
       </FigureLine>
