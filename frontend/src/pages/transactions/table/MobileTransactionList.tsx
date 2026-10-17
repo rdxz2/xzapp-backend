@@ -33,7 +33,7 @@ type DrawerState = { row: TableRow | null; initial: RowValues } | null;
 interface MobileTransactionListProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
-  /** Category filter, shared with the category overview; the list's own filter picks one category */
+  /** Category filter, shared with the Category Pane; the list's own filter picks one category */
   categoryFilter: number[];
   onCategoryFilterChange: (categoryIds: number[]) => void;
   onAddCategory: () => void;

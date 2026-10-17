@@ -122,7 +122,7 @@ const POPUP_SELECTOR =
 const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 
 // Header, pinned totals row and borders around the scrolling body, subtracted from the space left for the grid so
-// it ends level with the category panel. Measured once rendered (the totals row wraps on narrow screens).
+// it ends level with the Category Pane. Measured once rendered (the totals row wraps on narrow screens).
 const DEFAULT_CHROME_HEIGHT = 31 + 33;
 
 // Usage tips, listed by the help button next to "Add transaction"
@@ -278,7 +278,7 @@ const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col })
 interface TransactionTableProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
-  /** Category filter, shared with the category overview */
+  /** Category filter, shared with the Category Pane */
   categoryFilter: number[];
   onCategoryFilterChange: (categoryIds: number[]) => void;
 }
@@ -316,7 +316,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   const reorder = (nextSort: SortState, nextFilters: FilterState) =>
     setOrder({ ids: orderRows(rows, nextSort, nextFilters, categories), known: new Set(rows.map((r) => r.key)) });
 
-  // A category filter set from outside (the category overview) re-orders the rows like a header filter change
+  // A category filter set from outside (the pane) re-orders the rows like a header filter change
   const [orderedCategoryFilter, setOrderedCategoryFilter] = useState(categoryFilter);
   if (orderedCategoryFilter !== categoryFilter) {
     setOrderedCategoryFilter(categoryFilter);

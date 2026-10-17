@@ -24,11 +24,11 @@ import { useTableHeight } from './useTableHeight';
 
 const { Text } = Typography;
 
-/** Desktop width of the expanded panel */
-export const CATEGORY_PANEL_WIDTH = 280;
+/** Desktop width of the expanded pane */
+export const CATEGORY_PANE_WIDTH = 280;
 
-// Per-device memory of the collapsed desktop panel; storage can be unavailable, so access is guarded
-const COLLAPSED_KEY = 'transactions.categoryPanelCollapsed';
+// Per-device memory of the collapsed desktop pane; storage can be unavailable, so access is guarded
+const COLLAPSED_KEY = 'transactions.categoryPaneCollapsed';
 const readCollapsed = () => {
   try {
     return localStorage.getItem(COLLAPSED_KEY) === 'true';
@@ -277,7 +277,7 @@ const FundedOrPoolFigures: React.FC<{ category: Category; summary: CategorySumma
   );
 };
 
-interface CategoryOverviewProps {
+interface CategoryPaneProps {
   /** Categories shown in this MOB, in board order */
   categories: Category[];
   isMobile: boolean;
@@ -293,10 +293,10 @@ interface CategoryOverviewProps {
 
 /**
  * Every category shown in the month (with or without rows) and its balance; click a row to filter the table to
- * it, drag its handle to reorder. Desktop: a panel left of the grid,
+ * it, drag its handle to reorder. Desktop: a pane left of the grid,
  * as tall as the grid, collapsible to a button (remembered per device). Mobile: a collapsed section above the list.
  */
-export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
+export const CategoryPane: React.FC<CategoryPaneProps> = ({
   categories,
   isMobile,
   selectedIds,
@@ -307,8 +307,8 @@ export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
 }) => {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const pool = summarizePoolOutflow(categories);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const height = useTableHeight(panelRef, collapsed);
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const height = useTableHeight(paneRef, collapsed);
 
   const toggleCollapsed = (next: boolean) => {
     setCollapsed(next);
@@ -363,7 +363,7 @@ export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
 
   if (collapsed) {
     return (
-      <div ref={panelRef} style={{ flexShrink: 0 }}>
+      <div ref={paneRef} style={{ flexShrink: 0 }}>
         <Tooltip title="Show categories" placement="right">
           <Button icon={<MenuUnfoldOutlined />} aria-label="Show categories" onClick={() => toggleCollapsed(false)} />
         </Tooltip>
@@ -372,7 +372,7 @@ export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
   }
 
   return (
-    <div ref={panelRef} style={{ width: CATEGORY_PANEL_WIDTH, flexShrink: 0 }}>
+    <div ref={paneRef} style={{ width: CATEGORY_PANE_WIDTH, flexShrink: 0 }}>
       <Card
         size="small"
         title={`Categories (${categories.length})`}

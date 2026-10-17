@@ -6,7 +6,7 @@ import type { CategoryOption } from './rows';
 
 interface CategoryLabelProps {
   category: Pick<Category, 'name' | 'color' | 'is_income'>;
-  /** The color dot; off in the Category Overview */
+  /** The color dot; off in the Category Pane */
   showColor?: boolean;
 }
 

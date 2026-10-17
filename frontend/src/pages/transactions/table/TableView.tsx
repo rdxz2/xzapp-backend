@@ -3,7 +3,7 @@ import type { BoardMobData, Category } from '../../../types';
 import { reorderCategories } from '../../../api';
 import { getLastCategoryId, rememberCategory } from '../../../utils/transactionsLocation';
 import type { FeedbackApi } from '../../../hooks/useFeedback';
-import { CategoryOverview } from './CategoryOverview';
+import { CategoryPane } from './CategoryPane';
 import { MobileTransactionList } from './MobileTransactionList';
 import { TransactionTable } from './TransactionTable';
 import { useTransactionMutations } from './useTransactionMutations';
@@ -19,9 +19,9 @@ interface TableViewProps {
 }
 
 /**
- * Table of a month with the category overview: overview panel left of the spreadsheet grid on desktop; on mobile a
- * collapsed overview above a compact list with an edit drawer. The category filter is shared: clicking a category
- * in the overview filters the table to it. Mount with a board/month `key` so the filter resets; on mobile it starts
+ * Table of a month with the Category Pane: the pane left of the spreadsheet grid on desktop; on mobile a
+ * collapsed pane above a compact list with an edit drawer. The category filter is shared: clicking a category
+ * in the pane filters the table to it. Mount with a board/month `key` so the filter resets; on mobile it starts
  * from the category last filtered to on this board (remembered per device).
  */
 export const TableView: React.FC<TableViewProps> = ({
@@ -71,8 +71,8 @@ export const TableView: React.FC<TableViewProps> = ({
     }
   };
 
-  const overview = (
-    <CategoryOverview
+  const pane = (
+    <CategoryPane
       categories={categories}
       isMobile={isMobile}
       selectedIds={categoryFilter}
@@ -85,7 +85,7 @@ export const TableView: React.FC<TableViewProps> = ({
   if (isMobile) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {overview}
+        {pane}
         <MobileTransactionList
           boardMobData={boardMobData}
           mutations={mutations}
@@ -99,7 +99,7 @@ export const TableView: React.FC<TableViewProps> = ({
   }
   return (
     <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-      {overview}
+      {pane}
       <div style={{ flex: 1, minWidth: 0 }}>
         <TransactionTable
           boardMobData={boardMobData}

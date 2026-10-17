@@ -8,7 +8,7 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
 - **Monthly Transactions (`/transactions/<boardId>/<YYYY-MM>`)**, a table of one month:
   - Desktop: spreadsheet-style grid where every cell is editable (keyboard navigation, sort, filters, totals).
   - Mobile: compact list with a category filter and an edit drawer.
-  - Category overview (side panel on desktop, collapsible section on mobile): every category with remaining funds, spent, carry-over breakdown, and the income pool's unallocated amount.
+  - Category Pane (side pane on desktop, collapsible section on mobile): every category with remaining funds, spent, carry-over breakdown, and the income pool's unallocated amount.
   - Category colors: pick one when creating or editing a category (CSV-imported categories get a random one); shown as a dot next to the category name.
   - Add transaction and Add category from the table (mobile: Add category at the bottom of the category filter).
   - Paid/unpaid settlement toggles with visual status feedback.

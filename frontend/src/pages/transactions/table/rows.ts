@@ -76,7 +76,7 @@ export interface CategoryOption {
 
 /**
  * Category dropdown options of the add/edit forms: the selectable categories in the order they are given, which is
- * the month's category list in board order, the same list (and order) as the Category Overview.
+ * the month's category list in board order, the same list (and order) as the Category Pane.
  */
 export const categoryOptionsFor = (categories: Category[], mob: string): CategoryOption[] =>
   categories.filter((c) => isSelectableCategory(c, mob)).map((c) => ({ label: c.name, value: c.id, category: c }));
