@@ -257,7 +257,7 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <Space size={8} align="center">
-              <Text strong style={{ fontSize: 13 }}>
+              <Text style={{ fontSize: 13 }}>
                 Board:
               </Text>
               {boardSelector}
@@ -266,7 +266,7 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
             <div style={{ width: 1, height: 24, background: token.colorSplit }} />
 
             <Space size={6} align="center">
-              <Text strong style={{ fontSize: 13 }}>
+              <Text style={{ fontSize: 13 }}>
                 MOB:
               </Text>
               {mobNavigator}

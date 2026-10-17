@@ -5,7 +5,7 @@ import { useSettings } from '../hooks/useSettings';
 import type { AppSettings } from '../hooks/useSettings';
 import { useFeedback } from '../hooks/useFeedback';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../utils/expenseShade';
-import { amountFormatter, amountParser, formatTransactionAmount, handleAmountKeyDown } from '../utils/formatters';
+import { amountFormatter, amountParser, formatCurrency, handleAmountKeyDown } from '../utils/formatters';
 
 const { Title, Text } = Typography;
 
@@ -99,8 +99,7 @@ const ShadingForm: React.FC<{ range: ShadingRange }> = ({ range }) => {
               const amount = range.toAmount(abs);
               return (
                 <Text key={abs} strong style={{ color: range.getColor(amount, draft, token) }}>
-                  {amount > 0 ? '+' : ''}
-                  {formatTransactionAmount(amount)}
+                  {formatCurrency(amount)}
                 </Text>
               );
             })}

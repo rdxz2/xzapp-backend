@@ -10,11 +10,12 @@ import type { PaidAndAll } from './rows';
  *   allocation rows have no effect).
  * - Income category: the pool = carry-over + income; remaining (unallocated) = pool - this month's
  *   allocations to rollover and budgeted categories - this month's flow spending.
+ * Paid remaining counts paid allocations, income and expenses only, so it adds up from the paid figures shown.
  */
 export interface CategorySummary {
   carryover: number;
   /** Rollover / budgeted: this month's allocation rows. Income: this month's allocations of the whole board. Flow: 0. */
-  allocated: number;
+  allocated: PaidAndAll;
   /** Income only: this month's flow spending of the whole board (positive) */
   flowSpent: PaidAndAll;
   /** Income rows (income category only, 0 elsewhere) */
@@ -33,7 +34,7 @@ export interface CategorySummary {
 
 /** What left the pool this month across the board: allocations to rollover and budgeted categories (all rows) and flow spending */
 export interface PoolOutflow {
-  allocated: number;
+  allocated: PaidAndAll;
   flowSpent: PaidAndAll;
 }
 
@@ -49,11 +50,16 @@ const spentOf = (transactions: Transaction[]): PaidAndAll => ({
   all: -sum(transactions, (tx) => Number(tx.amount) < 0),
 });
 
+const allocatedOf = (transactions: Transaction[]): PaidAndAll => ({
+  paid: sum(transactions, (tx) => Number(tx.amount) > 0 && isPaid(tx)),
+  all: sum(transactions, (tx) => Number(tx.amount) > 0),
+});
+
 export const isFlow = (category: Category) => !category.is_income && category.budget_mode === 'flow';
 
 /** Pool outflow of the month from the categories on screen (same figures as `stats.allocated` / `stats.flow_spent`) */
 export const summarizePoolOutflow = (categories: Category[]): PoolOutflow => {
-  const pool: PoolOutflow = { allocated: 0, flowSpent: { paid: 0, all: 0 } };
+  const pool: PoolOutflow = { allocated: { paid: 0, all: 0 }, flowSpent: { paid: 0, all: 0 } };
   for (const category of categories) {
     if (category.is_income) continue;
     const transactions = category.transactions || [];
@@ -62,7 +68,9 @@ export const summarizePoolOutflow = (categories: Category[]): PoolOutflow => {
       pool.flowSpent.paid += spent.paid;
       pool.flowSpent.all += spent.all;
     } else {
-      pool.allocated += sum(transactions, (tx) => Number(tx.amount) > 0);
+      const allocated = allocatedOf(transactions);
+      pool.allocated.paid += allocated.paid;
+      pool.allocated.all += allocated.all;
     }
   }
   return pool;
@@ -77,10 +85,10 @@ export const summarizeCategory = (category: Category, pool: PoolOutflow): Catego
     const income = { paid: sum(transactions, isPaid), all: sum(transactions, () => true) };
     const funds = carryover + income.all;
     const remaining = {
-      paid: carryover + income.paid - pool.allocated - pool.flowSpent.paid,
-      all: funds - pool.allocated - pool.flowSpent.all,
+      paid: carryover + income.paid - pool.allocated.paid - pool.flowSpent.paid,
+      all: funds - pool.allocated.all - pool.flowSpent.all,
     };
-    const used = pool.allocated + pool.flowSpent.all;
+    const used = pool.allocated.all + pool.flowSpent.all;
     return {
       carryover,
       allocated: pool.allocated,
@@ -98,7 +106,7 @@ export const summarizeCategory = (category: Category, pool: PoolOutflow): Catego
   if (isFlow(category)) {
     return {
       carryover: 0,
-      allocated: 0,
+      allocated: ZERO,
       flowSpent: ZERO,
       income: ZERO,
       spent,
@@ -109,9 +117,9 @@ export const summarizeCategory = (category: Category, pool: PoolOutflow): Catego
     };
   }
 
-  const allocated = sum(transactions, (tx) => Number(tx.amount) > 0);
-  const funds = carryover + allocated;
-  const remaining = { paid: funds - spent.paid, all: funds - spent.all };
+  const allocated = allocatedOf(transactions);
+  const funds = carryover + allocated.all;
+  const remaining = { paid: carryover + allocated.paid - spent.paid, all: funds - spent.all };
   return {
     carryover,
     allocated,

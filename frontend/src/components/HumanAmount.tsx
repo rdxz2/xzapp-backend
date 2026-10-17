@@ -56,6 +56,7 @@ export interface HumanAmountProps {
  * - Hover and keyboard focus tooltips (`trigger={['hover', 'focus']}`).
  * - Standard 1px dashed underline affordance signaling interactive details.
  * - One-click copy of the exact formatted amount with user feedback (no copy hint on mobile).
+ * - Colored by sign unless `style.color` or `statusPct` is given: negative red (with its minus sign), positive green.
  * - Full Ant Design dark/light theme token compliance.
  */
 export const HumanAmount: React.FC<HumanAmountProps> = ({
@@ -91,8 +92,11 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
   // On mobile a tap copies straight away, so the "Click to copy" hint is not shown
   const showCopyHint = copyable && !onClick && !isMobile;
 
+  // Sign color unless told otherwise: negative red, positive green, zero plain
+  const num = Number(value);
+  const signColor = num < 0 ? token.colorError : num > 0 ? token.colorSuccess : undefined;
   const computedColor =
-    style?.color ?? (statusPct !== undefined ? getThresholdColor(statusPct, token, statusOptions) : undefined);
+    style?.color ?? (statusPct !== undefined ? getThresholdColor(statusPct, token, statusOptions) : signColor);
 
   const handleCopy = (e: React.MouseEvent<HTMLSpanElement>) => {
     if (onClick) {
@@ -130,7 +134,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
     showCopyHint ? <span style={{ fontSize: 12 }}>{copied ? 'Copied!' : 'Click to copy'}</span> : null
   ) : (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, userSelect: 'none' }}>
-      <span style={{ fontWeight: 600 }}>{full}</span>
+      <span style={{ fontWeight: token.fontWeightStrong }}>{full}</span>
       {showCopyHint && (
         <span style={{ opacity: 0.75, fontSize: 11 }}>
           {copied ? '(Copied!)' : '(Click to copy)'}
@@ -149,7 +153,6 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
         onKeyDown={handleKeyDown}
         className={className}
         style={{
-          color: computedColor,
           cursor: copyable || onClick ? 'pointer' : 'help',
           fontWeight: strong ? 600 : undefined,
           textDecorationLine: underline ? 'underline' : undefined,
@@ -164,6 +167,7 @@ export const HumanAmount: React.FC<HumanAmountProps> = ({
           outline: 'none',
           display: 'inline-block',
           ...style,
+          color: computedColor,
         }}
       >
         {prefix}

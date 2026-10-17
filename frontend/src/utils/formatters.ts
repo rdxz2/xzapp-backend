@@ -1,6 +1,6 @@
 export const formatCurrency = (val: string | number) => {
-  const num = Number(val);
-  if (isNaN(num)) return '0.00';
+  // `|| 0` also turns -0 (a negated zero) into 0, so it never shows as "-0"
+  const num = Number(val) || 0;
   return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 1,
     maximumFractionDigits: 2,
@@ -9,10 +9,10 @@ export const formatCurrency = (val: string | number) => {
 
 // Whole-number variant used by dashboard charts and summary cards
 export const formatWholeAmount = (val: string | number) => {
-  const num = Number(val);
+  const num = Number(val) || 0;
   return new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 0,
-  }).format(isNaN(num) ? 0 : num);
+  }).format(num);
 };
 
 export const formatHumanAmount =(val: string | number): string => {
@@ -36,14 +36,6 @@ export const formatHumanAmount =(val: string | number): string => {
   return `${sign}${new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 2,
   }).format(abs)}`;
-};
-
-export const formatTransactionAmount = (val: string | number) => {
-  const num = Number(val);
-  return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 2,
-  }).format(Math.abs(num));
 };
 
 export const amountFormatter = (value?: number | string) => {

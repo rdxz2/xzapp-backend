@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Layout, Typography, Spin, Grid } from 'antd';
+import { ConfigProvider, Layout, Typography, Spin, Grid } from 'antd';
 import type { Board, Category } from '../types';
 import { createBoard, updateBoard, deleteBoard, createCategory, updateCategory, deleteCategory } from '../api';
 import { EditCategoryModal, type CategoryFormValues } from './transactions/EditCategoryModal';
@@ -17,6 +17,9 @@ import { currentMob, defaultMob } from '../utils/transactionsLocation';
 const { Content } = Layout;
 const { Text } = Typography;
 const { useBreakpoint } = Grid;
+
+// Trial: no bold anywhere on the page, including antd's own (table headers, modal, drawer and card titles)
+const NO_BOLD_THEME = { token: { fontWeightStrong: 400 } };
 
 type BoardFormValues = { name: string };
 
@@ -225,83 +228,85 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
-        <TransactionsToolbar
-          boards={boards}
-          selectedBoardId={selectedBoardId}
-          setSelectedBoardId={setSelectedBoardId}
-          selectedMob={selectedMob}
-          setSelectedMob={setSelectedMob}
-          isMobile={isMobile}
-          message={message}
-          onCreateBoard={() => setIsCreateBoardModalOpen(true)}
-          onEditBoard={() => setIsEditBoardModalOpen(true)}
-          onImported={reload}
+    <ConfigProvider theme={NO_BOLD_THEME}>
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+        <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
+          <TransactionsToolbar
+            boards={boards}
+            selectedBoardId={selectedBoardId}
+            setSelectedBoardId={setSelectedBoardId}
+            selectedMob={selectedMob}
+            setSelectedMob={setSelectedMob}
+            isMobile={isMobile}
+            message={message}
+            onCreateBoard={() => setIsCreateBoardModalOpen(true)}
+            onEditBoard={() => setIsEditBoardModalOpen(true)}
+            onImported={reload}
+          />
+          {renderBoard()}
+        </Content>
+
+        <EditCategoryModal
+          open={!!editingCategory}
+          initialData={editingCategory}
+          confirmLoading={editCategorySubmitting}
+          deleteLoading={deleteCategorySubmitting}
+          mob={selectedMob}
+          onCancel={() => {
+            if (editCategorySubmitting || deleteCategorySubmitting) return;
+            setEditingCategory(null);
+          }}
+          onFinish={handleSaveCategoryModal}
+          onDelete={handleDeleteCategoryModal}
         />
-        {renderBoard()}
-      </Content>
 
-      <EditCategoryModal
-        open={!!editingCategory}
-        initialData={editingCategory}
-        confirmLoading={editCategorySubmitting}
-        deleteLoading={deleteCategorySubmitting}
-        mob={selectedMob}
-        onCancel={() => {
-          if (editCategorySubmitting || deleteCategorySubmitting) return;
-          setEditingCategory(null);
-        }}
-        onFinish={handleSaveCategoryModal}
-        onDelete={handleDeleteCategoryModal}
-      />
+        <CreateBoardModal
+          open={isCreateBoardModalOpen}
+          confirmLoading={createBoardSubmitting}
+          onCancel={() => {
+            if (createBoardSubmitting) return;
+            setIsCreateBoardModalOpen(false);
+          }}
+          onFinish={handleCreateBoard}
+        />
 
-      <CreateBoardModal
-        open={isCreateBoardModalOpen}
-        confirmLoading={createBoardSubmitting}
-        onCancel={() => {
-          if (createBoardSubmitting) return;
-          setIsCreateBoardModalOpen(false);
-        }}
-        onFinish={handleCreateBoard}
-      />
+        <EditBoardModal
+          open={isEditBoardModalOpen}
+          initialData={currentBoard}
+          confirmLoading={editBoardSubmitting}
+          deleteLoading={deleteBoardLoading}
+          onCancel={() => {
+            if (editBoardSubmitting || deleteBoardLoading) return;
+            setIsEditBoardModalOpen(false);
+          }}
+          onFinish={handleEditBoard}
+          onDelete={handleDeleteBoard}
+        />
 
-      <EditBoardModal
-        open={isEditBoardModalOpen}
-        initialData={currentBoard}
-        confirmLoading={editBoardSubmitting}
-        deleteLoading={deleteBoardLoading}
-        onCancel={() => {
-          if (editBoardSubmitting || deleteBoardLoading) return;
-          setIsEditBoardModalOpen(false);
-        }}
-        onFinish={handleEditBoard}
-        onDelete={handleDeleteBoard}
-      />
+        <CreateCategoryModal
+          open={isCreateCatModalOpen}
+          confirmLoading={createCategorySubmitting}
+          onCancel={() => {
+            if (createCategorySubmitting) return;
+            setIsCreateCatModalOpen(false);
+          }}
+          onFinish={handleCreateCategory}
+        />
 
-      <CreateCategoryModal
-        open={isCreateCatModalOpen}
-        confirmLoading={createCategorySubmitting}
-        onCancel={() => {
-          if (createCategorySubmitting) return;
-          setIsCreateCatModalOpen(false);
-        }}
-        onFinish={handleCreateCategory}
-      />
-
-      <MissingMobModal
-        mob={missingMobPrompt?.mob ?? null}
-        creating={creatingMissingMob}
-        onCancel={() => {
-          // Go to the month shown when the URL names none: the board's last viewed month, else the current one
-          const missing = missingMobPrompt?.mob;
-          dismissMissingMobPrompt();
-          const fallback = [defaultMob(selectedBoardId), currentMob()].find((mob) => mob !== missing);
-          if (fallback) replaceSelectedMob(fallback);
-        }}
-        onConfirm={confirmCreateMissingMob}
-      />
-    </div>
+        <MissingMobModal
+          mob={missingMobPrompt?.mob ?? null}
+          creating={creatingMissingMob}
+          onCancel={() => {
+            // Go to the month shown when the URL names none: the board's last viewed month, else the current one
+            const missing = missingMobPrompt?.mob;
+            dismissMissingMobPrompt();
+            const fallback = [defaultMob(selectedBoardId), currentMob()].find((mob) => mob !== missing);
+            if (fallback) replaceSelectedMob(fallback);
+          }}
+          onConfirm={confirmCreateMissingMob}
+        />
+      </div>
+    </ConfigProvider>
   );
 };
 

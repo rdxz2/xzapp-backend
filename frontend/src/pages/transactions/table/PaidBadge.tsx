@@ -24,7 +24,6 @@ export const PaidBadge: React.FC<PaidBadgeProps> = ({ paid, onToggle }) => {
         padding: '1px 6px',
         borderRadius: 4,
         fontSize: 11,
-        fontWeight: 600,
         lineHeight: '16px',
         cursor: 'pointer',
         userSelect: 'none',

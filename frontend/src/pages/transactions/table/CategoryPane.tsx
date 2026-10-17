@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Button, Card, Collapse, Divider, Popover, Progress, Tooltip, Typography, theme } from 'antd';
+import { Button, Card, Collapse, Divider, Progress, Tooltip, Typography, theme } from 'antd';
 import { EditOutlined, HolderOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined } from '@ant-design/icons';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
@@ -45,7 +45,7 @@ const writeCollapsed = (collapsed: boolean) => {
 };
 
 /** `<Paid> (<All>)`, the bracketed part only when unpaid rows make them differ */
-const PaidAll: React.FC<{ value: PaidAndAll; color?: string; strong?: boolean }> = ({ value, color, strong }) => (
+const PaidAll: React.FC<{ value: PaidAndAll; color: string; strong?: boolean }> = ({ value, color, strong }) => (
   <>
     <HumanAmount value={value.paid} strong={strong} style={{ color, fontSize: 'inherit' }} />
     {differs(value) && (
@@ -60,60 +60,8 @@ const PaidAll: React.FC<{ value: PaidAndAll; color?: string; strong?: boolean }>
   </>
 );
 
-/** Where the funds (or the income pool) come from and where they went, all rows */
-const Breakdown: React.FC<{ category: Category; summary: CategorySummary }> = ({ category, summary }) => {
-  const { token } = theme.useToken();
-  const rows: { label: string; value: number; total?: boolean }[] = category.is_income
-    ? [
-        { label: 'Carry-over', value: summary.carryover },
-        { label: 'Income', value: summary.income.all },
-        { label: 'Pool', value: summary.funds, total: true },
-        { label: 'Allocated', value: -summary.allocated },
-        { label: 'Flow spending', value: -summary.flowSpent.all },
-        { label: 'Unallocated', value: summary.remaining.all, total: true },
-      ]
-    : [
-        {
-          label: category.budget_mode === 'budgeted' ? 'Carry-over (resets monthly)' : 'Carry-over',
-          value: summary.carryover,
-        },
-        { label: 'Allocated', value: summary.allocated },
-        { label: 'Funds', value: summary.funds, total: true },
-        { label: 'Spent', value: -summary.spent.all },
-        { label: 'Remaining', value: summary.remaining.all, total: true },
-      ];
-  return (
-    <div style={{ minWidth: 220, fontSize: 12 }}>
-      {rows.map((row) => (
-        <React.Fragment key={row.label}>
-          {row.total && <Divider style={{ margin: '4px 0' }} />}
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, marginBottom: 2 }}>
-            <Text type={row.total ? undefined : 'secondary'} strong={row.total} style={{ fontSize: 12 }}>
-              {row.label}
-            </Text>
-            <HumanAmount
-              value={row.value}
-              prefix={!row.total && row.value > 0 ? '+' : ''}
-              strong
-              underline={false}
-              copyable={false}
-              style={{
-                fontSize: 12,
-                color: row.total
-                  ? token.colorPrimary
-                  : row.value < 0
-                    ? token.colorError
-                    : row.value > 0
-                      ? token.colorSuccess
-                      : undefined,
-              }}
-            />
-          </div>
-        </React.Fragment>
-      ))}
-    </div>
-  );
-};
+/** Money leaving the category or the pool, shown negative */
+const outflow = (value: PaidAndAll): PaidAndAll => ({ paid: -value.paid, all: -value.all });
 
 interface CategoryRowProps {
   category: Category;
@@ -126,10 +74,11 @@ interface CategoryRowProps {
 }
 
 /**
- * One category, sortable by its drag handle and selected by a click: name and edit button. Rollover: one line each for
- * Funds, Spent, Remaining and Remaining %, then the bar. Remaining (budgeted) or
- * Unallocated (income) with its share of the funds and a progress bar; Spent (or Income) and the funds (or pool) with
- * a breakdown on hover. A flow category has no funds: it shows what it spent from the pool.
+ * One category, sortable by its drag handle and selected by a click: name and edit button, then its figures. Amounts
+ * are plain text color; only Remaining (amount, percentage and bar) carries the red/yellow/green status color. Rollover
+ * and budgeted: Carry-over (rollover only), Allocated and Spent, a divider, Remaining, Remaining % and the bar. Income:
+ * Carry-over and Income, a divider, then Allocated, Flow spending and Unallocated, and the bar. A flow category has no
+ * funds: it shows what it spent from the pool.
  */
 const CategoryRow: React.FC<CategoryRowProps> = ({
   category,
@@ -148,11 +97,10 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
   const isIncome = category.is_income;
   const flow = isFlow(category);
 
-  // Rollover / budgeted: colored by the remaining share of funds. Income: secondary text, red only when the pool is over-spent,
-  // and a bar splitting the pool into used (allocated or spent by flow categories, green) and unallocated (grey).
+  // Color of Remaining: by the remaining share of funds. Income: plain text, red only when the pool is over-spent.
   const color = isIncome
     ? summary.remaining.all > -0.01
-      ? token.colorTextSecondary
+      ? token.colorText
       : token.colorError
     : getColor(summary.remainingPct.all, { preset: 'category' });
 
@@ -194,7 +142,7 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
         >
           <HolderOutlined />
         </span>
-        <Text strong ellipsis style={{ minWidth: 0 }} title={category.name}>
+        <Text ellipsis style={{ minWidth: 0, fontWeight: 600 }} title={category.name}>
           <CategoryLabel category={category} showColor={false} />
         </Text>
         {!isIncome && <BudgetModeBadge mode={category.budget_mode} />}
@@ -214,19 +162,19 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
       {flow ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, paddingLeft: 20 }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            Spent: <PaidAll value={summary.spent} color={token.colorError} strong />
+            Spent: <PaidAll value={outflow(summary.spent)} color={token.colorText} />
           </Text>
         </div>
-      ) : category.budget_mode === 'rollover' && !isIncome ? (
-        <RolloverFigures category={category} summary={summary} color={color} />
+      ) : isIncome ? (
+        <IncomeFigures summary={summary} color={color} />
       ) : (
-        <FundedOrPoolFigures category={category} summary={summary} color={color} />
+        <FundedFigures category={category} summary={summary} color={color} />
       )}
     </div>
   );
 };
 
-/** One `<label>: <value>` line of the rollover figures, value right-aligned */
+/** One `<label>: <value>` line of the figures, value right-aligned */
 const FigureLine: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
     <Text type="secondary" style={{ fontSize: 12 }}>
@@ -236,8 +184,8 @@ const FigureLine: React.FC<{ label: string; children: React.ReactNode }> = ({ la
   </div>
 );
 
-/** Rollover: Funds (breakdown on hover), Spent, Remaining, Remaining % and the bar, top to bottom */
-const RolloverFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
+/** Rollover / budgeted: where the funds come from and what was spent, a divider, then Remaining, Remaining % and the bar */
+const FundedFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
   category,
   summary,
   color,
@@ -245,21 +193,24 @@ const RolloverFigures: React.FC<{ category: Category; summary: CategorySummary; 
   const { token } = theme.useToken();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 20 }}>
-      <Popover content={<Breakdown category={category} summary={summary} />} placement="right">
-        <div style={{ cursor: 'help' }}>
-          <FigureLine label="Funds">
-            <HumanAmount value={summary.funds} strong style={{ fontSize: 12 }} />
-          </FigureLine>
-        </div>
-      </Popover>
-      <FigureLine label="Spent">
-        <PaidAll value={summary.spent} color={token.colorError} strong />
+      {/* A budgeted category resets every month, so it never has a carry-over */}
+      {category.budget_mode === 'rollover' && (
+        <FigureLine label="Carry-over">
+          <HumanAmount value={summary.carryover} style={{ color: token.colorText, fontSize: 12 }} />
+        </FigureLine>
+      )}
+      <FigureLine label="Allocated">
+        <PaidAll value={summary.allocated} color={token.colorText} />
       </FigureLine>
+      <FigureLine label="Spent">
+        <PaidAll value={outflow(summary.spent)} color={token.colorText} />
+      </FigureLine>
+      <Divider style={{ margin: '2px 0' }} />
       <FigureLine label="Remaining">
-        <PaidAll value={summary.remaining} color={color} strong />
+        <PaidAll value={summary.remaining} color={color} />
       </FigureLine>
       <FigureLine label="Remaining %">
-        <Text style={{ fontSize: 12, fontWeight: 600, color }}>
+        <Text style={{ fontSize: 12, color }}>
           {summary.remainingPct.paid}%
           {differs(summary.remainingPct) && <span style={{ opacity: 0.5 }}> ({summary.remainingPct.all}%)</span>}
         </Text>
@@ -275,57 +226,39 @@ const RolloverFigures: React.FC<{ category: Category; summary: CategorySummary; 
   );
 };
 
-/** Remaining / Unallocated with its share, the bar, and Spent / Income with the funds (or pool) breakdown */
-const FundedOrPoolFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
-  category,
-  summary,
-  color,
-}) => {
+/**
+ * Income: the pool (Carry-over and Income), a divider, what left it (Allocated, Flow spending) and Unallocated, then a
+ * bar splitting the pool into used (success) and unallocated (grey)
+ */
+const IncomeFigures: React.FC<{ summary: CategorySummary; color: string }> = ({ summary, color }) => {
   const { token } = theme.useToken();
-  const isIncome = category.is_income;
   return (
-    <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, paddingLeft: 20 }}>
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          {isIncome ? 'Unallocated' : 'Remaining'}: <PaidAll value={summary.remaining} color={color} strong />
-        </Text>
-        <Text style={{ fontSize: 12, fontWeight: 600, color, flexShrink: 0 }}>
-          {summary.remainingPct.paid}%
-          {differs(summary.remainingPct) && <span style={{ opacity: 0.5 }}> ({summary.remainingPct.all}%)</span>}
-        </Text>
-      </div>
-      <div style={{ paddingLeft: 20 }}>
-        {isIncome ? (
-          <Progress
-            percent={summary.usedPct + Math.min(100 - summary.usedPct, summary.remainingPct.all)}
-            success={{ percent: summary.usedPct, strokeColor: token.colorSuccess }}
-            showInfo={false}
-            size="small"
-            strokeColor={token.colorTextQuaternary}
-            style={{ margin: 0 }}
-          />
-        ) : (
-          <Progress
-            percent={Math.max(0, Math.min(100, summary.remainingPct.all))}
-            showInfo={false}
-            size="small"
-            strokeColor={color}
-            style={{ margin: 0 }}
-          />
-        )}
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingLeft: 20 }}>
-        <Text type="secondary" style={{ fontSize: 11 }}>
-          {isIncome ? 'Income' : 'Spent'}:{' '}
-          <PaidAll value={isIncome ? summary.income : summary.spent} color={isIncome ? token.colorSuccess : token.colorError} />
-        </Text>
-        <Popover content={<Breakdown category={category} summary={summary} />} placement="right">
-          <Text type="secondary" style={{ fontSize: 11, cursor: 'help', flexShrink: 0 }}>
-            {isIncome ? 'Pool' : 'Funds'}: <HumanAmount value={summary.funds} style={{ fontSize: 11 }} />
-          </Text>
-        </Popover>
-      </div>
-    </>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 20 }}>
+      <FigureLine label="Carry-over">
+        <HumanAmount value={summary.carryover} style={{ color: token.colorText, fontSize: 12 }} />
+      </FigureLine>
+      <FigureLine label="Income">
+        <PaidAll value={summary.income} color={token.colorText} />
+      </FigureLine>
+      <Divider style={{ margin: '2px 0' }} />
+      <FigureLine label="Allocated">
+        <PaidAll value={outflow(summary.allocated)} color={token.colorText} />
+      </FigureLine>
+      <FigureLine label="Flow spending">
+        <PaidAll value={outflow(summary.flowSpent)} color={token.colorText} />
+      </FigureLine>
+      <FigureLine label="Unallocated">
+        <PaidAll value={summary.remaining} color={color} />
+      </FigureLine>
+      <Progress
+        percent={summary.usedPct + Math.min(100 - summary.usedPct, summary.remainingPct.all)}
+        success={{ percent: summary.usedPct, strokeColor: token.colorSuccess }}
+        showInfo={false}
+        size="small"
+        strokeColor={token.colorTextQuaternary}
+        style={{ margin: 0 }}
+      />
+    </div>
   );
 };
 

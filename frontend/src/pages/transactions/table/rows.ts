@@ -1,6 +1,5 @@
 import dayjs from 'dayjs';
 import type { BoardMobData, Category, MobPeriod, Transaction } from '../../../types';
-import { isFlow } from './categorySummary';
 
 export type TxType = 'income' | 'expense';
 
@@ -156,30 +155,3 @@ export interface PaidAndAll {
   paid: number;
   all: number;
 }
-
-export interface Totals {
-  income: PaidAndAll;
-  allocated: PaidAndAll;
-  expenses: PaidAndAll;
-}
-
-export const computeTotals = (rows: TableRow[]): Totals => {
-  const totals: Totals = {
-    income: { paid: 0, all: 0 },
-    allocated: { paid: 0, all: 0 },
-    expenses: { paid: 0, all: 0 },
-  };
-  const add = (bucket: PaidAndAll, amount: number, paid: boolean) => {
-    bucket.all += amount;
-    if (paid) bucket.paid += amount;
-  };
-  for (const row of rows) {
-    const amount = Number(row.tx.amount);
-    const paid = row.values.is_paid;
-    if (row.category.is_income) add(totals.income, amount, paid);
-    else if (amount < 0) add(totals.expenses, -amount, paid);
-    // Allocation rows of a flow category have no effect
-    else if (!isFlow(row.category)) add(totals.allocated, amount, paid);
-  }
-  return totals;
-};

@@ -22,19 +22,16 @@ import {
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
-import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
 import { useTableHeight } from './useTableHeight';
 import { CategoryLabel } from './CategoryLabel';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
 import { RecurringIcon } from './RecurringIcon';
-import { TotalsBar } from './TotalsBar';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
   COLUMN_KEYS,
   EMPTY_FILTERS,
-  computeTotals,
   copyValues,
   defaultDraftDate,
   effectiveType,
@@ -121,9 +118,9 @@ const POPUP_SELECTOR =
 // Denser than antd's small table: less vertical cell padding, so more rows fit on screen
 const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 
-// Header, pinned totals row and borders around the scrolling body, subtracted from the space left for the grid so
-// it ends level with the Category Pane. Measured once rendered (the totals row wraps on narrow screens).
-const DEFAULT_CHROME_HEIGHT = 31 + 33;
+// Header and borders around the scrolling body, subtracted from the space left for the grid so it ends level with
+// the Category Pane. Measured once rendered.
+const DEFAULT_CHROME_HEIGHT = 31;
 
 // Usage tips, listed by the help button next to "Add transaction"
 const TABLE_TIPS = [
@@ -220,7 +217,7 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
     case 'name':
       return values.name ? (
         <>
-          <Text strong>{values.name}</Text>
+          <Text style={{ fontWeight: 600 }}>{values.name}</Text>
           {values.is_recurring && <RecurringIcon />}
         </>
       ) : (
@@ -235,10 +232,7 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
           ) : (
             <HumanAmount
               value={amount}
-              fullText={formatTransactionAmount(amount)}
-              prefix={amount < 0 ? undefined : '+'}
               alwaysFull
-              strong
               tabIndex={-1}
               style={{
                 color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
@@ -819,7 +813,6 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     onCategoryFilterChange(nextFilters.category);
   };
 
-  const totals = computeTotals(visibleRows);
 
   return (
     <>
@@ -870,15 +863,6 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 showSorterTooltip={false}
                 onChange={handleTableChange}
                 locale={{ emptyText: 'No transactions this month' }}
-                summary={() => (
-                  <Table.Summary fixed="bottom">
-                    <Table.Summary.Row>
-                      <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length + 1}>
-                        <TotalsBar totals={totals} rowCount={visibleRows.length} stats={boardMobData.stats} />
-                      </Table.Summary.Cell>
-                    </Table.Summary.Row>
-                  </Table.Summary>
-                )}
               />
             </ConfigProvider>
           </RowMenuContext.Provider>

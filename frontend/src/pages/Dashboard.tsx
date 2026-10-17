@@ -467,7 +467,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <span>Total Expenses</span>
                     </Space>
                   }
-                  value={formatWholeAmount(data.summary.total_expenses)}
+                  value={formatWholeAmount(-data.summary.total_expenses)}
                   styles={{ content: { color: token.colorError, fontSize: 22, fontWeight: 600 } }}
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
@@ -776,7 +776,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       key: 'expenses',
                       align: 'right',
                       render: (val: number) => (
-                        <Text style={{ color: token.colorError }}>{formatWholeAmount(val)}</Text>
+                        <Text style={{ color: token.colorError }}>{formatWholeAmount(-val)}</Text>
                       ),
                     },
                     {
@@ -786,7 +786,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       align: 'right',
                       render: (val: number) =>
                         val > 0 ? (
-                          <Text>{formatWholeAmount(val)}</Text>
+                          <Text style={{ color: token.colorSuccess }}>{formatWholeAmount(val)}</Text>
                         ) : (
                           <Text type="secondary">None</Text>
                         ),
@@ -866,7 +866,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       width: 110,
                       render: (val: number) => (
                         <Text strong style={{ color: token.colorError }}>
-                          {formatWholeAmount(val)}
+                          {formatWholeAmount(-val)}
                         </Text>
                       ),
                     },

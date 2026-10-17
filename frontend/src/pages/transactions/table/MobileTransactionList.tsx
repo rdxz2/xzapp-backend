@@ -5,17 +5,14 @@ import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOut
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
-import { formatTransactionAmount } from '../../../utils/formatters';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
 import { CategoryLabel } from './CategoryLabel';
 import { PaidBadge } from './PaidBadge';
 import { RecurringIcon } from './RecurringIcon';
-import { TotalsBar } from './TotalsBar';
 import { TransactionDrawer } from './TransactionDrawer';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
   compareLedger,
-  computeTotals,
   copyValues,
   defaultDraftDate,
   flattenRows,
@@ -213,7 +210,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
                     <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
                       {row.tx.date} · <CategoryLabel category={row.category} />
                     </Text>
-                    <Text strong style={{ fontSize: 13, display: 'block', wordBreak: 'break-word' }}>
+                    <Text style={{ fontSize: 13, fontWeight: 600, display: 'block', wordBreak: 'break-word' }}>
                       {row.tx.name}
                       {row.values.is_recurring && <RecurringIcon />}
                     </Text>
@@ -225,10 +222,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
                   </div>
                   <HumanAmount
                     value={row.tx.amount}
-                    fullText={formatTransactionAmount(row.tx.amount)}
-                    prefix={amount < 0 ? undefined : '+'}
                     alwaysFull
-                    strong
                     style={{
                       fontSize: 13,
                       flexShrink: 0,
@@ -245,10 +239,6 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
             );
           })
         )}
-      </Card>
-
-      <Card size="small">
-        <TotalsBar totals={computeTotals(rows)} rowCount={rows.length} stats={boardMobData.stats} />
       </Card>
 
       <TransactionDrawer
