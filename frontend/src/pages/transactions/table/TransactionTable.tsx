@@ -853,7 +853,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
           <ConfigProvider theme={TABLE_THEME}>
             <Table<GridRow>
               size="small"
-              bordered
+              // bordered
               rowKey={(r) => String(r.key)}
               columns={columns}
               dataSource={gridRows}
