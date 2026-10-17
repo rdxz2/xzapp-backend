@@ -9,6 +9,7 @@ import { CSS } from '@dnd-kit/utilities';
 import type { Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useStatusColor } from '../../../utils/statusColor';
+import { BudgetModeBadge } from './BudgetModeBadge';
 import { CategoryLabel } from './CategoryLabel';
 import {
   differs,
@@ -192,9 +193,11 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
         >
           <HolderOutlined />
         </span>
-        <Text strong ellipsis style={{ flex: 1, minWidth: 0 }} title={category.name}>
-          <CategoryLabel category={category} />
+        <Text strong ellipsis style={{ minWidth: 0 }} title={category.name}>
+          <CategoryLabel category={category} showColor={false} />
         </Text>
+        {!isIncome && <BudgetModeBadge mode={category.budget_mode} />}
+        <span style={{ flex: 1 }} />
         <Button
           type="text"
           size="small"
@@ -212,11 +215,6 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
           <Text type="secondary" style={{ fontSize: 12 }}>
             Spent: <PaidAll value={summary.spent} color={token.colorError} strong />
           </Text>
-          <Tooltip title="Flow: no budget, expenses come straight out of the unallocated pool">
-            <Text type="secondary" style={{ fontSize: 11, cursor: 'help', flexShrink: 0 }}>
-              Flow
-            </Text>
-          </Tooltip>
         </div>
       ) : (
         <EnvelopeOrPoolFigures category={category} summary={summary} color={color} />
@@ -271,8 +269,7 @@ const EnvelopeOrPoolFigures: React.FC<{ category: Category; summary: CategorySum
         </Text>
         <Popover content={<Breakdown category={category} summary={summary} />} placement="right">
           <Text type="secondary" style={{ fontSize: 11, cursor: 'help', flexShrink: 0 }}>
-            {isIncome ? 'Pool' : category.budget_mode === 'monthly' ? 'Monthly funds' : 'Funds'}:{' '}
-            <HumanAmount value={summary.funds} style={{ fontSize: 11 }} />
+            {isIncome ? 'Pool' : 'Funds'}: <HumanAmount value={summary.funds} style={{ fontSize: 11 }} />
           </Text>
         </Popover>
       </div>

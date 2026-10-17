@@ -3,7 +3,8 @@ import { DatePicker, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import type { Category } from '../../../types';
 import { amountFormatter, handleAmountKeyDown, signedAmountParser } from '../../../utils/formatters';
-import { effectiveType, signedAmount, type ColKey, type RowValues } from './rows';
+import { CategoryLabel, CategoryOptionLabel } from './CategoryLabel';
+import { effectiveType, signedAmount, type CategoryOption, type ColKey, type RowValues } from './rows';
 
 /** Where the selection goes after an edit: Enter moves down, Tab right, Shift+Tab left */
 export type Move = 'up' | 'down' | 'left' | 'right' | null;
@@ -13,7 +14,7 @@ interface CellEditorProps {
   values: RowValues;
   category: Category | null;
   /** Categories a row can be moved to */
-  categoryOptions: { label: string; value: number }[];
+  categoryOptions: CategoryOption[];
   /** Called once: the changed field (null when unchanged, cancelled or invalid) and the selection move */
   onFinish: (change: Partial<RowValues> | null, move: Move) => void;
 }
@@ -95,6 +96,8 @@ export const CellEditor: React.FC<CellEditorProps> = ({ col, values, category, c
           value={values.categoryId ?? undefined}
           placeholder="Category"
           options={categoryOptions}
+          optionRender={(option) => <CategoryLabel category={option.data.category} />}
+          labelRender={({ value }) => <CategoryOptionLabel options={categoryOptions} value={value} />}
           onSelect={(id) => finish(id !== values.categoryId ? { categoryId: id } : null, null)}
           onBlur={() => finish(null, null)}
           onKeyDown={(e) => handleKeys(e, () => null, false)}

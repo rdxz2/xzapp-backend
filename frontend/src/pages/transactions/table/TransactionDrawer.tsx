@@ -6,7 +6,8 @@ import type { Category } from '../../../types';
 import { amountFormatter, amountParser, handleAmountKeyDown } from '../../../utils/formatters';
 import { TransactionTypeToggle } from '../TransactionTypeToggle';
 import { PaidBadge } from './PaidBadge';
-import { effectiveType, isDraftComplete, type RowValues } from './rows';
+import { CategoryLabel, CategoryOptionLabel } from './CategoryLabel';
+import { effectiveType, isDraftComplete, type CategoryOption, type RowValues } from './rows';
 
 // Marks the history entry pushed while the drawer is open
 const DRAWER_HISTORY_KEY = 'transactionDrawer';
@@ -50,7 +51,7 @@ interface TransactionDrawerProps {
   isNew: boolean;
   categories: Category[];
   /** Categories a row can be created in or moved to */
-  categoryOptions: { label: string; value: number }[];
+  categoryOptions: CategoryOption[];
   saving: boolean;
   onSave: (values: RowValues) => void;
   onDelete?: () => void;
@@ -142,6 +143,8 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
             placeholder="Category"
             value={form.categoryId ?? undefined}
             options={categoryOptions}
+            optionRender={(option) => <CategoryLabel category={option.data.category} />}
+            labelRender={({ value }) => <CategoryOptionLabel options={categoryOptions} value={value} />}
             onChange={(id) => setField('categoryId', id)}
           />
         </div>

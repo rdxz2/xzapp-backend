@@ -67,6 +67,20 @@ export const flattenRows = (data: BoardMobData): TableRow[] =>
 export const isSelectableCategory = (category: Category, mob: string) =>
   !category.archived_from || mob < category.archived_from;
 
+/** Option of the category dropdowns; `label` (the name) is what search matches, `category` renders it with its color */
+export interface CategoryOption {
+  label: string;
+  value: number;
+  category: Category;
+}
+
+/**
+ * Category dropdown options of the add/edit forms: the selectable categories in the order they are given, which is
+ * the month's category list in board order, the same list (and order) as the Category Overview.
+ */
+export const categoryOptionsFor = (categories: Category[], mob: string): CategoryOption[] =>
+  categories.filter((c) => isSelectableCategory(c, mob)).map((c) => ({ label: c.name, value: c.id, category: c }));
+
 /** Today when it falls in the MOB, else the MOB's first day */
 export const defaultDraftDate = (period: MobPeriod) => {
   const today = dayjs().format('YYYY-MM-DD');

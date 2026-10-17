@@ -40,10 +40,11 @@ import {
   effectiveType,
   flattenRows,
   isDraftComplete,
-  isSelectableCategory,
+  categoryOptionsFor,
   orderRows,
   signedAmount,
   toDraftBuffer,
+  type CategoryOption,
   type ColKey,
   type DraftBuffer,
   type FilterState,
@@ -196,7 +197,7 @@ type SelectionStore = ReturnType<typeof createSelectionStore>;
 
 interface GridContextValue {
   store: SelectionStore;
-  getCategoryOptions: () => { label: string; value: number }[];
+  getCategoryOptions: () => CategoryOption[];
   finishEdit: (cell: Cell, change: Partial<RowValues> | null, move: Move) => void;
   /** Click on a row's paid badge: selects its amount cell and toggles paid */
   clickPaid: (key: RowKey) => void;
@@ -301,13 +302,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   const categories = boardMobData.categories;
   const rows = useMemo(() => flattenRows(boardMobData), [boardMobData]);
   const rowsById = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
-  const categoryOptions = useMemo(
-    () =>
-      categories
-        .filter((c) => isSelectableCategory(c, boardMobData.mob))
-        .map((c) => ({ label: c.name, value: c.id })),
-    [categories, boardMobData.mob],
-  );
+  const categoryOptions = useMemo(() => categoryOptionsFor(categories, boardMobData.mob), [categories, boardMobData.mob]);
 
   // Sort, filters and the row order they produced. Rows created later (not `known`) are listed on top.
   // The category filter comes from the parent; the type and paid filters are local.

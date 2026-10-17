@@ -19,7 +19,7 @@ import {
   copyValues,
   defaultDraftDate,
   flattenRows,
-  isSelectableCategory,
+  categoryOptionsFor,
   toDraftBuffer,
   type DraftBuffer,
   type RowValues,
@@ -71,9 +71,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
     [boardMobData, categoryFilter],
   );
   const filteredCategory = categoryFilter.length === 1 ? categories.find((c) => c.id === categoryFilter[0]) : undefined;
-  const categoryOptions = categories
-    .filter((c) => isSelectableCategory(c, boardMobData.mob))
-    .map((c) => ({ label: c.name, value: c.id }));
+  const categoryOptions = categoryOptionsFor(categories, boardMobData.mob);
 
   // Exactly one filtered category open for new rows: new rows start in it
   const draftCategoryId =
