@@ -184,7 +184,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
             </>
           )}
         />
-        <Button type="dashed" icon={<PlusOutlined />} onClick={() => openNew()}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => openNew()}>
           Add
         </Button>
       </div>

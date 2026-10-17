@@ -677,7 +677,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-        <Button type="dashed" icon={<PlusOutlined />} onClick={() => openDraft()}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => openDraft()}>
           Add transaction
         </Button>
         <Popover
