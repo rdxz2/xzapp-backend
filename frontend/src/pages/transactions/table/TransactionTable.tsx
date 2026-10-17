@@ -110,10 +110,9 @@ const POPUP_SELECTOR =
 // Denser than antd's small table: less vertical cell padding, so more rows fit on screen
 const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 
-// Header row and the pinned totals row on one line, subtracted from the space left for the scrolling body; the
-// totals row is measured once rendered, since it wraps on narrow screens
-const HEADER_HEIGHT = 31;
-const DEFAULT_TOTALS_HEIGHT = 33;
+// Header, pinned totals row and borders around the scrolling body, subtracted from the space left for the grid so
+// it ends level with the category panel. Measured once rendered (the totals row wraps on narrow screens).
+const DEFAULT_CHROME_HEIGHT = 31 + 33;
 
 // Usage tips, listed by the help button next to "Add transaction"
 const TABLE_TIPS = [
@@ -339,13 +338,14 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const gridRef = useRef<HTMLDivElement | null>(null);
   const tableHeight = useTableHeight(gridRef, gridRows.length);
-  const totalsRef = useRef<HTMLDivElement | null>(null);
-  const [totalsHeight, setTotalsHeight] = useState(DEFAULT_TOTALS_HEIGHT);
+  const [chromeHeight, setChromeHeight] = useState(DEFAULT_CHROME_HEIGHT);
   useLayoutEffect(() => {
-    const row = totalsRef.current?.closest('tr');
-    if (!row || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setTotalsHeight(row.offsetHeight));
-    observer.observe(row);
+    const table = gridRef.current?.querySelector<HTMLElement>('.ant-table');
+    const body = table?.querySelector<HTMLElement>('.ant-table-body');
+    if (!table || !body || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setChromeHeight(table.offsetHeight - body.offsetHeight));
+    observer.observe(table);
+    observer.observe(body);
     return () => observer.disconnect();
   }, []);
 
@@ -708,7 +708,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 components={TABLE_COMPONENTS}
                 pagination={false}
                 tableLayout="fixed"
-                scroll={{ x: 900, y: Math.max(tableHeight - HEADER_HEIGHT - totalsHeight, 200) }}
+                scroll={{ x: 900, y: Math.max(tableHeight - chromeHeight, 200) }}
                 showSorterTooltip={false}
                 onChange={handleTableChange}
                 locale={{ emptyText: 'No transactions this month' }}
@@ -716,9 +716,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                   <Table.Summary fixed="bottom">
                     <Table.Summary.Row>
                       <Table.Summary.Cell index={0} colSpan={COLUMN_KEYS.length}>
-                        <div ref={totalsRef}>
-                          <TotalsBar totals={totals} rowCount={visibleRows.length} stats={boardMobData.stats} />
-                        </div>
+                        <TotalsBar totals={totals} rowCount={visibleRows.length} stats={boardMobData.stats} />
                       </Table.Summary.Cell>
                     </Table.Summary.Row>
                   </Table.Summary>

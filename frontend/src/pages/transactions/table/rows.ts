@@ -136,8 +136,6 @@ export interface Totals {
   income: PaidAndAll;
   allocated: PaidAndAll;
   expenses: PaidAndAll;
-  /** Real money of the rows: income minus expenses (allocations move money between categories) */
-  net: PaidAndAll;
 }
 
 export const computeTotals = (rows: TableRow[]): Totals => {
@@ -145,7 +143,6 @@ export const computeTotals = (rows: TableRow[]): Totals => {
     income: { paid: 0, all: 0 },
     allocated: { paid: 0, all: 0 },
     expenses: { paid: 0, all: 0 },
-    net: { paid: 0, all: 0 },
   };
   const add = (bucket: PaidAndAll, amount: number, paid: boolean) => {
     bucket.all += amount;
@@ -158,9 +155,5 @@ export const computeTotals = (rows: TableRow[]): Totals => {
     else if (amount >= 0) add(totals.allocated, amount, paid);
     else add(totals.expenses, -amount, paid);
   }
-  totals.net = {
-    paid: totals.income.paid - totals.expenses.paid,
-    all: totals.income.all - totals.expenses.all,
-  };
   return totals;
 };
