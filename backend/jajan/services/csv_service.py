@@ -190,6 +190,7 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
             cat_key = entry['category_name'].strip().lower()
             if cat_key not in category_cache:
                 max_order = board.categories.aggregate(Max('order'))['order__max']
+                # Created without a color, so it gets a random one from CATEGORY_COLOR_POOL
                 category_cache[cat_key] = Category.objects.create(
                     board=board,
                     name=entry['category_name'].strip(),

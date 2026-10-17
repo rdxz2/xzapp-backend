@@ -1,4 +1,5 @@
 import calendar
+import random
 from datetime import date
 from decimal import Decimal
 from django.db import models
@@ -57,6 +58,20 @@ class MOB(models.Model):
         super().save(*args, **kwargs)
 
 
+# Colors given to categories created without one (board's Income category, CSV import); also the presets of the
+# UI color picker (mirrored in frontend/src/utils/categoryColors.ts)
+CATEGORY_COLOR_POOL = [
+    '#f5222d', '#fa541c', '#fa8c16', '#faad14', '#fadb14',
+    '#a0d911', '#52c41a', '#389e0d', '#13c2c2', '#08979c',
+    '#1677ff', '#0958d9', '#2f54eb', '#722ed1', '#9254de',
+    '#eb2f96', '#c41d7f', '#8c6d1f', '#795548', '#607d8b',
+]
+
+
+def random_category_color() -> str:
+    return random.choice(CATEGORY_COLOR_POOL)
+
+
 class Category(models.Model):
     """
     Board-level column shared by every MOB, so carry-over can follow it across months.
@@ -66,6 +81,11 @@ class Category(models.Model):
     board = models.ForeignKey(Board, on_delete=models.CASCADE, related_name='categories')
     name = models.CharField(max_length=100)
     order = models.PositiveIntegerField(default=0)
+    color = models.CharField(
+        max_length=7,
+        default=random_category_color,
+        help_text="Hex color '#rrggbb'; a random pool color when none is given"
+    )
     is_income = models.BooleanField(
         default=False,
         help_text="The board's income pool; its rows are real income, not allocations"

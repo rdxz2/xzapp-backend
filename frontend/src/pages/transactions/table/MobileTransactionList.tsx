@@ -142,11 +142,11 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
           placeholder="All categories"
           value={filteredCategory?.id}
           onChange={(id) => onCategoryFilterChange(id === undefined ? [] : [id])}
-          options={categories.map((c) => ({ label: c.name, value: c.id, isIncome: c.is_income }))}
-          optionRender={(option) => <CategoryLabel name={String(option.data.label)} isIncome={option.data.isIncome} />}
+          options={categories.map((c) => ({ label: c.name, value: c.id, category: c }))}
+          optionRender={(option) => <CategoryLabel category={option.data.category} />}
           labelRender={(option) =>
             filteredCategory && option.value === filteredCategory.id ? (
-              <CategoryLabel name={filteredCategory.name} isIncome={filteredCategory.is_income} />
+              <CategoryLabel category={filteredCategory} />
             ) : (
               option.label
             )
@@ -210,7 +210,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
-                      {row.tx.date} · <CategoryLabel name={row.category.name} isIncome={row.category.is_income} />
+                      {row.tx.date} · <CategoryLabel category={row.category} />
                     </Text>
                     <Text strong style={{ fontSize: 13, display: 'block', wordBreak: 'break-word' }}>
                       {row.tx.name}

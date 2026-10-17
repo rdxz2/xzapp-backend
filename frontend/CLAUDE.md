@@ -41,6 +41,7 @@ frontend/
     │   ├── apiError.ts         # firstFieldError(): first DRF validation message for given fields
     │   ├── transactionsLocation.ts # Monthly Transactions URL parse/build (`/transactions/<boardId>/<mob>`, legacy view and `/kanban/...` links) and per-device memory of the last board, month and mobile category filter (localStorage)
     │   ├── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
+    │   ├── categoryColors.ts   # CATEGORY_COLOR_POOL (20 colors, mirrors the backend pool) and randomCategoryColor()
     │   └── expenseShade.ts     # getExpenseShadeColor() (red4->red8) / getIncomeShadeColor() (green4->green8): grey below min, ramp from min to max
     └── pages/
         ├── MonthlyTransactions.tsx # Monthly Transactions page: toolbar, table of the month, board/category modals and handlers
@@ -49,8 +50,9 @@ frontend/
         └── transactions/
             ├── TransactionsToolbar.tsx # Control Panel: board selector, create/edit board, MOB navigator, amount mode switch, CSV import/export
             ├── TransactionTypeToggle.tsx # `Segmented` used by the add/edit forms: Expense/Allocate in spending categories, Deduction/Income in the income category; selected option filled with the error (negative) or success (positive) token
-            ├── CreateCategoryModal.tsx # Create category (name only) with Enter submit
-            ├── EditCategoryModal.tsx   # Rename category, or delete it from the current MOB onward (no delete for the income category)
+            ├── CreateCategoryModal.tsx # Create category (name and color) with Enter submit
+            ├── EditCategoryModal.tsx   # Rename or recolor a category, or delete it from the current MOB onward (no delete for the income category)
+            ├── CategoryColorField.tsx  # Color form item of both category modals: antd ColorPicker (hex, no alpha) with the pool as presets
             ├── CreateBoardModal.tsx    # Create board (name)
             ├── EditBoardModal.tsx      # Edit board name or delete board
             ├── MissingMobModal.tsx     # Prompt to initialize a non-current MOB
@@ -65,7 +67,7 @@ frontend/
                 ├── TransactionDrawer.tsx   # Mobile bottom drawer editing all fields of one transaction (Save button, back button closes it)
                 ├── TotalsBar.tsx           # Footer: Total, Starting, Income (allocated), Expenses, Remaining and its bar (percentages on hover)
                 ├── PaidBadge.tsx           # Paid badge of the table and mobile list
-                ├── CategoryLabel.tsx       # Category name; the income category gets a success-colored lock icon (Category cells, category filters, mobile rows)
+                ├── CategoryLabel.tsx       # Category name after a dot in the category's color; the income category also gets a success-colored lock icon (Category cells, category filters, mobile rows, Category Overview)
                 ├── useTransactionMutations.ts # Optimistic update/create/delete, one reload once no write is pending
                 ├── rows.ts                 # Row model (RowValues), type labels, ordering, filters, totals
                 └── useTableHeight.ts       # Height left for the grid down to the bottom of the viewport
@@ -80,8 +82,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | User Description / UI Element | File | Component / Section | Exact Details & Behavior |
 | :--- | :--- | :--- | :--- |
 | **Settings Page / Button** | `src/pages/Settings.tsx`, Settings button in the `src/App.tsx` sidebar profile section | `/settings` | Two cards, expense shading and income shading, each with its own min/max (max must exceed min) and live preview; auto-saves to the backend on blur/Enter when valid and changed (no Save button) |
-| **Create Category Modal** | `src/pages/transactions/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Name only (board-level category, unique per board); Enter-to-submit, confirmLoading; backend errors shown via `firstFieldError(['name'])` |
-| **Edit Category Modal** | `src/pages/transactions/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Rename, or delete from the selected MOB onward (Popconfirm explains rows from that MOB on are deleted); the income category has no delete button, only a lock note. Opened through `onEditCategory` (`MonthlyTransactions.tsx` -> `TableView`): "Edit category" in a row's right-click / long-press menu, and on mobile in the category filter dropdown while a category is selected |
+| **Create Category Modal** | `src/pages/transactions/CreateCategoryModal.tsx` | `<Modal title="Create Category">` | Name and color (`CategoryColorField`, preset to a random pool color each time the modal opens; board-level category, unique per board); Enter-to-submit, confirmLoading; backend errors shown via `firstFieldError(['name'])` |
+| **Edit Category Modal** | `src/pages/transactions/EditCategoryModal.tsx` | `<Modal title="Edit Category">` | Rename and recolor (`CategoryColorField`), or delete from the selected MOB onward (Popconfirm explains rows from that MOB on are deleted); the income category has no delete button, only a lock note. Opened through `onEditCategory` (`MonthlyTransactions.tsx` -> `TableView`): "Edit category" in a row's right-click / long-press menu, and on mobile in the category filter dropdown while a category is selected |
 | **Create Board Modal** | `src/pages/transactions/CreateBoardModal.tsx` | `<Modal title="Create New Board">` | Board name, Enter-to-submit, confirmLoading (the backend adds only the Income category) |
 | **Edit Board Modal** | `src/pages/transactions/EditBoardModal.tsx` | `<Modal title="Edit Board">` | Allows updating the board name or deleting the board with confirmation |
 | **Add Category Button** | `src/pages/transactions/table/CategoryOverview.tsx` (desktop), `src/pages/transactions/table/MobileTransactionList.tsx` (mobile) | Desktop: "+" in the category panel header; mobile: "Add category" button at the bottom of the category filter dropdown | Opens the Create Category modal for the board (`onAddCategory` from `MonthlyTransactions.tsx` through `TableView`); the new category then appears in the Category editor and filters |

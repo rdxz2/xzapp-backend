@@ -180,7 +180,7 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
           <HolderOutlined />
         </span>
         <Text strong ellipsis style={{ flex: 1, minWidth: 0 }} title={category.name}>
-          <CategoryLabel name={category.name} isIncome={isIncome} />
+          <CategoryLabel category={category} />
         </Text>
         <Button
           type="text"

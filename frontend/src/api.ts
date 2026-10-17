@@ -40,14 +40,14 @@ export const getBoardMobData = async (
   return res.data;
 };
 
-export const createCategory = async (data: { board: number; name: string }): Promise<Category> => {
+export const createCategory = async (data: { board: number; name: string; color: string }): Promise<Category> => {
   const res = await api.post('/categories/', data);
   return res.data;
 };
 
 export const updateCategory = async (
   id: number,
-  data: Partial<{ name: string; order: number }>
+  data: Partial<{ name: string; order: number; color: string }>
 ): Promise<Category> => {
   const res = await api.patch(`/categories/${id}/`, data);
   return res.data;

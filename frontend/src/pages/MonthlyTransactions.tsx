@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Layout, Typography, Spin, Grid } from 'antd';
 import type { Board, Category } from '../types';
 import { createBoard, updateBoard, deleteBoard, createCategory, updateCategory, deleteCategory } from '../api';
-import { EditCategoryModal } from './transactions/EditCategoryModal';
+import { EditCategoryModal, type CategoryFormValues } from './transactions/EditCategoryModal';
 import { CreateCategoryModal } from './transactions/CreateCategoryModal';
 import { CreateBoardModal } from './transactions/CreateBoardModal';
 import { EditBoardModal } from './transactions/EditBoardModal';
@@ -19,7 +19,6 @@ const { Text } = Typography;
 const { useBreakpoint } = Grid;
 
 type BoardFormValues = { name: string };
-type CategoryFormValues = { name: string };
 
 export interface MonthlyTransactionsProps {
   boards: Board[];
@@ -134,7 +133,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     const name = values.name.trim();
     try {
       setCreateCategorySubmitting(true);
-      await createCategory({ board: boardMobData.board.id, name });
+      await createCategory({ board: boardMobData.board.id, name, color: values.color });
       message.success(`Category "${name}" created!`);
       setIsCreateCatModalOpen(false);
       await reload();
@@ -153,7 +152,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     if (!name) return;
     try {
       setEditCategorySubmitting(true);
-      await updateCategory(editingCategory.id, { name });
+      await updateCategory(editingCategory.id, { name, color: values.color });
       message.success('Category updated');
     } catch (err: unknown) {
       console.error(err);

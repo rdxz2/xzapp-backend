@@ -196,7 +196,7 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
     case 'date':
       return values.date;
     case 'category':
-      return category ? <CategoryLabel name={category.name} isIncome={category.is_income} /> : placeholder('Category');
+      return category ? <CategoryLabel category={category} /> : placeholder('Category');
     case 'name':
       return values.name ? <Text strong>{values.name}</Text> : placeholder('Name');
     case 'amount': {
@@ -634,7 +634,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     sorter: true,
     sortOrder: sort?.field === col ? sort.order : null,
     ...(col === 'category' && {
-      filters: categories.map((c) => ({ text: <CategoryLabel name={c.name} isIncome={c.is_income} />, value: c.id })),
+      filters: categories.map((c) => ({ text: <CategoryLabel category={c} />, value: c.id })),
       filteredValue: filters.category,
     }),
     // Amount filters both the type (from the sign) and paid status

@@ -1,7 +1,10 @@
+import re
 from django.db.models import Max
 from decimal import Decimal
 from rest_framework import serializers
 from .models import Board, MOB, Category, Transaction, UserSettings
+
+HEX_COLOR = re.compile(r'#[0-9a-f]{6}')
 
 
 def signed_transaction_amount(amount, tx_type=None) -> Decimal:
@@ -61,13 +64,19 @@ class TransactionSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ['id', 'board', 'name', 'order', 'is_income', 'archived_from', 'created_at']
+        fields = ['id', 'board', 'name', 'order', 'color', 'is_income', 'archived_from', 'created_at']
         read_only_fields = ['id', 'is_income', 'archived_from', 'created_at']
 
     def validate_name(self, value):
         value = value.strip()
         if not value:
             raise serializers.ValidationError('Category name cannot be empty.')
+        return value
+
+    def validate_color(self, value):
+        value = value.strip().lower()
+        if not HEX_COLOR.fullmatch(value):
+            raise serializers.ValidationError('Color must be a hex color like #1677ff.')
         return value
 
     def validate(self, data):
@@ -97,6 +106,8 @@ class CategorySerializer(serializers.ModelSerializer):
         if restore:
             restore.name = validated_data['name']
             restore.archived_from = None
+            if 'color' in validated_data:
+                restore.color = validated_data['color']
             restore.order = self._next_order(restore.board)
             restore.save()
             return restore

@@ -148,6 +148,7 @@ def get_mob_data(
             'board': board.id,
             'name': category.name,
             'order': category.order,
+            'color': category.color,
             'is_income': category.is_income,
             'archived_from': category.archived_from,
             'carryover': carryovers.get(category.id, ZERO),

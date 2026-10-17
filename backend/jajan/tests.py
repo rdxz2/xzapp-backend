@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Board, MOB, Category, Transaction, UserSettings
+from .models import CATEGORY_COLOR_POOL, Board, MOB, Category, Transaction, UserSettings
 
 
 def dec(value) -> Decimal:
@@ -119,6 +119,36 @@ class CategoryTests(JajanTestCase):
 
         # Same name on another board is fine
         self.add_category(self.make_board("Other"), "Food")
+
+    def test_color_is_chosen_validated_and_kept_on_restore(self):
+        board_id = self.make_board(categories=())
+        res = self.client.post("/api/categories/", {"board": board_id, "name": "Food", "color": " #1677FF "}, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["color"], "#1677ff")
+
+        for bad in ("blue", "#12345", "#1234567", "1677ff", "#gggggg"):
+            bad_res = self.client.post("/api/categories/", {"board": board_id, "name": f"X{bad}", "color": bad}, format="json")
+            self.assertEqual(bad_res.status_code, 400, bad)
+            self.assertIn("color", bad_res.data)
+
+        recolor = self.client.patch(f"/api/categories/{res.data['id']}/", {"color": "#52c41a"}, format="json")
+        self.assertEqual(recolor.status_code, 200)
+        self.assertEqual(Category.objects.get(pk=res.data["id"]).color, "#52c41a")
+
+        # The month payload carries the color
+        self.assertEqual(self.category(self.mob_data(board_id, "2026-10"), "Food")["color"], "#52c41a")
+
+        # Re-creating an archived category restores it with the newly chosen color
+        Category.objects.filter(pk=res.data["id"]).update(archived_from="2026-10")
+        restored = self.client.post("/api/categories/", {"board": board_id, "name": "food", "color": "#eb2f96"}, format="json")
+        self.assertEqual(restored.status_code, 201, restored.data)
+        self.assertEqual(restored.data["id"], res.data["id"])
+        self.assertEqual(restored.data["color"], "#eb2f96")
+
+    def test_categories_without_a_color_get_a_pool_color(self):
+        board_id = self.make_board(categories=("Food",))
+        for category in Category.objects.filter(board_id=board_id):
+            self.assertIn(category.color, CATEGORY_COLOR_POOL)
 
     def test_income_category_cannot_be_deleted(self):
         board_id = self.make_board()
@@ -344,6 +374,9 @@ class CsvTests(JajanTestCase):
         self.assertEqual(self.category(oct_, "Income")["transactions"][0]["kind"], "income")
         # MOBs created by import do not copy the plan forward
         self.assertEqual(len(self.category(oct_, "Groceries")["transactions"]), 0)
+        # Categories created by the import get a color from the pool
+        for name in ("Groceries", "food"):
+            self.assertIn(Category.objects.get(board_id=board_id, name=name).color, CATEGORY_COLOR_POOL)
 
     def test_board_csv_import_with_mob_date(self):
         board_id = self.make_board()

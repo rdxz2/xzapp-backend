@@ -20,6 +20,7 @@ export interface Category {
   board: number;
   name: string;
   order: number;
+  color: string; // '#rrggbb'
   is_income: boolean;
   archived_from: string | null;
   carryover: string; // cumulative balance of earlier MOBs (paid and unpaid); can be negative

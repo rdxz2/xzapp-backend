@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
 import { Modal, Form, Input } from 'antd';
+import { randomCategoryColor } from '../../utils/categoryColors';
+import { CategoryColorField } from './CategoryColorField';
 import type { CategoryFormValues } from './EditCategoryModal';
 
 export interface CreateCategoryModalProps {
@@ -18,8 +20,10 @@ export const CreateCategoryModal: React.FC<CreateCategoryModalProps> = ({
   const [form] = Form.useForm();
 
   useEffect(() => {
+    // Each new category starts with a random pool color the user can change
     if (open) {
       form.resetFields();
+      form.setFieldsValue({ color: randomCategoryColor() });
     }
   }, [open, form]);
 
@@ -52,6 +56,8 @@ export const CreateCategoryModal: React.FC<CreateCategoryModalProps> = ({
         >
           <Input placeholder="e.g. Food, Groceries, Snacking, Bills" autoFocus />
         </Form.Item>
+
+        <CategoryColorField />
       </Form>
     </Modal>
   );

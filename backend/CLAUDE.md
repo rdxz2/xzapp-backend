@@ -62,6 +62,7 @@ backend/
   - `board`: ForeignKey to `Board` (`related_name='categories'`).
   - `name`: CharField (max 100); unique per board case-insensitively (`unique_category_name_per_board`, on `Lower('name')`).
   - `order`: PositiveIntegerField (board-wide display order).
+  - `color`: CharField `#rrggbb` (lowercase); defaults to `random_category_color()`, a random pick from `CATEGORY_COLOR_POOL` (20 colors, `jajan/models.py`, mirrored in `frontend/src/utils/categoryColors.ts`). Migration `0002_category_color` gives each existing category its own random pool color.
   - `is_income`: BooleanField; at most one per board (`unique_income_category_per_board`, partial unique constraint).
   - `archived_from`: `'YYYY-MM'` or null; hidden from that MOB onward unless the MOB has rows in it.
   - `created_at`: DateTimeField.
@@ -99,14 +100,14 @@ backend/
 | :--- | :--- | :--- | :--- | :--- |
 | `/api/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board (also creates its "Income" category; no spending category) | `BoardViewSet.perform_create` |
 | `/api/boards/{id}/` | `GET`, `PATCH`, `DELETE` | `BoardViewSet` | Retrieve, update board properties, or delete board | `BoardViewSet` |
-| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, visible categories with `carryover` and rows, paid/expected stats, `allocated`/`unallocated` | `services/mob_service.py:get_mob_data` |
+| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, visible categories (with `color`) with `carryover` and rows, paid/expected stats, `allocated`/`unallocated` | `services/mob_service.py:get_mob_data` |
 | `/api/boards/{id}/import_csv/` | `POST` | `BoardViewSet.import_csv` | Multipart CSV upload; parses transactions and auto-assigns MOB/category | `services/csv_service.py:import_board_csv` |
 | `/api/boards/{id}/export_csv/` | `GET` | `BoardViewSet.export_csv` | Downloads CSV export of all transactions across all categories/MOBs for board | `services/csv_service.py:export_board_csv` |
 | `/api/boards/insights/` | `GET` | `BoardViewSet.insights` | Multi-board and multi-MOB analytics (trends, cumulative daily pacing, category breakdown) | `services/insight_service.py:calculate_insights` |
 | `/api/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records (plain CRUD; the UI creates MOBs through `mob_data`) | `MOBViewSet` |
 | `/api/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve, update or delete a MOB | `MOBViewSet` |
-| `/api/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name }`); creating an archived name restores it | `CategorySerializer` |
-| `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename a category | `CategorySerializer` |
+| `/api/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name, color? }`, no color = random pool color); creating an archived name restores it (with the given color, if any) | `CategorySerializer` |
+| `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename or recolor a category (`name`, `color`) | `CategorySerializer` |
 | `/api/categories/{id}/?mob=YYYY-MM` | `DELETE` | `CategoryViewSet.destroy` | Delete its rows from that MOB onward and archive it (or delete it when no rows are left); 400 for the income category; without `mob` deletes the category and all its rows | `CategoryViewSet.destroy` |
 | `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV into a category; each row goes to the MOB of its `trx_date` | `services/csv_service.py:import_category_csv` |
 | `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide category ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
@@ -123,9 +124,9 @@ The rules themselves live in the root `CLAUDE.md` ("Core business rules"); this 
 1. **MOB creation (`services/mob_service.py`)**: `get_or_create_mob()` runs `ensure_income_category()` and, for a new MOB, `copy_plan_forward()` (previous MOB's positive rows as unpaid rows, same day clamped). `get_mob_data()` auto-creates the current MOB, or any MOB with `auto_create=true`, else returns `exists: False`. CSV imports call `get_or_create_mob(copy_plan=False)`.
 2. **Carry-over (`get_category_carryovers()`)**: per category id, cumulative over earlier MOBs, paid and unpaid; the income category's value is its rows minus all earlier allocations.
 3. **Stats (`get_mob_data()`)**: real money = income-category rows + negative rows of spending categories. Paid: `starting_balance`, `total_income`, `total_expenses`, `net_change`, `ending_balance`, `remaining_percentage`. All rows: `expected_starting_balance` (= sum of carry-overs), `expected_income`, `expected_expenses`, `expected_net_change`, `expected_ending_balance`, `expected_percentage`, plus `allocated` (this MOB's allocations) and `unallocated` (pool carry-over + expected income - allocated).
-4. **Validation (`serializers.py`)**: category names trimmed and unique per board (case-insensitive), categories cannot change board, transaction `mob` required and on the category's board. No budget or overspend checks.
+4. **Validation (`serializers.py`)**: category names trimmed and unique per board (case-insensitive), category `color` trimmed, lowercased and checked against `#rrggbb` (`HEX_COLOR`), categories cannot change board, transaction `mob` required and on the category's board. No budget or overspend checks.
 5. **Insights (`services/insight_service.py`)**: income = income-category rows, expenses = expense rows, budget = allocation rows (per board, per MOB, per category); allocations are excluded from weekly/daily/top-expense figures.
-6. **CSV (`services/csv_service.py`)**: columns `mob_date` (optional), `trx_date`, `category`, `name`, `amount`, `note`, `is_paid` (optional, default true). Categories matched case-insensitively by name on the board and created when missing; export writes the same columns.
+6. **CSV (`services/csv_service.py`)**: columns `mob_date` (optional), `trx_date`, `category`, `name`, `amount`, `note`, `is_paid` (optional, default true). Categories matched case-insensitively by name on the board and created when missing (with a random pool color); export writes the same columns.
 
 ## 6. Tests & Commands
 - Tests: single file `jajan/tests.py`; run one with `uv run python manage.py test jajan.tests.<Class>.<test>`. Tests use SQLite.
