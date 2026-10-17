@@ -11,17 +11,17 @@ from ..serializers import BoardSerializer, TransactionSerializer
 
 ZERO = Decimal('0.00')
 
-# Row filters by meaning (see Transaction.kind). Allocations only move money from the pool into a budgeted
-# (envelope or monthly) category; expenses are real money leaving the board (a flow category's straight from the
+# Row filters by meaning (see Transaction.kind). Allocations only move money from the pool into a funded
+# (rollover or budgeted) category; expenses are real money leaving the board (a flow category's straight from the
 # pool). Allocation rows of a flow category have no effect, so a category's balance survives a switch of its mode.
-# Envelopes carry their balance over; monthly and flow categories carry nothing, so only their expenses leave the
-# pool for good (a monthly category's leftover returns to it).
+# Rollover categories carry their balance over; budgeted and flow categories carry nothing, so only their expenses
+# leave the pool for good (a budgeted category's leftover returns to it).
 EXPENSES = Q(category__is_income=False, amount__lt=0)
 FLOW_EXPENSES = EXPENSES & Q(category__budget_mode=Category.FLOW)
-ALLOCATIONS = Q(category__is_income=False, category__budget_mode__in=Category.BUDGETED_MODES, amount__gt=0)
-ENVELOPE_ALLOCATIONS = ALLOCATIONS & Q(category__budget_mode=Category.ENVELOPE)
+ALLOCATIONS = Q(category__is_income=False, category__budget_mode__in=Category.FUNDED_MODES, amount__gt=0)
+ROLLOVER_ALLOCATIONS = ALLOCATIONS & Q(category__budget_mode=Category.ROLLOVER)
 REAL_MONEY = Q(category__is_income=True) | EXPENSES
-NO_CARRYOVER = Q(category__is_income=False, category__budget_mode__in=(Category.MONTHLY, Category.FLOW))
+NO_CARRYOVER = Q(category__is_income=False, category__budget_mode__in=(Category.BUDGETED, Category.FLOW))
 
 
 def _sum(qs: QuerySet) -> Decimal:
@@ -38,8 +38,8 @@ def ensure_income_category(board: Board) -> None:
 def copy_plan_forward(mob_obj: MOB) -> None:
     """
     Copies the previous MOB's plan into a new MOB as unpaid (planned) rows on the same day of month,
-    clamped to the month's length: income rows and allocations (positive rows of the income, envelope and
-    monthly categories) plus every recurring row (kept recurring). Other rows are not copied. Categories archived
+    clamped to the month's length: income rows and allocations (positive rows of the income, rollover and
+    budgeted categories) plus every recurring row (kept recurring). Other rows are not copied. Categories archived
     in the new MOB are skipped.
     """
     previous = (
@@ -82,9 +82,9 @@ def get_or_create_mob(board: Board, mob_str: str, copy_plan: bool = True) -> Tup
 def get_category_carryovers(board: Board, mob_str: str) -> Dict[int, Decimal]:
     """
     Cumulative carry-over per category id into `mob_str`, counting paid and unpaid rows of all earlier MOBs:
-    - envelope category: sum of its rows (allocations minus expenses, can be negative);
-    - monthly and flow categories: nothing (they reset every month);
-    - income category: sum of its rows minus every envelope allocation and every monthly or flow expense
+    - rollover category: sum of its rows (allocations minus expenses, can be negative);
+    - budgeted and flow categories: nothing (they reset every month);
+    - income category: sum of its rows minus every rollover allocation and every budgeted or flow expense
       (the unallocated pool).
     A category's budget mode applies to its whole history, so switching it moves its balance to or from the pool.
     """
@@ -93,7 +93,7 @@ def get_category_carryovers(board: Board, mob_str: str) -> Dict[int, Decimal]:
         row['category_id']: row['total']
         for row in prior.exclude(NO_CARRYOVER).values('category_id').annotate(total=Sum('amount'))
     }
-    pool_outflow = _sum(prior.filter(ENVELOPE_ALLOCATIONS)) - _sum(prior.filter(EXPENSES & NO_CARRYOVER))
+    pool_outflow = _sum(prior.filter(ROLLOVER_ALLOCATIONS)) - _sum(prior.filter(EXPENSES & NO_CARRYOVER))
     income_category = board.categories.filter(is_income=True).first()
     if income_category:
         carryovers[income_category.id] = carryovers.get(income_category.id, ZERO) - pool_outflow
@@ -175,7 +175,7 @@ def get_mob_data(
         })
 
     # Ledger chaining: real money is income-category rows plus expenses; allocations only move
-    # money between the pool and a budgeted category, so they never change the board balance.
+    # money between the pool and a funded category, so they never change the board balance.
     prior_txs = Transaction.objects.filter(mob__board=board, mob__mob_str__lt=mob_obj.mob_str)
     starting_balance = _sum(prior_txs.filter(REAL_MONEY, is_paid=True))
     expected_starting_balance = _sum(prior_txs.filter(REAL_MONEY))

@@ -16,9 +16,9 @@ export interface Transaction {
   updated_at: string;
 }
 
-// envelope: funded by allocations, its balance carries over; monthly: funded by allocations, resets every month
+// rollover: funded by allocations, its balance carries over; budgeted: funded by allocations, resets every month
 // (leftover or overspend goes back to the pool); flow: no budget, expenses come straight from the pool
-export type BudgetMode = 'envelope' | 'monthly' | 'flow';
+export type BudgetMode = 'rollover' | 'budgeted' | 'flow';
 
 // Board-level category (shared by every MOB) with its rows and carry-over for one MOB
 export interface Category {
@@ -30,7 +30,7 @@ export interface Category {
   is_income: boolean;
   budget_mode: BudgetMode; // ignored for the income category
   archived_from: string | null;
-  carryover: string; // cumulative balance of earlier MOBs (paid and unpaid); can be negative; always 0 for monthly and flow
+  carryover: string; // cumulative balance of earlier MOBs (paid and unpaid); can be negative; always 0 for budgeted and flow
   transactions: Transaction[];
 }
 
@@ -63,7 +63,7 @@ export interface BoardStats {
   expected_net_change: string;
   expected_ending_balance: string;
   expected_percentage: number;
-  allocated: string; // this MOB's allocations to envelope and monthly categories (paid and unpaid)
+  allocated: string; // this MOB's allocations to rollover and budgeted categories (paid and unpaid)
   flow_spent: string; // this MOB's expenses of flow categories as a positive number (paid and unpaid)
   unallocated: string; // income pool balance after this MOB's allocations and flow spending; negative = over-spent
 }

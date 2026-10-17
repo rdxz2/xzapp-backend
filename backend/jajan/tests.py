@@ -37,7 +37,7 @@ class JajanTestCase(TestCase):
     def category(self, data, name):
         return next(c for c in data["categories"] if c["name"] == name)
 
-    def add_category(self, board_id, name, budget_mode="envelope"):
+    def add_category(self, board_id, name, budget_mode="rollover"):
         res = self.client.post(
             "/api/categories/", {"board": board_id, "name": name, "budget_mode": budget_mode}, format="json",
         )
@@ -361,14 +361,14 @@ class LedgerTests(JajanTestCase):
         self.assertEqual(dec(self.category(oct_, "Income")["carryover"]), dec("6500000"))
         self.assertEqual(dec(oct_["stats"]["expected_starting_balance"]), dec("6500000"))
 
-    def test_monthly_category_resets_every_month(self):
-        snacks_id = self.add_category(self.board_id, "Snacks", budget_mode="monthly")
+    def test_budgeted_category_resets_every_month(self):
+        snacks_id = self.add_category(self.board_id, "Snacks", budget_mode="budgeted")
         sep = self.mob_data(self.board_id, "2026-09")
         self.post_tx(self.income_id, sep["mob_id"], "2026-09-25", "Salary", "10000000", "income")
         self.post_tx(snacks_id, sep["mob_id"], "2026-09-01", "Snack budget", "2000000", "income")
         self.post_tx(snacks_id, sep["mob_id"], "2026-09-05", "Coffee", "500000", "expense")
 
-        # Within the month the allocation is held back from the pool like an envelope's
+        # Within the month the allocation is held back from the pool like a rollover category's
         stats = self.mob_data(self.board_id, "2026-09")["stats"]
         self.assertEqual(dec(stats["allocated"]), dec("2000000"))
         self.assertEqual(dec(stats["unallocated"]), dec("8000000"))
@@ -555,15 +555,15 @@ class InsightsTests(JajanTestCase):
         summary = res.data["summary"]
         self.assertEqual(summary["total_expenses"], 4000000.0)
         self.assertEqual(summary["total_budget"], 2000000.0)
-        # Utilization only measures envelope spending against allocations
+        # Utilization only measures funded (rollover and budgeted) spending against allocations
         self.assertEqual(summary["budget_utilization_pct"], 50.0)
         home_row = next(c for c in res.data["category_breakdown"] if c["category_id"] == home_id)
         self.assertEqual((home_row["budget"], home_row["expenses"]), (0.0, 3000000.0))
 
-    def test_monthly_budget_counts_towards_utilization(self):
+    def test_budgeted_category_counts_towards_utilization(self):
         board_id = self.make_board(categories=())
         data = self.mob_data(board_id, "2026-10")
-        snacks_id = self.add_category(board_id, "Snacks", budget_mode="monthly")
+        snacks_id = self.add_category(board_id, "Snacks", budget_mode="budgeted")
         self.post_tx(snacks_id, data["mob_id"], "2026-10-01", "Budget", "1000000", "income")
         self.post_tx(snacks_id, data["mob_id"], "2026-10-05", "Coffee", "250000", "expense")
 

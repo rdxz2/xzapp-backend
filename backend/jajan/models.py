@@ -77,17 +77,17 @@ class Category(models.Model):
     Board-level column shared by every MOB, so carry-over can follow it across months.
     Exactly one category per board is the income pool (`is_income`); the others are spending
     categories in one of three budget modes (`budget_mode`, ignored for the income category):
-    - envelope: funded by allocation rows from the pool; its balance carries over month to month;
-    - monthly: funded by allocation rows like an envelope, but it resets every month: its leftover (or overspend)
-      goes back to the pool and it never carries anything over;
+    - rollover: funded by allocation rows from the pool; its balance carries over month to month;
+    - budgeted: funded by allocation rows like a rollover category, but it resets every month: its leftover (or
+      overspend) goes back to the pool and it never carries anything over;
     - flow: no budget; its expenses draw on the pool directly, it never carries anything over and its
       positive rows have no effect (record a refund as income instead).
     """
-    ENVELOPE = 'envelope'
-    MONTHLY = 'monthly'
+    ROLLOVER = 'rollover'
+    BUDGETED = 'budgeted'
     FLOW = 'flow'
-    BUDGET_MODES = [(ENVELOPE, 'Envelope'), (MONTHLY, 'Monthly'), (FLOW, 'Flow')]
-    BUDGETED_MODES = (ENVELOPE, MONTHLY)
+    BUDGET_MODES = [(ROLLOVER, 'Rollover'), (BUDGETED, 'Budgeted'), (FLOW, 'Flow')]
+    FUNDED_MODES = (ROLLOVER, BUDGETED)  # modes funded by allocation rows
 
     board = models.ForeignKey(Board, on_delete=models.CASCADE, related_name='categories')
     name = models.CharField(max_length=100)
@@ -106,7 +106,7 @@ class Category(models.Model):
         choices=BUDGET_MODES,
         default=FLOW,
         help_text=(
-            "envelope: funded by allocations, balance carries over; monthly: funded by allocations, resets every "
+            "rollover: funded by allocations, balance carries over; budgeted: funded by allocations, resets every "
             "month; flow: spends from the pool directly"
         )
     )
@@ -133,9 +133,9 @@ class Category(models.Model):
         return f"{self.board.name} - {self.name}"
 
     @property
-    def is_budgeted(self) -> bool:
-        """Spending category funded by allocations (envelope or monthly)"""
-        return not self.is_income and self.budget_mode in self.BUDGETED_MODES
+    def is_funded(self) -> bool:
+        """Spending category funded by allocations (rollover or budgeted)"""
+        return not self.is_income and self.budget_mode in self.FUNDED_MODES
 
     def is_visible_in(self, mob_str: str) -> bool:
         return not self.archived_from or mob_str < self.archived_from

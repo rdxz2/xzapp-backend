@@ -115,7 +115,7 @@ def calculate_insights(
     transactions = list(tx_qs)
 
     # Income = rows of the income category; expenses = negative rows of spending categories;
-    # budget = allocations (positive rows of envelope and monthly categories), which are not income.
+    # budget = allocations (positive rows of rollover and budgeted categories), which are not income.
     mob_trends_map = {}
     bucket_totals = {
         b.id: {
@@ -124,7 +124,7 @@ def calculate_insights(
             'income': Decimal('0.00'),
             'expenses': Decimal('0.00'),
             'budget': Decimal('0.00'),
-            'budgeted_expenses': Decimal('0.00'),  # what the budget (allocations) is measured against
+            'funded_expenses': Decimal('0.00'),  # what the budget (allocations) is measured against
         } for b in boards
     }
 
@@ -172,9 +172,9 @@ def calculate_insights(
             mob_trends_map[matched_mob]['expenses'] += abs_exp
             mob_bucket['expenses'] += abs_exp
             bucket_totals[b_id]['expenses'] += abs_exp
-            if tx.category.is_budgeted:
-                bucket_totals[b_id]['budgeted_expenses'] += abs_exp
-        elif tx.category.is_budgeted:
+            if tx.category.is_funded:
+                bucket_totals[b_id]['funded_expenses'] += abs_exp
+        elif tx.category.is_funded:
             mob_bucket['budget'] += amt
             bucket_totals[b_id]['budget'] += amt
 
@@ -194,7 +194,7 @@ def calculate_insights(
             category_totals[cat_key]['income'] += amt
         elif kind == 'expense':
             category_totals[cat_key]['expenses'] += abs(amt)
-        elif tx.category.is_budgeted:
+        elif tx.category.is_funded:
             category_totals[cat_key]['budget'] += amt
         category_totals[cat_key]['tx_count'] += 1
 
@@ -307,8 +307,8 @@ def calculate_insights(
     overall_net = overall_income - overall_expenses
     savings_rate = float((overall_net / overall_income) * 100) if overall_income > 0 else 0.0
     total_monthly_budget = sum((b['budget'] for b in bucket_totals.values()), Decimal('0.00'))
-    budgeted_expenses = sum((b['budgeted_expenses'] for b in bucket_totals.values()), Decimal('0.00'))
-    budget_util_pct = float((budgeted_expenses / total_monthly_budget) * 100) if total_monthly_budget > 0 else 0.0
+    funded_expenses = sum((b['funded_expenses'] for b in bucket_totals.values()), Decimal('0.00'))
+    budget_util_pct = float((funded_expenses / total_monthly_budget) * 100) if total_monthly_budget > 0 else 0.0
 
     top_txs = [tx for tx in transactions if tx.kind == 'expense']
     top_txs.sort(key=lambda x: x.amount)
@@ -364,7 +364,7 @@ def calculate_insights(
                 'income': float(b_info['income']),
                 'expenses': float(b_info['expenses']),
                 'budget': float(b_info['budget']),
-                'budget_utilization_pct': round(float((b_info['budgeted_expenses'] / b_info['budget']) * 100), 1) if b_info['budget'] > 0 else None,
+                'budget_utilization_pct': round(float((b_info['funded_expenses'] / b_info['budget']) * 100), 1) if b_info['budget'] > 0 else None,
             } for b_id, b_info in bucket_totals.items()
         ],
         'category_breakdown': [

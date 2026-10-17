@@ -10,7 +10,7 @@ export const BudgetModeField: React.FC = () => {
     <Form.Item name="budget_mode" label="Budget" extra={mode ? BUDGET_MODE_HELP[mode] : undefined}>
       <Radio.Group
         optionType="button"
-        options={(['envelope', 'monthly', 'flow'] as const).map((value) => ({ label: BUDGET_MODE_LABEL[value], value }))}
+        options={(['rollover', 'budgeted', 'flow'] as const).map((value) => ({ label: BUDGET_MODE_LABEL[value], value }))}
       />
     </Form.Item>
   );

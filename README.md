@@ -11,7 +11,7 @@ The goal is a tool to both **plan** (where income should go) and **track** (what
 
 ## Features
 - Boards with per-month ledgers (Month-Of-Book, `YYYY-MM`) and board-wide categories.
-- An income category (the month's income pool) feeding spending categories: envelopes (budgeted with allocations, leftovers carry over), monthly budgets (allocations that reset every month) or flow categories (unbudgeted, spending straight from the pool); everything, including the plan, is a transaction.
+- An income category (the month's income pool) feeding spending categories: rollover categories (funded with allocations, leftovers carry over), budgeted categories (a monthly budget that resets every month) or flow categories (unbudgeted, spending straight from the pool); everything, including the plan, is a transaction.
 - Paid (actual) vs. unpaid (planned) rows, cumulative carry-over per category, balances chained across months.
 - Each new month copies the previous month's income, allocations and recurring rows (installments, subscriptions) as planned rows.
 - Insights dashboard (trends, category breakdown, cycle burn).

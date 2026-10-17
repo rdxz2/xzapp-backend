@@ -4,16 +4,16 @@ import type { PaidAndAll } from './rows';
 /**
  * Balance of one category in the month on screen. Paid figures count paid rows only; `all` figures include
  * unpaid (planned) rows.
- * - Envelope category: funds = carry-over + this month's allocations; remaining = funds - expenses.
- * - Monthly category: the same with no carry-over (it resets every month; the backend sends 0).
+ * - Rollover category: funds = carry-over + this month's allocations; remaining = funds - expenses.
+ * - Budgeted category: the same with no carry-over (it resets every month; the backend sends 0).
  * - Flow category: no funds and no carry-over; only what was spent (it comes straight from the pool, and its
  *   allocation rows have no effect).
  * - Income category: the pool = carry-over + income; remaining (unallocated) = pool - this month's
- *   allocations to envelope and monthly categories - this month's flow spending.
+ *   allocations to rollover and budgeted categories - this month's flow spending.
  */
 export interface CategorySummary {
   carryover: number;
-  /** Envelope / monthly: this month's allocation rows. Income: this month's allocations of the whole board. Flow: 0. */
+  /** Rollover / budgeted: this month's allocation rows. Income: this month's allocations of the whole board. Flow: 0. */
   allocated: number;
   /** Income only: this month's flow spending of the whole board (positive) */
   flowSpent: PaidAndAll;
@@ -21,9 +21,9 @@ export interface CategorySummary {
   income: PaidAndAll;
   /** Expense rows as a positive number (spending categories only, 0 for income) */
   spent: PaidAndAll;
-  /** Envelope: funds. Income: the pool. Flow: 0. */
+  /** Rollover / budgeted: funds. Income: the pool. Flow: 0. */
   funds: number;
-  /** Envelope: remaining. Income: unallocated. Flow: 0. */
+  /** Rollover / budgeted: remaining. Income: unallocated. Flow: 0. */
   remaining: PaidAndAll;
   /** Remaining as a share of funds (0 when there are no funds), floored at 0 */
   remainingPct: PaidAndAll;
@@ -31,7 +31,7 @@ export interface CategorySummary {
   usedPct: number;
 }
 
-/** What left the pool this month across the board: allocations to envelope and monthly categories (all rows) and flow spending */
+/** What left the pool this month across the board: allocations to rollover and budgeted categories (all rows) and flow spending */
 export interface PoolOutflow {
   allocated: number;
   flowSpent: PaidAndAll;

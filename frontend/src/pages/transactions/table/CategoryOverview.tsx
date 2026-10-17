@@ -74,7 +74,7 @@ const Breakdown: React.FC<{ category: Category; summary: CategorySummary }> = ({
       ]
     : [
         {
-          label: category.budget_mode === 'monthly' ? 'Carry-over (resets monthly)' : 'Carry-over',
+          label: category.budget_mode === 'budgeted' ? 'Carry-over (resets monthly)' : 'Carry-over',
           value: summary.carryover,
         },
         { label: 'Allocated', value: summary.allocated },
@@ -126,7 +126,7 @@ interface CategoryRowProps {
 }
 
 /**
- * One category, sortable by its drag handle and selected by a click: name and edit button; Remaining (envelope) or
+ * One category, sortable by its drag handle and selected by a click: name and edit button; Remaining (rollover / budgeted) or
  * Unallocated (income) with its share of the funds and a progress bar; Spent (or Income) and the funds (or pool) with
  * a breakdown on hover. A flow category has no funds: it shows what it spent from the pool.
  */
@@ -147,7 +147,7 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
   const isIncome = category.is_income;
   const flow = isFlow(category);
 
-  // Envelope: colored by the remaining share of funds. Income: secondary text, red only when the pool is over-spent,
+  // Rollover / budgeted: colored by the remaining share of funds. Income: secondary text, red only when the pool is over-spent,
   // and a bar splitting the pool into used (allocated or spent by flow categories, green) and unallocated (grey).
   const color = isIncome
     ? summary.remaining.all > -0.01
@@ -217,14 +217,14 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
           </Text>
         </div>
       ) : (
-        <EnvelopeOrPoolFigures category={category} summary={summary} color={color} />
+        <FundedOrPoolFigures category={category} summary={summary} color={color} />
       )}
     </div>
   );
 };
 
 /** Remaining / Unallocated with its share, the bar, and Spent / Income with the funds (or pool) breakdown */
-const EnvelopeOrPoolFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
+const FundedOrPoolFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
   category,
   summary,
   color,

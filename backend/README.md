@@ -5,7 +5,7 @@ REST API backend for Jajan, a personal financial ledger tracking monthly income 
 ## Features
 - **Django 6.x + Django REST Framework** with Python 3.14 managed by `uv`.
 - **Month-Of-Book (MOB) engine**: Calendar Month-Of-Book tracking, automated monthly period generation, and copying the previous month's plan (income, allocation and recurring rows) forward.
-- **Income pool, allocations & carry-over**: Board-level categories (one income pool; envelope, monthly or flow budget mode), cumulative carry-over per envelope category, and ledger chaining across months.
+- **Income pool, allocations & carry-over**: Board-level categories (one income pool; rollover, budgeted or flow budget mode), cumulative carry-over per rollover category, and ledger chaining across months.
 - **Paid & Expected tracking**: Unsettled expense forecasting alongside reconciled cash balances.
 - **Insights & Analytics**: Pacing analytics, multi-board aggregation, category utilization, and weekly/monthly trends.
 - **CSV Data Exchange**: Bulk transaction import with automated MOB routing and export.
