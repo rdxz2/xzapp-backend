@@ -126,7 +126,8 @@ interface CategoryRowProps {
 }
 
 /**
- * One category, sortable by its drag handle and selected by a click: name and edit button; Remaining (rollover / budgeted) or
+ * One category, sortable by its drag handle and selected by a click: name and edit button. Rollover: one line each for
+ * Funds, Spent, Remaining and Remaining %, then the bar. Remaining (budgeted) or
  * Unallocated (income) with its share of the funds and a progress bar; Spent (or Income) and the funds (or pool) with
  * a breakdown on hover. A flow category has no funds: it shows what it spent from the pool.
  */
@@ -216,9 +217,60 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
             Spent: <PaidAll value={summary.spent} color={token.colorError} strong />
           </Text>
         </div>
+      ) : category.budget_mode === 'rollover' && !isIncome ? (
+        <RolloverFigures category={category} summary={summary} color={color} />
       ) : (
         <FundedOrPoolFigures category={category} summary={summary} color={color} />
       )}
+    </div>
+  );
+};
+
+/** One `<label>: <value>` line of the rollover figures, value right-aligned */
+const FigureLine: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
+    <Text type="secondary" style={{ fontSize: 12 }}>
+      {label}
+    </Text>
+    <span style={{ flexShrink: 0 }}>{children}</span>
+  </div>
+);
+
+/** Rollover: Funds (breakdown on hover), Spent, Remaining, Remaining % and the bar, top to bottom */
+const RolloverFigures: React.FC<{ category: Category; summary: CategorySummary; color: string }> = ({
+  category,
+  summary,
+  color,
+}) => {
+  const { token } = theme.useToken();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 20 }}>
+      <Popover content={<Breakdown category={category} summary={summary} />} placement="right">
+        <div style={{ cursor: 'help' }}>
+          <FigureLine label="Funds">
+            <HumanAmount value={summary.funds} strong style={{ fontSize: 12 }} />
+          </FigureLine>
+        </div>
+      </Popover>
+      <FigureLine label="Spent">
+        <PaidAll value={summary.spent} color={token.colorError} strong />
+      </FigureLine>
+      <FigureLine label="Remaining">
+        <PaidAll value={summary.remaining} color={color} strong />
+      </FigureLine>
+      <FigureLine label="Remaining %">
+        <Text style={{ fontSize: 12, fontWeight: 600, color }}>
+          {summary.remainingPct.paid}%
+          {differs(summary.remainingPct) && <span style={{ opacity: 0.5 }}> ({summary.remainingPct.all}%)</span>}
+        </Text>
+      </FigureLine>
+      <Progress
+        percent={Math.max(0, Math.min(100, summary.remainingPct.all))}
+        showInfo={false}
+        size="small"
+        strokeColor={color}
+        style={{ margin: 0 }}
+      />
     </div>
   );
 };
