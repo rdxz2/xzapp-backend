@@ -8,9 +8,9 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { App, Button, ConfigProvider, Dropdown, Table, Typography, theme } from 'antd';
+import { App, Button, ConfigProvider, Dropdown, Popover, Table, Typography, theme } from 'antd';
 import type { MenuProps, TableColumnsType, TableProps } from 'antd';
-import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import type { BoardMobData, Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
@@ -114,6 +114,17 @@ const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 // totals row is measured once rendered, since it wraps on narrow screens
 const HEADER_HEIGHT = 31;
 const DEFAULT_TOTALS_HEIGHT = 33;
+
+// Usage tips, listed by the help button next to "Add transaction"
+const TABLE_TIPS = [
+  'Click a cell or press Enter to edit it',
+  'A negative amount is an expense (or a deduction in the income category)',
+  'Enter or Tab saves, Esc cancels',
+  'Arrow keys move the selection',
+  'Space toggles paid',
+  'Delete clears a note, or deletes the row after asking',
+  'Right-click a row for more actions',
+];
 
 // How long a newly created row stays highlighted
 const HIGHLIGHT_DURATION_MS = 1000;
@@ -665,14 +676,24 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 12, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <Button type="dashed" icon={<PlusOutlined />} onClick={() => openDraft()}>
           Add transaction
         </Button>
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          Click a cell or press Enter to edit · negative amount = expense · Enter / Tab saves · Esc cancels · arrows move ·
-          Space toggles paid · Delete removes · right-click for more
-        </Text>
+        <Popover
+          trigger="click"
+          placement="bottomLeft"
+          title="How to use the table"
+          content={
+            <ol style={{ margin: 0, paddingLeft: 20 }}>
+              {TABLE_TIPS.map((tip) => (
+                <li key={tip}>{tip}</li>
+              ))}
+            </ol>
+          }
+        >
+          <Button type="text" icon={<QuestionCircleOutlined />} aria-label="How to use the table" />
+        </Popover>
       </div>
       <div ref={gridRef} tabIndex={0} onKeyDown={handleGridKeyDown} style={{ outline: 'none' }}>
         <GridContext.Provider value={gridContext}>
