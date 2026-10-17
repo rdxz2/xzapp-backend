@@ -16,6 +16,11 @@ const LAST_CATEGORY_KEY = 'kanban.lastCategoryByBoard';
 
 export const currentMob = () => dayjs().format('YYYY-MM');
 
+/** "October 2026" */
+export const monthLabel = (mob: string) => dayjs(`${mob}-01`).format('MMMM YYYY');
+
+export const nextMob = (mob: string) => dayjs(`${mob}-01`).add(1, 'month').format('YYYY-MM');
+
 export const transactionsPath = (boardId: number, mob: string) => `/transactions/${boardId}/${mob}`;
 
 export const isTransactionsPath = (path: string) => path === '/' || TRANSACTIONS_PATH.test(path) || LEGACY_PATH.test(path);

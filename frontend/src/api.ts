@@ -1,5 +1,15 @@
 import axios from 'axios';
-import type { Board, BoardMobData, BudgetMode, Category, Transaction, UserSettings } from './types';
+import type {
+  AttentionData,
+  Board,
+  BoardMobData,
+  BudgetMode,
+  Category,
+  NameSuggestion,
+  ResolveUnpaidAction,
+  Transaction,
+  UserSettings,
+} from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
@@ -151,6 +161,31 @@ export const moveTransactionDate = async (id: number, newDate: string): Promise<
 
 export const deleteTransaction = async (id: number): Promise<void> => {
   await api.delete(`/transactions/${id}/`);
+};
+
+export const getNameSuggestions = async (boardId: number): Promise<NameSuggestion[]> => {
+  const res = await api.get(`/boards/${boardId}/suggestions/`);
+  return res.data;
+};
+
+export const getAttention = async (): Promise<AttentionData> => {
+  const res = await api.get('/boards/attention/');
+  return res.data;
+};
+
+// Month-end review: marks the MOB's planned rows paid, deletes them or moves them into the next month
+export const resolveUnpaid = async (
+  mobId: number,
+  transactionIds: number[],
+  action: ResolveUnpaidAction
+): Promise<{ action: ResolveUnpaidAction; count: number; target_mob?: string }> => {
+  const res = await api.post(`/mobs/${mobId}/resolve_unpaid/`, { transaction_ids: transactionIds, action });
+  return res.data;
+};
+
+export const markMobReviewed = async (mobId: number, reviewed: boolean): Promise<{ reviewed_at: string | null }> => {
+  const res = await api.post(`/mobs/${mobId}/mark_reviewed/`, { reviewed });
+  return res.data;
 };
 
 export const getSettings = async (): Promise<UserSettings> => {

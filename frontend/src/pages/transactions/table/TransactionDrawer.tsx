@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Checkbox, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space } from 'antd';
+import { AutoComplete, Button, Checkbox, DatePicker, Drawer, Input, InputNumber, Popconfirm, Select, Space } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import type { Category } from '../../../types';
+import type { Category, NameSuggestion } from '../../../types';
 import { amountFormatter, amountParser, handleAmountKeyDown } from '../../../utils/formatters';
 import { TransactionTypeToggle } from '../TransactionTypeToggle';
 import { PaidBadge } from './PaidBadge';
 import { CategoryLabel, CategoryOptionLabel } from './CategoryLabel';
+import { NameSuggestionLabel } from './NameSuggestionLabel';
+import { matchSuggestions, suggestionFill } from './quickAdd';
 import { effectiveType, isDraftComplete, type CategoryOption, type RowValues } from './rows';
 
 // Marks the history entry pushed while the drawer is open
@@ -52,6 +54,8 @@ interface TransactionDrawerProps {
   categories: Category[];
   /** Categories a row can be created in or moved to */
   categoryOptions: CategoryOption[];
+  /** Names used on the board: autocomplete of the name field */
+  suggestions: NameSuggestion[];
   saving: boolean;
   onSave: (values: RowValues) => void;
   onDelete?: () => void;
@@ -66,6 +70,7 @@ export const TransactionDrawer: React.FC<TransactionDrawerProps> = ({
   isNew,
   categories,
   categoryOptions,
+  suggestions,
   saving,
   onSave,
   onDelete,
@@ -91,6 +96,7 @@ export const TransactionDrawer: React.FC<TransactionDrawerProps> = ({
           isNew={isNew}
           categories={categories}
           categoryOptions={categoryOptions}
+          suggestions={suggestions}
           saving={saving}
           onSave={onSave}
           onDelete={onDelete}
@@ -107,6 +113,7 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
   isNew,
   categories,
   categoryOptions,
+  suggestions,
   saving,
   onSave,
   onDelete,
@@ -114,11 +121,12 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
   onChange,
 }) => {
   const [form, setForm] = useState<RowValues>(initial);
-  const setField = <K extends keyof RowValues>(field: K, value: RowValues[K]) => {
-    const next = { ...form, [field]: value };
+  const setFields = (change: Partial<RowValues>) => {
+    const next = { ...form, ...change };
     setForm(next);
     onChange?.(next);
   };
+  const setField = <K extends keyof RowValues>(field: K, value: RowValues[K]) => setFields({ [field]: value });
   const category = categories.find((c) => c.id === form.categoryId) ?? null;
 
   return (
@@ -148,7 +156,20 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
             onChange={(id) => setField('categoryId', id)}
           />
         </div>
-        <Input placeholder="Name (e.g. Dairy Queen)" value={form.name} onChange={(e) => setField('name', e.target.value)} />
+        <AutoComplete
+          value={form.name}
+          options={matchSuggestions(form.name, suggestions).map((s) => ({
+            value: s.name,
+            label: <NameSuggestionLabel suggestion={s} categories={categoryOptions.map((o) => o.category)} />,
+          }))}
+          defaultActiveFirstOption={false}
+          onChange={(value: string) => setField('name', value)}
+          // A picked name fills in the category and amount when they are still empty
+          onSelect={(value: string) => setFields({ name: value, ...suggestionFill(value, form, suggestions, categoryOptions) })}
+          style={{ width: '100%' }}
+        >
+          <Input placeholder="Name (e.g. Dairy Queen)" />
+        </AutoComplete>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <TransactionTypeToggle
             value={effectiveType(form, category)}

@@ -100,6 +100,38 @@ def get_category_carryovers(board: Board, mob_str: str) -> Dict[int, Decimal]:
     return carryovers
 
 
+def get_pool_plan(board: Board, mob_obj: MOB, carryovers: Dict[int, Decimal]) -> Tuple[Decimal, Decimal, Decimal]:
+    """
+    Pool plan of a MOB (paid and unpaid rows): (allocated, flow_spent, unallocated), where allocated is this MOB's
+    rollover and budgeted allocations, flow_spent its flow expenses (positive) and unallocated the pool's balance
+    after both (pool carry-over + income - allocated - flow_spent; negative = over-allocated or over-spent).
+    """
+    period_txs = Transaction.objects.filter(mob=mob_obj)
+    allocated = _sum(period_txs.filter(ALLOCATIONS))
+    flow_spent = -_sum(period_txs.filter(FLOW_EXPENSES))
+    income = _sum(period_txs.filter(category__is_income=True))
+    income_category = board.categories.filter(is_income=True).first()
+    pool_carryover = carryovers.get(income_category.id, ZERO) if income_category else ZERO
+    return allocated, flow_spent, pool_carryover + income - allocated - flow_spent
+
+
+def get_funded_remaining(board: Board, mob_obj: MOB, carryovers: Dict[int, Decimal]) -> Dict[int, Decimal]:
+    """
+    Remaining balance (paid and unpaid rows) per funded category shown in the MOB: carry-over (rollover only) +
+    this MOB's allocations - its expenses. Negative = over budget.
+    """
+    totals = {
+        row['category_id']: row['total']
+        for row in Transaction.objects.filter(mob=mob_obj).values('category_id').annotate(total=Sum('amount'))
+    }
+    remaining = {}
+    for category in board.categories.filter(is_income=False, budget_mode__in=Category.FUNDED_MODES):
+        if not (category.is_visible_in(mob_obj.mob_str) or category.id in totals):
+            continue
+        remaining[category.id] = carryovers.get(category.id, ZERO) + totals.get(category.id, ZERO)
+    return remaining
+
+
 def get_mob_data(
     board: Board,
     mob: Optional[str] = None,
@@ -193,12 +225,7 @@ def get_mob_data(
     expected_net_change = expected_income + expected_expenses
     expected_ending_balance = expected_starting_balance + expected_net_change
 
-    # Pool plan (paid and unpaid): the pool's balance after this month's allocations and flow spending
-    allocated = _sum(period_txs.filter(ALLOCATIONS))
-    flow_spent = -_sum(period_txs.filter(FLOW_EXPENSES))
-    income_category = board.categories.filter(is_income=True).first()
-    pool_carryover = carryovers.get(income_category.id, ZERO) if income_category else ZERO
-    unallocated = pool_carryover + expected_income - allocated - flow_spent
+    allocated, flow_spent, unallocated = get_pool_plan(board, mob_obj, carryovers)
 
     total_funds = starting_balance + total_income
     remaining_pct = (ending_balance / total_funds) * Decimal('100.00') if total_funds > ZERO else ZERO
@@ -211,6 +238,7 @@ def get_mob_data(
         'mob': mob,
         'mob_id': mob_obj.id,
         'is_new_mob': created,
+        'reviewed_at': mob_obj.reviewed_at,
         'period': {
             'start_date': mob_obj.start_date.isoformat(),
             'end_date': mob_obj.end_date.isoformat(),

@@ -19,6 +19,10 @@ from .services import (
     import_category_csv,
     calculate_insights,
     ensure_income_category,
+    get_name_suggestions,
+    get_attention,
+    resolve_unpaid,
+    mark_reviewed,
 )
 
 
@@ -96,10 +100,49 @@ class BoardViewSet(viewsets.ModelViewSet):
             return Response(error, status=status_code)
         return Response(data, status=status_code)
 
+    @action(detail=True, methods=['get'])
+    def suggestions(self, request, pk=None):
+        """Names used on this board with their latest category and amount (autocomplete and quick add)."""
+        return Response(get_name_suggestions(self.get_object()))
+
+    @action(detail=False, methods=['get'])
+    def attention(self, request):
+        """
+        Needs-attention inbox: overdue and soon-due planned rows, over-budget categories, negative pools and
+        months to review. Optional `board_ids` (comma-separated); all boards when omitted.
+        """
+        raw = request.query_params.get('board_ids', '')
+        try:
+            board_ids = [int(i) for i in raw.split(',') if i.strip()]
+        except ValueError:
+            return Response({'error': 'board_ids must be comma-separated integers'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(get_attention(board_ids))
+
 
 class MOBViewSet(viewsets.ModelViewSet):
     queryset = MOB.objects.all()
     serializer_class = MOBSerializer
+
+    @action(detail=True, methods=['post'])
+    def resolve_unpaid(self, request, pk=None):
+        """
+        Month-end review: settles planned rows of this MOB.
+        Body: { "transaction_ids": [1, 2], "action": "pay" | "delete" | "move" }
+        """
+        data, error, status_code = resolve_unpaid(
+            self.get_object(), request.data.get('transaction_ids'), request.data.get('action'),
+        )
+        if error:
+            return Response(error, status=status_code)
+        return Response(data, status=status_code)
+
+    @action(detail=True, methods=['post'])
+    def mark_reviewed(self, request, pk=None):
+        """Marks the month reviewed or not reviewed again. Body: { "reviewed": true }"""
+        reviewed = request.data.get('reviewed', True)
+        if not isinstance(reviewed, bool):
+            return Response({'error': 'reviewed must be a boolean'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(MOBSerializer(mark_reviewed(self.get_object(), reviewed)).data)
 
 
 class CategoryViewSet(viewsets.ModelViewSet):

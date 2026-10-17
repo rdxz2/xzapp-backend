@@ -40,6 +40,11 @@ class MOB(models.Model):
     mob_str = models.CharField(max_length=7, help_text="Month string 'YYYY-MM' e.g. '2026-10'")
     start_date = models.DateField(db_index=True)
     end_date = models.DateField(db_index=True)
+    reviewed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the month was marked reviewed (month-end review); null while not reviewed"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

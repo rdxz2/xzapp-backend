@@ -11,6 +11,7 @@ import {
   Result,
   Drawer,
   Grid,
+  Badge,
   App as AntdApp,
   theme as antdTheme,
   message as antdStaticMessage,
@@ -24,10 +25,12 @@ import {
   MenuOutlined,
   SettingOutlined,
   LogoutOutlined,
+  AlertOutlined,
 } from '@ant-design/icons';
 import type { Board } from './types';
-import { getBoards } from './api';
+import { getAttention, getBoards } from './api';
 import { MonthlyTransactions } from './pages/MonthlyTransactions';
+import { Attention } from './pages/Attention';
 import { Dashboard } from './pages/Dashboard';
 import { Settings } from './pages/Settings';
 import { SettingsProvider } from './components/SettingsProvider';
@@ -50,7 +53,7 @@ const { Sider, Content, Header } = Layout;
 const { Title, Text } = Typography;
 const { useBreakpoint } = Grid;
 
-type Route = 'transactions' | 'dashboard' | 'settings';
+type Route = 'transactions' | 'attention' | 'dashboard' | 'settings';
 
 interface SidebarContentProps {
   isDarkMode: boolean;
@@ -58,6 +61,8 @@ interface SidebarContentProps {
   currentRoute: Route | 'not_found';
   onNavigate: (route: Route) => void;
   onCloseDrawer?: () => void;
+  /** Actionable items of the needs-attention inbox (badge on its menu item) */
+  attentionCount: number;
 }
 
 function SidebarContent({
@@ -66,6 +71,7 @@ function SidebarContent({
   currentRoute,
   onNavigate,
   onCloseDrawer,
+  attentionCount,
 }: SidebarContentProps) {
   return (
     <div
@@ -157,6 +163,16 @@ function SidebarContent({
               label: 'Monthly Transactions',
             },
             {
+              key: 'attention',
+              icon: <AlertOutlined />,
+              label: (
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  Needs attention
+                  <Badge count={attentionCount} size="small" overflowCount={99} />
+                </span>
+              ),
+            },
+            {
               key: 'dashboard',
               icon: <BarChartOutlined />,
               label: 'Dashboard',
@@ -238,6 +254,9 @@ function MainLayout({
     if (isTransactionsPath(path)) {
       return 'transactions';
     }
+    if (path === '/attention') {
+      return 'attention';
+    }
     if (path === '/dashboard') {
       return 'dashboard';
     }
@@ -304,6 +323,38 @@ function MainLayout({
     setSelectedMob(mob);
   }, []);
 
+  // Needs-attention count for the sidebar badge: fetched on every page change, when the window regains focus
+  // and after something was settled
+  const [attentionCount, setAttentionCount] = useState(0);
+  const [attentionRefresh, setAttentionRefresh] = useState(0);
+  const refreshAttention = useCallback(() => setAttentionRefresh((n) => n + 1), []);
+  useEffect(() => {
+    let ignore = false;
+    getAttention()
+      .then((data) => {
+        if (!ignore) setAttentionCount(data.count);
+      })
+      .catch((err: unknown) => console.error(err));
+    return () => {
+      ignore = true;
+    };
+  }, [currentRoute, attentionRefresh]);
+  useEffect(() => {
+    window.addEventListener('focus', refreshAttention);
+    return () => window.removeEventListener('focus', refreshAttention);
+  }, [refreshAttention]);
+
+  // Month opened from the needs-attention page; its review opens once it is on screen
+  const [reviewRequest, setReviewRequest] = useState<{ boardId: number; mob: string } | null>(null);
+  const clearReviewRequest = useCallback(() => setReviewRequest(null), []);
+  const openMonth = (boardId: number, mob: string, review = false) => {
+    setSelectedBoardId(boardId);
+    setSelectedMob(mob);
+    setReviewRequest(review ? { boardId, mob } : null);
+    window.history.pushState({}, '', transactionsPath(boardId, mob));
+    setCurrentRoute('transactions');
+  };
+
   const navigateTo = (route: Route) => {
     const targetPath =
       route === 'transactions' && activeBoardId
@@ -313,6 +364,7 @@ function MainLayout({
       window.history.pushState({}, '', targetPath);
     }
     setCurrentRoute(route);
+    setReviewRequest(null);
   };
 
   // Load Boards
@@ -372,6 +424,7 @@ function MainLayout({
           setIsDarkMode={setIsDarkMode}
           currentRoute={currentRoute}
           onNavigate={navigateTo}
+          attentionCount={attentionCount}
         />
       </Sider>
 
@@ -396,6 +449,7 @@ function MainLayout({
           currentRoute={currentRoute}
           onNavigate={navigateTo}
           onCloseDrawer={() => setMobileDrawerOpen(false)}
+          attentionCount={attentionCount}
         />
       </Drawer>
 
@@ -466,7 +520,14 @@ function MainLayout({
             setSelectedMob={setSelectedMob}
             replaceSelectedMob={replaceSelectedMob}
             onBoardsChange={loadBoards}
+            reviewRequest={reviewRequest}
+            onReviewRequestHandled={clearReviewRequest}
+            onAttentionChanged={refreshAttention}
           />
+        ) : currentRoute === 'attention' ? (
+          <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
+            <Attention onOpenMonth={openMonth} onChanged={refreshAttention} />
+          </Content>
         ) : currentRoute === 'dashboard' ? (
           <Content style={{ padding: isMobile ? 12 : 24, overflowY: 'auto', flex: 1 }}>
             <Dashboard

@@ -7,6 +7,7 @@ import { CategoryPane } from './CategoryPane';
 import { MobileTransactionList } from './MobileTransactionList';
 import { TransactionTable } from './TransactionTable';
 import { useTransactionMutations } from './useTransactionMutations';
+import { useNameSuggestions } from './useNameSuggestions';
 
 interface TableViewProps {
   boardMobData: BoardMobData;
@@ -36,6 +37,7 @@ export const TableView = React.memo<TableViewProps>(function TableView({
 }) {
   const mutations = useTransactionMutations(boardMobData, setBoardMobData, reload, message);
   const boardId = boardMobData.board.id;
+  const { suggestions, remember } = useNameSuggestions(boardId);
   const [selectedFilter, setSelectedFilter] = useState<number[]>(() => {
     const last = isMobile ? getLastCategoryId(boardId) : null;
     return last === null ? [] : [last];
@@ -94,6 +96,8 @@ export const TableView = React.memo<TableViewProps>(function TableView({
           onCategoryFilterChange={setCategoryFilter}
           onAddCategory={onAddCategory}
           onEditCategory={onEditCategory}
+          suggestions={suggestions}
+          onRowCreated={remember}
         />
       </div>
     );
@@ -107,6 +111,8 @@ export const TableView = React.memo<TableViewProps>(function TableView({
           mutations={mutations}
           categoryFilter={categoryFilter}
           onCategoryFilterChange={setCategoryFilter}
+          suggestions={suggestions}
+          onRowCreated={remember}
         />
       </div>
     </div>

@@ -7,6 +7,8 @@ import { CreateCategoryModal } from './transactions/CreateCategoryModal';
 import { CreateBoardModal } from './transactions/CreateBoardModal';
 import { EditBoardModal } from './transactions/EditBoardModal';
 import { MissingMobModal } from './transactions/MissingMobModal';
+import { MonthReviewBanner } from './transactions/MonthReviewBanner';
+import { MonthReviewModal } from './transactions/MonthReviewModal';
 import { TransactionsToolbar } from './transactions/TransactionsToolbar';
 import { useMobData } from './transactions/useMobData';
 import { TableView } from './transactions/table/TableView';
@@ -32,6 +34,11 @@ export interface MonthlyTransactionsProps {
   /** Changes the month without adding a browser history entry (redirect away from a month that was not created). */
   replaceSelectedMob: (mob: string) => void;
   onBoardsChange: () => Promise<void>;
+  /** Month whose review was asked for elsewhere (needs-attention page); opened once that month is on screen */
+  reviewRequest: { boardId: number; mob: string } | null;
+  onReviewRequestHandled: () => void;
+  /** A month was reviewed or its planned rows settled (refreshes the needs-attention count) */
+  onAttentionChanged: () => void;
 }
 
 /** Monthly Transactions page: toolbar and the selected month's transactions table. */
@@ -43,6 +50,9 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
   setSelectedMob,
   replaceSelectedMob,
   onBoardsChange,
+  reviewRequest,
+  onReviewRequestHandled,
+  onAttentionChanged,
 }) => {
   const message = useFeedback();
   const isMobile = useBreakpoint().md === false;
@@ -74,6 +84,21 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
 
   // Stable, since the table is memoized
   const openCreateCategoryModal = useCallback(() => setIsCreateCatModalOpen(true), []);
+
+  // Month-end review: opened from the banner, or asked for by the needs-attention page
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewRequested =
+    !!reviewRequest &&
+    boardMobData?.board.id === reviewRequest.boardId &&
+    boardMobData.mob === reviewRequest.mob;
+  const closeReview = () => {
+    setReviewOpen(false);
+    if (reviewRequest) onReviewRequestHandled();
+  };
+  const handleReviewChanged = async () => {
+    await reload();
+    onAttentionChanged();
+  };
 
   // Board handlers
   const handleCreateBoard = async (values: BoardFormValues) => {
@@ -219,16 +244,26 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
       );
     }
     return (
-      <TableView
-        key={`${boardMobData.board.id}:${boardMobData.mob}`}
-        boardMobData={boardMobData}
-        setBoardMobData={setBoardMobData}
-        reload={reload}
-        message={message}
-        isMobile={isMobile}
-        onAddCategory={openCreateCategoryModal}
-        onEditCategory={setEditingCategory}
-      />
+      <>
+        <MonthReviewBanner boardMobData={boardMobData} onOpen={() => setReviewOpen(true)} />
+        <TableView
+          key={`${boardMobData.board.id}:${boardMobData.mob}`}
+          boardMobData={boardMobData}
+          setBoardMobData={setBoardMobData}
+          reload={reload}
+          message={message}
+          isMobile={isMobile}
+          onAddCategory={openCreateCategoryModal}
+          onEditCategory={setEditingCategory}
+        />
+        <MonthReviewModal
+          open={reviewOpen || reviewRequested}
+          boardMobData={boardMobData}
+          message={message}
+          onClose={closeReview}
+          onChanged={handleReviewChanged}
+        />
+      </>
     );
   };
 

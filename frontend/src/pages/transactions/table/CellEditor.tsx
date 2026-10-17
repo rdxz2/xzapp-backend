@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { DatePicker, Input, InputNumber, Select } from 'antd';
+import { AutoComplete, DatePicker, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
-import type { Category } from '../../../types';
+import type { Category, NameSuggestion } from '../../../types';
 import { amountFormatter, handleAmountKeyDown, signedAmountParser } from '../../../utils/formatters';
 import { CategoryLabel, CategoryOptionLabel } from './CategoryLabel';
+import { NameSuggestionLabel } from './NameSuggestionLabel';
+import { matchSuggestions, suggestionFill } from './quickAdd';
 import { effectiveType, signedAmount, type CategoryOption, type ColKey, type RowValues } from './rows';
 
 /** Where the selection goes after an edit: Enter moves down, Tab right, Shift+Tab left */
@@ -15,6 +17,8 @@ interface CellEditorProps {
   category: Category | null;
   /** Categories a row can be moved to */
   categoryOptions: CategoryOption[];
+  /** Names used on the board: autocomplete of the name editor */
+  suggestions: NameSuggestion[];
   /** Called once: the changed field (null when unchanged, cancelled or invalid) and the selection move */
   onFinish: (change: Partial<RowValues> | null, move: Move) => void;
 }
@@ -26,7 +30,14 @@ const tabMove = (e: React.KeyboardEvent): Move => (e.shiftKey ? 'left' : 'right'
  * save when an option or date is picked, Tab leaves them unchanged and Esc or a click outside cancels.
  * Keystrokes only re-render the editor, not the table.
  */
-export const CellEditor: React.FC<CellEditorProps> = ({ col, values, category, categoryOptions, onFinish }) => {
+export const CellEditor: React.FC<CellEditorProps> = ({
+  col,
+  values,
+  category,
+  categoryOptions,
+  suggestions,
+  onFinish,
+}) => {
   const doneRef = useRef(false);
   const finish = (change: Partial<RowValues> | null, move: Move) => {
     if (doneRef.current) return;
@@ -53,6 +64,17 @@ export const CellEditor: React.FC<CellEditorProps> = ({ col, values, category, c
 
   switch (col) {
     case 'name':
+      return (
+        <NameEditor
+          initial={values.name}
+          categories={categoryOptions.map((o) => o.category)}
+          suggestions={suggestions}
+          // A known name fills in a new row's empty category and amount
+          fill={(name) => suggestionFill(name, values, suggestions, categoryOptions)}
+          onKeys={handleKeys}
+          onBlurCommit={(c) => finish(c, null)}
+        />
+      );
     case 'note':
       return <TextEditor col={col} initial={values[col]} onKeys={handleKeys} onBlurCommit={(c) => finish(c, null)} />;
     case 'amount':
@@ -132,6 +154,56 @@ const TextEditor: React.FC<{
       onBlur={() => onBlurCommit(commit())}
       onKeyDown={(e) => onKeys(e, commit, true)}
     />
+  );
+};
+
+/**
+ * Name editor with the board's names as autocomplete (arrow keys pick one; Enter on a picked name saves it). Like
+ * the text editor, an empty or unchanged name is not saved.
+ */
+const NameEditor: React.FC<{
+  initial: string;
+  categories: Category[];
+  suggestions: NameSuggestion[];
+  fill: (name: string) => Partial<RowValues>;
+  onKeys: KeyHandler;
+  onBlurCommit: (change: Partial<RowValues> | null) => void;
+}> = ({ initial, categories, suggestions, fill, onKeys, onBlurCommit }) => {
+  const [text, setText] = useState(initial);
+  // Picking with Enter updates the text in the same key event that saves it
+  const textRef = useRef(initial);
+  const update = (value: string) => {
+    textRef.current = value;
+    setText(value);
+  };
+  const commit = (): Partial<RowValues> | null => {
+    const trimmed = textRef.current.trim();
+    if (trimmed === initial.trim() || !trimmed) return null;
+    return { name: trimmed, ...fill(trimmed) };
+  };
+  const options = matchSuggestions(text, suggestions).map((s) => ({
+    value: s.name,
+    label: <NameSuggestionLabel suggestion={s} categories={categories} />,
+  }));
+  return (
+    <AutoComplete
+      value={text}
+      options={options}
+      defaultActiveFirstOption={false}
+      popupMatchSelectWidth={360}
+      onChange={(value: string) => update(value)}
+      onSelect={(value: string) => update(value)}
+      style={{ width: '100%' }}
+    >
+      <Input
+        size="small"
+        autoFocus
+        placeholder="Name"
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={() => onBlurCommit(commit())}
+        onKeyDown={(e) => onKeys(e, commit, true)}
+      />
+    </AutoComplete>
   );
 };
 

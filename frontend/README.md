@@ -11,6 +11,9 @@ Web client for Jajan, a personal financial ledger tracking monthly income and ex
   - Category Pane (side pane on desktop, collapsible section on mobile): every category with remaining funds, spent, carry-over breakdown, and the income pool's unallocated amount.
   - Category colors: pick one when creating or editing a category (CSV-imported categories get a random one); shown as a dot next to the category name.
   - Add transaction and Add category from the table (mobile: Add category at the bottom of the category filter).
+  - Quick add bar (`coffee 25k food`, Enter) and name autocomplete that fills in a known name's category and amount.
+  - Month-end review of a past month (banner above the table): plan vs. actual, settle unpaid rows, mark reviewed.
+- **Needs attention (`/attention`)**: inbox across boards with a sidebar badge (overdue and upcoming planned rows, over budget, negative pool, months to review).
   - Paid/unpaid settlement toggles with visual status feedback.
   - MOB period switcher with auto-generation and prompt confirmations.
   - Income category (the month's income pool) and spending categories: rollover categories funded by allocation rows (with carry-over), budgeted categories (a monthly budget that resets every month) or flow categories spending straight from the pool; rows can be marked recurring to copy them into next month.

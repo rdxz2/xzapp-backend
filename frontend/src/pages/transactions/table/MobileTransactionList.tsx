@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Button, Card, Divider, Dropdown, Empty, Select, Typography, theme } from 'antd';
 import type { MenuProps } from 'antd';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FolderAddOutlined, PlusOutlined, SyncOutlined } from '@ant-design/icons';
-import type { BoardMobData, Category } from '../../../types';
+import type { BoardMobData, Category, NameSuggestion } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
@@ -10,6 +10,7 @@ import { CategoryLabel } from './CategoryLabel';
 import { PaidBadge } from './PaidBadge';
 import { RecurringIcon } from './RecurringIcon';
 import { TransactionDrawer } from './TransactionDrawer';
+import { QuickAddBar } from './QuickAddBar';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
   compareLedger,
@@ -35,6 +36,10 @@ interface MobileTransactionListProps {
   onCategoryFilterChange: (categoryIds: number[]) => void;
   onAddCategory: () => void;
   onEditCategory: (category: Category) => void;
+  /** Names used on the board: the drawer's name autocomplete and the quick add bar */
+  suggestions: NameSuggestion[];
+  /** A row was created from these values (keeps the suggestions current) */
+  onRowCreated: (values: RowValues, category: Category | null) => void;
 }
 
 /**
@@ -50,6 +55,8 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
   onCategoryFilterChange,
   onAddCategory,
   onEditCategory,
+  suggestions,
+  onRowCreated,
 }) => {
   const { token } = theme.useToken();
   const { settings } = useSettings();
@@ -104,7 +111,10 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
       await mutations.updateRow(drawer.row, change, 'Transaction updated');
     } else {
       const id = await mutations.createRow(cleaned);
-      if (id !== null) draftBufferRef.current = null;
+      if (id !== null) {
+        draftBufferRef.current = null;
+        onRowCreated(cleaned, categories.find((c) => c.id === cleaned.categoryId) ?? null);
+      }
     }
     setSaving(false);
     setDrawer(null);
@@ -186,6 +196,19 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
           Add
         </Button>
       </div>
+      <QuickAddBar
+        categories={categories}
+        categoryOptions={categoryOptions}
+        suggestions={suggestions}
+        period={boardMobData.period}
+        fallbackCategoryId={draftCategoryId}
+        onCreate={async (values) => {
+          const id = await mutations.createRow(values);
+          if (id !== null) onRowCreated(values, categories.find((c) => c.id === values.categoryId) ?? null);
+          return id;
+        }}
+        isMobile
+      />
 
       <Card size="small" styles={{ body: { padding: 0 } }}>
         {rows.length === 0 ? (
@@ -246,6 +269,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
         isNew={!drawer?.row}
         categories={categories}
         categoryOptions={categoryOptions}
+        suggestions={suggestions}
         saving={saving}
         onSave={handleSave}
         onDelete={

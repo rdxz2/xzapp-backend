@@ -80,10 +80,62 @@ export interface BoardMobData {
   mob: string;
   mob_id: number;
   is_new_mob?: boolean;
+  reviewed_at?: string | null; // when the month was marked reviewed (month-end review); null while not reviewed
   period: MobPeriod;
   categories: Category[];
   stats: BoardStats;
 }
+
+// A name used on the board with its latest row's category and signed amount (autocomplete and quick add)
+export interface NameSuggestion {
+  name: string;
+  category: number;
+  amount: string;
+  count: number;
+  last_date: string;
+}
+
+// Planned (unpaid) row listed by the needs-attention inbox
+export interface AttentionRow {
+  id: number;
+  board_id: number;
+  board_name: string;
+  mob: string;
+  category_id: number;
+  category_name: string;
+  category_color: string;
+  category_is_income: boolean;
+  name: string;
+  amount: string;
+  date: string;
+  is_recurring: boolean;
+}
+
+export interface AttentionRows {
+  total: number; // every matching row; `items` holds the first 50
+  items: AttentionRow[];
+}
+
+export interface AttentionData {
+  today: string;
+  count: number; // actionable items: overdue rows, over-budget categories, negative pools, months to review
+  overdue: AttentionRows;
+  due_soon: AttentionRows;
+  over_budget: {
+    board_id: number;
+    board_name: string;
+    mob: string;
+    category_id: number;
+    category_name: string;
+    category_color: string;
+    budget_mode: BudgetMode;
+    remaining: string;
+  }[];
+  negative_pool: { board_id: number; board_name: string; mob: string; unallocated: string }[];
+  unreviewed: { board_id: number; board_name: string; mob: string; mob_id: number; unpaid_count: number }[];
+}
+
+export type ResolveUnpaidAction = 'pay' | 'delete' | 'move';
 
 export interface InsightsSummary {
   total_income: number;

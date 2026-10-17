@@ -19,7 +19,7 @@ import {
   QuestionCircleOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
-import type { BoardMobData, Category } from '../../../types';
+import type { BoardMobData, Category, NameSuggestion } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
@@ -28,6 +28,7 @@ import { CategoryLabel } from './CategoryLabel';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
 import { RecurringIcon } from './RecurringIcon';
+import { QuickAddBar } from './QuickAddBar';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
   COLUMN_KEYS,
@@ -179,6 +180,7 @@ type SelectionStore = ReturnType<typeof createSelectionStore>;
 interface GridContextValue {
   store: SelectionStore;
   getCategoryOptions: () => CategoryOption[];
+  getSuggestions: () => NameSuggestion[];
   finishEdit: (cell: Cell, change: Partial<RowValues> | null, move: Move) => void;
   /** Click on a row's paid badge: selects its amount cell and toggles paid */
   clickPaid: (key: RowKey) => void;
@@ -248,6 +250,7 @@ const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col })
       values={gridRow.values}
       category={gridRow.category}
       categoryOptions={grid.getCategoryOptions()}
+      suggestions={grid.getSuggestions()}
       onFinish={(change, move) => grid.finishEdit({ row: gridRow.key, col }, change, move)}
     />
   );
@@ -259,6 +262,10 @@ interface TransactionTableProps {
   /** Category filter, shared with the Category Pane */
   categoryFilter: number[];
   onCategoryFilterChange: (categoryIds: number[]) => void;
+  /** Names used on the board: the name editor's autocomplete and the quick add bar */
+  suggestions: NameSuggestion[];
+  /** A row was created from these values (keeps the suggestions current) */
+  onRowCreated: (values: RowValues, category: Category | null) => void;
 }
 
 /**
@@ -266,13 +273,16 @@ interface TransactionTableProps {
  * to edit it; each cell saves on its own. Arrow keys and Tab move the selection. Rows keep their place
  * while editing and are only re-sorted when a sort or filter changes (mount with a board/month `key`). With exactly
  * one category filtered, new rows start in that category. Rows can be multi-selected (checkboxes, Ctrl/Cmd-click,
- * Shift-click); the right-click menu of a selected row applies to every selected row.
+ * Shift-click); the right-click menu of a selected row applies to every selected row. The quick add bar above the
+ * grid creates a row from one line of text.
  */
 export const TransactionTable: React.FC<TransactionTableProps> = ({
   boardMobData,
   mutations,
   categoryFilter,
   onCategoryFilterChange,
+  suggestions,
+  onRowCreated,
 }) => {
   const { token } = theme.useToken();
   const { modal } = App.useApp();
@@ -386,12 +396,28 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     highlightTimerRef.current = setTimeout(() => setHighlightedIds([]), HIGHLIGHT_DURATION_MS);
   };
 
+  // With exactly one category filtered (and open for new rows), new rows start in it
+  const filtered = categoryFilter.length === 1 ? categoryFilter[0] : null;
+  const filteredDraftCategoryId = categoryOptions.some((o) => o.value === filtered) ? filtered : null;
+
+  const quickAdd = async (values: RowValues) => {
+    const id = await mutations.createRow(values);
+    if (id !== null) {
+      onRowCreated(values, categories.find((c) => c.id === values.categoryId) ?? null);
+      highlight([id]);
+    }
+    return id;
+  };
+
   const saveDraft = async () => {
     const values = draftRef.current;
     if (!values || !isDraftComplete(values)) return;
     setDraft(null);
     const id = await mutations.createRow(values);
-    if (id !== null) draftBufferRef.current = null;
+    if (id !== null) {
+      draftBufferRef.current = null;
+      onRowCreated(values, categories.find((c) => c.id === values.categoryId) ?? null);
+    }
     // Keep what was typed when creating failed
     if (id === null) {
       if (!draftRef.current) setDraft(values);
@@ -492,12 +518,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     }
     // Copying while a complete draft is open saves that draft first
     if (draftRef.current) void saveDraft();
-    // With exactly one category filtered (and open for new rows), the draft starts in it
-    const filtered = categoryFilter.length === 1 ? categoryFilter[0] : null;
-    const categoryId = categoryOptions.some((o) => o.value === filtered) ? filtered : null;
     const next = initial ?? {
       date: defaultDraftDate(boardMobData.period),
-      categoryId,
+      categoryId: filteredDraftCategoryId,
       name: '',
       type: null,
       amount: null,
@@ -750,14 +773,15 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   };
 
   // Stable context for the cells; calls go to the latest render's handlers
-  const latestRef = useRef({ finishEdit, clickPaid, categoryOptions });
+  const latestRef = useRef({ finishEdit, clickPaid, categoryOptions, suggestions });
   useLayoutEffect(() => {
-    latestRef.current = { finishEdit, clickPaid, categoryOptions };
+    latestRef.current = { finishEdit, clickPaid, categoryOptions, suggestions };
   });
   const gridContext = useMemo<GridContextValue>(
     () => ({
       store,
       getCategoryOptions: () => latestRef.current.categoryOptions,
+      getSuggestions: () => latestRef.current.suggestions,
       finishEdit: (cell, change, move) => latestRef.current.finishEdit(cell, change, move),
       clickPaid: (key) => latestRef.current.clickPaid(key),
     }),
@@ -835,6 +859,15 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
         >
           <Button type="text" icon={<QuestionCircleOutlined />} aria-label="How to use the table" />
         </Popover>
+        <QuickAddBar
+          categories={categories}
+          categoryOptions={categoryOptions}
+          suggestions={suggestions}
+          period={boardMobData.period}
+          fallbackCategoryId={filteredDraftCategoryId}
+          onCreate={quickAdd}
+          isMobile={false}
+        />
       </div>
       {menuAnchor && rowMenu && (
         <Dropdown key={menuAnchor.seq} menu={rowMenu} trigger={['contextMenu']} open={menuOpen} onOpenChange={setMenuOpen}>

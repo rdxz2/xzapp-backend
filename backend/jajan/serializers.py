@@ -120,8 +120,8 @@ class CategorySerializer(serializers.ModelSerializer):
 class MOBSerializer(serializers.ModelSerializer):
     class Meta:
         model = MOB
-        fields = ['id', 'board', 'mob_str', 'start_date', 'end_date', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'start_date', 'end_date', 'created_at', 'updated_at']
+        fields = ['id', 'board', 'mob_str', 'start_date', 'end_date', 'reviewed_at', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'start_date', 'end_date', 'reviewed_at', 'created_at', 'updated_at']
 
 
 class BoardSerializer(serializers.ModelSerializer):

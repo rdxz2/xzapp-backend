@@ -1,6 +1,6 @@
 # Jajan Project Guidelines
 
-Personal financial ledger: monthly income/expenses across customizable boards ("buckets"), a Monthly Transactions page (spreadsheet-style table of one month) plus an insights dashboard. Monorepo: `backend/` (Django API) and `frontend/` (React client). All code, UI labels and docs are in English.
+Personal financial ledger: monthly income/expenses across customizable boards ("buckets"), a Monthly Transactions page (spreadsheet-style table of one month), a needs-attention inbox plus an insights dashboard. Monorepo: `backend/` (Django API) and `frontend/` (React client). All code, UI labels and docs are in English.
 
 ## Product direction
 Jajan is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened. It is a personal project today and is intended to be released commercially later; until it serves customers, breaking changes to models, rules and data are acceptable.
@@ -38,6 +38,8 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for te
 6. **Carry-over** (cumulative, paid and unpaid rows, can be negative): rollover category = sum of its rows in all earlier MOBs (allocations - expenses); budgeted and flow categories = 0; income category = sum of its rows in earlier MOBs - all earlier rollover allocations - all earlier budgeted and flow expenses (the unallocated pool).
 7. **Ledger chaining**: real money = income-category rows + expenses of every spending category (allocations cancel out). MOB starting balance = real money of earlier MOBs, paid rows only; the expected starting balance counts all rows and equals the sum of all category carry-overs.
 8. **MOB creation**: the UI auto-creates the MOB containing today and prompts before creating any other period. A new MOB copies the previous MOB's plan as unpaid rows on the same day of month (clamped to the month length), skipping archived categories: income rows, rollover and budgeted allocations, and every row marked **recurring** (`is_recurring`, e.g. installments, subscriptions, insurance; the copy stays recurring). Other expenses are not copied. MOBs created by CSV import do not copy the plan.
+9. **Month-end review**: a MOB can be marked reviewed (`reviewed_at`) and reopened. Reviewing settles its unpaid rows: mark them paid, delete them, or move them into the next MOB (created with the plan copied forward when missing; same day of month, clamped, still unpaid). The UI only moves one-off rows (not recurring, income or allocations), since the next month's plan already has those. Reviewing never blocks editing.
+10. **Needs attention** (read only, across boards, never creates a MOB): unpaid rows dated before today (overdue), unpaid rows due in the next 7 days, funded categories with a negative remaining balance (paid and unpaid rows) in the current MOB, a negative unallocated pool in the current MOB, and the previous month when it exists and is not reviewed. Everything but the due-soon rows counts toward the sidebar badge.
 
 ## Conventions
 - Business logic lives in `backend/jajan/services/`; views stay thin.

@@ -8,6 +8,7 @@ from django.db.models import ProtectedError
 from django.test import TestCase
 from rest_framework.test import APIClient
 from .models import CATEGORY_COLOR_POOL, Board, MOB, Category, Transaction, UserSettings
+from .services import get_attention
 
 
 def dec(value) -> Decimal:
@@ -624,3 +625,127 @@ class UserSettingsApiTests(TestCase):
         res = self.client.patch("/api/settings/", {"income_shade_min": "-1"}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertIn("income_shade_min", res.data)
+
+
+class SuggestionTests(JajanTestCase):
+    def test_one_entry_per_name_with_latest_row_most_used_first(self):
+        board_id = self.make_board(categories=("Food", "Transport"))
+        data = self.mob_data(board_id, "2026-10")
+        food_id = self.category(data, "Food")["id"]
+        transport_id = self.category(data, "Transport")["id"]
+        mob_id = data["mob_id"]
+        self.post_tx(food_id, mob_id, "2026-10-01", "Coffee", "20000", "expense")
+        self.post_tx(food_id, mob_id, "2026-10-05", " coffee ", "25000", "expense")
+        self.post_tx(transport_id, mob_id, "2026-10-03", "Taxi", "50000", "expense")
+
+        res = self.client.get(f"/api/boards/{board_id}/suggestions/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([s["name"] for s in res.data], ["coffee", "Taxi"])
+        coffee = res.data[0]
+        self.assertEqual((coffee["category"], dec(coffee["amount"]), coffee["count"]), (food_id, dec("-25000"), 2))
+
+    def test_other_boards_are_not_suggested(self):
+        board_id = self.make_board()
+        other = self.mob_data(self.make_board("Other"), "2026-10")
+        self.post_tx(self.category(other, "Expenses")["id"], other["mob_id"], "2026-10-01", "Rent", "1", "expense")
+        self.assertEqual(self.client.get(f"/api/boards/{board_id}/suggestions/").data, [])
+
+
+class AttentionTests(JajanTestCase):
+    def setUp(self):
+        super().setUp()
+        self.board_id = self.make_board(categories=())
+        self.food_id = self.add_category(self.board_id, "Food", budget_mode="budgeted")
+        self.fun_id = self.add_category(self.board_id, "Fun", budget_mode="flow")
+        self.income_id = Category.objects.get(board_id=self.board_id, is_income=True).id
+
+    def attention(self, today):
+        return get_attention(today=today)
+
+    def test_overdue_and_due_soon_planned_rows(self):
+        mob_id = self.mob_data(self.board_id, "2026-10")["mob_id"]
+        self.post_tx(self.income_id, mob_id, "2026-10-01", "Salary", "1000", "income", is_paid=False)
+        self.post_tx(self.fun_id, mob_id, "2026-10-12", "Cinema", "100", "expense", is_paid=False)
+        self.post_tx(self.fun_id, mob_id, "2026-10-30", "Concert", "100", "expense", is_paid=False)
+        self.post_tx(self.fun_id, mob_id, "2026-10-02", "Paid snack", "10", "expense")
+
+        result = self.attention(date(2026, 10, 10))
+        self.assertEqual([r["name"] for r in result["overdue"]["items"]], ["Salary"])
+        self.assertEqual([r["name"] for r in result["due_soon"]["items"]], ["Cinema"])
+        self.assertEqual(result["overdue"]["items"][0]["category_name"], "Income")
+
+    def test_over_budget_and_negative_pool_in_current_month(self):
+        mob_id = self.mob_data(self.board_id, "2026-10")["mob_id"]
+        self.post_tx(self.income_id, mob_id, "2026-10-01", "Salary", "1000", "income")
+        self.post_tx(self.food_id, mob_id, "2026-10-01", "Food budget", "500", "income")
+        self.post_tx(self.food_id, mob_id, "2026-10-02", "Feast", "700", "expense")
+        self.post_tx(self.fun_id, mob_id, "2026-10-03", "Trip", "800", "expense")
+
+        result = self.attention(date(2026, 10, 10))
+        self.assertEqual([(c["category_name"], dec(c["remaining"])) for c in result["over_budget"]], [("Food", dec("-200"))])
+        self.assertEqual([dec(p["unallocated"]) for p in result["negative_pool"]], [dec("-300")])
+        self.assertEqual(result["count"], 2)
+
+    def test_previous_month_to_review_until_marked_reviewed(self):
+        sep = self.mob_data(self.board_id, "2026-09")
+        self.mob_data(self.board_id, "2026-10")
+        result = self.attention(date(2026, 10, 10))
+        self.assertEqual([m["mob"] for m in result["unreviewed"]], ["2026-09"])
+
+        res = self.client.post(f"/api/mobs/{sep['mob_id']}/mark_reviewed/", {"reviewed": True}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertIsNotNone(res.data["reviewed_at"])
+        self.assertEqual(self.attention(date(2026, 10, 10))["unreviewed"], [])
+        self.assertIsNotNone(self.mob_data(self.board_id, "2026-09")["reviewed_at"])
+
+        self.client.post(f"/api/mobs/{sep['mob_id']}/mark_reviewed/", {"reviewed": False}, format="json")
+        self.assertEqual(len(self.attention(date(2026, 10, 10))["unreviewed"]), 1)
+
+    def test_endpoint_reads_without_creating_months(self):
+        res = self.client.get("/api/boards/attention/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["count"], 0)
+        self.assertFalse(MOB.objects.filter(board_id=self.board_id).exists())
+        self.assertEqual(self.client.get("/api/boards/attention/?board_ids=x").status_code, 400)
+
+
+class ResolveUnpaidTests(JajanTestCase):
+    def setUp(self):
+        super().setUp()
+        self.board_id = self.make_board(categories=("Food",))
+        data = self.mob_data(self.board_id, "2026-01")
+        self.mob_id = data["mob_id"]
+        self.food_id = self.category(data, "Food")["id"]
+
+    def planned(self, name, day="2026-01-31"):
+        return self.post_tx(self.food_id, self.mob_id, day, name, "100", "expense", is_paid=False).data["id"]
+
+    def resolve(self, ids, action):
+        return self.client.post(
+            f"/api/mobs/{self.mob_id}/resolve_unpaid/", {"transaction_ids": ids, "action": action}, format="json",
+        )
+
+    def test_pay_and_delete(self):
+        pay_id, delete_id = self.planned("Groceries"), self.planned("Cancelled")
+        self.assertEqual(self.resolve([pay_id], "pay").data["count"], 1)
+        self.assertTrue(Transaction.objects.get(id=pay_id).is_paid)
+        self.assertEqual(self.resolve([delete_id], "delete").data["count"], 1)
+        self.assertFalse(Transaction.objects.filter(id=delete_id).exists())
+
+    def test_move_to_next_month_clamps_the_day(self):
+        tx_id = self.planned("Shoes")
+        res = self.resolve([tx_id], "move")
+        self.assertEqual((res.status_code, res.data["target_mob"]), (200, "2026-02"))
+        tx = Transaction.objects.get(id=tx_id)
+        self.assertEqual((tx.mob.mob_str, tx.date.isoformat(), tx.is_paid), ("2026-02", "2026-02-28", False))
+
+    def test_paid_rows_and_other_months_are_ignored(self):
+        paid_id = self.post_tx(self.food_id, self.mob_id, "2026-01-05", "Lunch", "10", "expense").data["id"]
+        other = self.mob_data(self.board_id, "2026-03")
+        other_id = self.post_tx(self.food_id, other["mob_id"], "2026-03-05", "x", "1", "expense", is_paid=False).data["id"]
+        self.assertEqual(self.resolve([paid_id, other_id], "delete").data["count"], 0)
+        self.assertEqual(Transaction.objects.filter(id__in=[paid_id, other_id]).count(), 2)
+
+    def test_invalid_payload(self):
+        self.assertEqual(self.resolve([1], "archive").status_code, 400)
+        self.assertEqual(self.resolve("1", "pay").status_code, 400)

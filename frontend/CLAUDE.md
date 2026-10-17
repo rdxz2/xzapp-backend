@@ -10,7 +10,7 @@ This guide outlines the frontend architecture, file structure, component hierarc
 - **Styling Paradigm**: Pure Ant Design standard components and Design Tokens via `theme.useToken()`. No raw CSS hacking; global styles in `src/index.css` configure base resets. Supports dark mode toggle via `antdTheme.darkAlgorithm`.
 - **Date Management**: Day.js (`dayjs`)
 - **HTTP Client**: Axios (`axios`)
-- **Navigation**: Monthly Transactions at `/transactions/<boardId>/<YYYY-MM>` (`/`, `/transactions`, any shorter form or a malformed month are replaced in history by the last viewed board and month, else the first board and the current month; an unknown board falls back to the first board; legacy `/transactions/<kanban|table>/<boardId>/<mob>` and `/kanban/<boardId>/<mob>` links are replaced by the same board and month), Insights Dashboard at `/dashboard`, Settings at `/settings` (Settings button in the sidebar profile section). Route and URL helpers live in `src/utils/transactionsLocation.ts`.
+- **Navigation**: Monthly Transactions at `/transactions/<boardId>/<YYYY-MM>` (`/`, `/transactions`, any shorter form or a malformed month are replaced in history by the last viewed board and month, else the first board and the current month; an unknown board falls back to the first board; legacy `/transactions/<kanban|table>/<boardId>/<mob>` and `/kanban/<boardId>/<mob>` links are replaced by the same board and month), Needs attention at `/attention`, Insights Dashboard at `/dashboard`, Settings at `/settings` (Settings button in the sidebar profile section). Route and URL helpers live in `src/utils/transactionsLocation.ts`.
 
 ---
 
@@ -39,13 +39,14 @@ frontend/
     ├── utils/
     │   ├── formatters.ts       # Amount formatting & InputNumber helpers (formatCurrency, formatWholeAmount, formatHumanAmount, amountFormatter/Parser, handleAmountKeyDown)
     │   ├── apiError.ts         # firstFieldError(): first DRF validation message for given fields
-    │   ├── transactionsLocation.ts # Monthly Transactions URL parse/build (`/transactions/<boardId>/<mob>`, legacy view and `/kanban/...` links) and per-device memory of the last board, month and mobile category filter (localStorage)
+    │   ├── transactionsLocation.ts # Monthly Transactions URL parse/build (`/transactions/<boardId>/<mob>`, legacy view and `/kanban/...` links), per-device memory of the last board, month and mobile category filter (localStorage), and month helpers (`currentMob`, `monthLabel`, `nextMob`)
     │   ├── statusColor.ts      # Red/yellow/green threshold color utility, hook & shading options
     │   ├── categoryColors.ts   # CATEGORY_COLOR_POOL (20 colors, mirrors the backend pool) and randomCategoryColor()
     │   ├── budgetModes.ts      # BUDGET_MODE_LABEL / BUDGET_MODE_HELP: name and explanation of each budget mode (category modals, mode badge)
     │   └── expenseShade.ts     # getExpenseShadeColor() (red4->red8) / getIncomeShadeColor() (green4->green8): grey below min, ramp from min to max
     └── pages/
-        ├── MonthlyTransactions.tsx # Monthly Transactions page: toolbar, table of the month, board/category modals and handlers
+        ├── MonthlyTransactions.tsx # Monthly Transactions page: toolbar, review banner, table of the month, board/category/review modals and handlers
+        ├── Attention.tsx       # Needs-attention inbox across boards (months to review, overdue and upcoming planned rows, over budget, negative pool)
         ├── Dashboard.tsx       # Analytics & insights dashboard (time scope, budget utilization, trends, breakdowns)
         ├── Settings.tsx        # Settings page: separate expense and income shading min/max, each with a live preview
         └── transactions/
@@ -58,13 +59,19 @@ frontend/
             ├── CreateBoardModal.tsx    # Create board (name)
             ├── EditBoardModal.tsx      # Edit board name or delete board
             ├── MissingMobModal.tsx     # Prompt to initialize a non-current MOB
+            ├── MonthReviewBanner.tsx   # Above the table of an ended month: "Review month" prompt, or the review date with "Open review"
+            ├── MonthReviewModal.tsx    # Month-end review: figures vs plan, plan vs actual per spending category, unpaid rows to settle, mark reviewed / reopen
             ├── useMobData.ts           # Fetch MOB payload, derived loading, reload(), missing-MOB prompt
             └── table/
                 ├── TableView.tsx           # CategoryPane left of TransactionTable (desktop) or above MobileTransactionList (mobile), shared useTransactionMutations
                 ├── CategoryPane.tsx        # Every category shown in the MOB with its balance; desktop side pane (collapsible), mobile collapsed section
                 ├── categorySummary.ts      # summarizePoolOutflow() (rollover and budgeted allocations + flow spending of the month, paid and expected), summarizeCategory(): carry-over, allocated, funds/pool, remaining/unallocated, spent/income, percentages (paid and expected; paid remaining counts paid allocations, income and expenses only), isFlow()
                 ├── TransactionTable.tsx    # Desktop spreadsheet grid: cell selection, row multi-selection, keyboard navigation, draft row, sort/filter, right-click menu (bulk on selected rows)
-                ├── CellEditor.tsx          # In-cell editors (text, signed amount, date, category) with Enter/Tab/Esc/blur handling
+                ├── CellEditor.tsx          # In-cell editors (name with autocomplete, note, signed amount, date, category) with Enter/Tab/Esc/blur handling
+                ├── QuickAddBar.tsx         # One-line quick add (`coffee 25k food`, Enter) with name autocomplete and a preview of the row
+                ├── quickAdd.ts             # parseQuickAdd() / parseAmountToken() (k, rb, m, jt, b suffixes), matchSuggestions(), suggestionFill()
+                ├── useNameSuggestions.ts   # Board's names (`/boards/{id}/suggestions/`) fetched per mount; `remember()` adds a created row's name locally
+                ├── NameSuggestionLabel.tsx # Autocomplete entry: name, latest category and amount
                 ├── MobileTransactionList.tsx # Mobile compact list with category filter, long-press menu and the edit drawer
                 ├── TransactionDrawer.tsx   # Mobile bottom drawer editing all fields of one transaction (Save button, back button closes it)
                 ├── PaidBadge.tsx           # Paid badge of the table and mobile list
@@ -100,7 +107,11 @@ When user asks to change or style specific parts of the UI, use this lookup:
 | **Expected vs Paid Stats Display** | `src/pages/transactions/table/CategoryPane.tsx` | Category figures | `<Paid> (<All>)`: the bracketed figure includes unpaid (planned) rows |
 | **MOB Period Navigator (Prev / Next Month)** | `src/pages/transactions/TransactionsToolbar.tsx` | `mobNavigator` (Control Panel) | `Space.Compact` stepper (Prev button, month DatePicker, Next button), then a separate "This month" button (disabled on the current month), all updating `selectedMob` |
 | **Missing MOB Creation Prompt** | `src/pages/transactions/MissingMobModal.tsx` | `<MissingMobModal>` | Prompt asking user to initialize a new period; the previous month's income, allocation and recurring rows are copied in as unpaid. Shown for any month that does not exist, including one typed into the URL. Cancel replaces the URL with the board's default month (last viewed month on this device, else the current month); if that is the missing month too, the board area shows "This month hasn't been created yet." |
-| **Sidebar (Sider)** | `src/App.tsx` | `<Sider>` | Navigation menu (Monthly Transactions vs Dashboard), Board list, Add Board button, Dark mode toggle |
+| **Quick Add Bar** | `src/pages/transactions/table/QuickAddBar.tsx`, parsing in `quickAdd.ts` | Desktop: right of the help button above the grid; mobile: under the category filter row | One line, Enter creates a paid row dated like a new draft (`defaultDraftDate`): the last amount word (`25k`, `1.5jt`, `+8jt`, `150,000`) is the amount, the last words naming a selectable category (case-insensitive, up to 3 words, or `#prefix`) the category, the rest the name. A known name fills in a missing category and amount from its latest row; otherwise the category falls back to the single filtered one. No sign: expense in a spending category, income in the income category; `+` allocation/income, `-` expense/deduction. Typing a name (before an amount) lists known names (`matchSuggestions`); picking one sets the name. A preview line shows the row or what is missing; Esc clears; the created row blinks (desktop) |
+| **Name Autocomplete** | `src/pages/transactions/table/CellEditor.tsx` (`NameEditor`), `TransactionDrawer.tsx` | Name cell editor (desktop) and the drawer's name field (mobile) | Lists the board's names (from `useNameSuggestions` in `TableView`) with their latest category and amount (`NameSuggestionLabel`); arrow keys pick one. On a new row a known name also fills in the empty category and amount (`suggestionFill`); existing rows only change their name |
+| **Month Review** | `src/pages/transactions/MonthReviewBanner.tsx`, `MonthReviewModal.tsx` | Banner above the table of an ended month; modal opened from it or from the needs-attention page | Banner: unreviewed month: info Alert with the number of unpaid rows and "Review month"; reviewed: "Reviewed on <date> · Open review". Modal: Income / Expenses / Net (paid with planned below) and Unallocated; biggest overspend Alert (or "Every budgeted category stayed within its funds."); plan vs actual table (Budget, Spent `<paid> (<all>)`, Left; over-budget first; flow categories have no budget); unpaid rows table (all selected by default) with Mark N paid, Move N to <next month> (one-off rows only) and Delete (Popconfirm), via `resolveUnpaid`; footer Mark as reviewed / Later, or Reopen / Close once reviewed (`markMobReviewed`) |
+| **Needs Attention Page / Menu Item** | `src/pages/Attention.tsx`, menu item in `src/App.tsx` | `/attention`; sidebar "Needs attention" with a `Badge` of `count` | Sections (hidden when empty): Months to review (Review opens the month and its review modal), Planned rows past their date (Mark paid per row, Mark all paid, Open), Over budget this month, Unallocated below zero, Coming up in the next 7 days; "All caught up" when nothing is listed; Refresh button |
+| **Sidebar (Sider)** | `src/App.tsx` | `<Sider>` | Navigation menu (Monthly Transactions, Needs attention with a count badge, Dashboard), Board list, Add Board button, Dark mode toggle |
 | **Sidebar Profile Section** | `src/App.tsx` | Bottom of `SidebarContent` | Avatar, user name and plan on top; below them one row of two equal-width (50:50) borderless (`variant="text"`) icon-only buttons with tooltips: Settings gear (left, primary color when on `/settings`) and Sign out (right, disabled, tooltip "Sign out (coming soon)") |
 | **Dashboard Page** | `src/pages/Dashboard.tsx` | `<Dashboard>` | Multi-board selector, single MOB / range scope picker, summary cards, trend charts (Column, Pie, Line), category table with Allocated (allocation rows) vs expenses |
 | **CSV Import & Export Buttons** | `src/pages/transactions/TransactionsToolbar.tsx` | Control Panel right side (desktop) / "..." menu (mobile) | Import, sample CSV download (`SAMPLE_CSV`, with `is_paid` and an Income row), export via `importBoardCsv` / `exportBoardCsv` |
@@ -119,7 +130,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 ## 5. State & Data Flow Summary
 
 1. **Root State (`src/App.tsx`)**:
-   - `currentRoute`: Active page (`'transactions'`, `'dashboard'` or `'settings'`), synchronized with browser history (`pushState` / `popstate`).
+   - `currentRoute`: Active page (`'transactions'`, `'attention'`, `'dashboard'` or `'settings'`), synchronized with browser history (`pushState` / `popstate`).
+   - `attentionCount` (sidebar badge): `getAttention()` re-fetched on every route change, on window focus and after `refreshAttention()` (called by the needs-attention page and the month review). `openMonth(boardId, mob, review)` (needs-attention page) selects the board and month, pushes its URL and, with `review`, sets `reviewRequest`, which `MonthlyTransactions` turns into an open review modal once that month is loaded; closing it or navigating clears the request.
    - `boards`, `selectedBoardId`, `selectedMob` (`'YYYY-MM'`), `isDarkMode` (antd `darkAlgorithm`). `activeBoardId` (the selected board if it exists, else the first) is what Monthly Transactions and Dashboard receive. On the transactions route an effect keeps the URL at `/transactions/<activeBoardId>/<selectedMob>`: user navigation pushes a history entry, while incomplete/invalid URLs and `replaceSelectedMob` (missing-month redirect) replace it; back/forward restores board and month from the URL.
    - Last viewed board and month (`kanban.lastBoardId`, `kanban.lastMobByBoard`; key names predate the rename) are saved by `useMobData` only when a month loads and exists; they seed the initial selection when the URL names none. On mobile, `TableView` also saves the category filter per board (`kanban.lastCategoryByBoard`) and starts from it.
    - `SettingsProvider` wraps the layout; read settings anywhere with `useSettings()` (backed by `/api/settings/`; defaults 0 / 1,000,000 for both expense and income shading are used until it loads).
@@ -127,7 +139,8 @@ When user asks to change or style specific parts of the UI, use this lookup:
 
 2. **Monthly Transactions (`src/pages/MonthlyTransactions.tsx` + `pages/transactions/` hooks)**:
    - `useMobData`: `boardMobData` (board, period, visible categories with `carryover` and transactions, stats), derived `loading`, `reload()` after every mutation (stable across month changes, it fetches the latest selection), missing-MOB prompt.
-   - Board/category modal state and handlers live in `MonthlyTransactions.tsx`.
+   - Board/category modal state and handlers live in `MonthlyTransactions.tsx`, as does the review modal's open state.
+   - `TableView` loads the board's name suggestions (`useNameSuggestions`) and passes them to the grid and the mobile list (quick add bar, name editor, drawer); rows created there are added to the list right away.
    - Table (`table/TableView.tsx`, mounted with a `board:mob` key so sort, filters and drafts reset per month, and memoized with stable props so a month switch does not re-render the outgoing month while the next one loads): `TableView` owns the category filter shared by the Category Pane, the grid and the mobile list (ids of deleted categories are dropped); the grid's type and paid filters stay local, and a category filter set from the pane re-orders the grid like a header filter change. `useTransactionMutations` applies each write to `boardMobData` at once (`setBoardMobData`), then calls `reload()` when no other write is pending, which also reverts a refused change. `TransactionTable` keeps the selected cell and edit mode in a small external store, not React state: moving the selection paints the outline directly on the cell (`data-cell` attribute) and only the cell entering or leaving edit mode re-renders (`GridCell` via `useSyncExternalStore`), so the table itself re-renders only on data, draft, sort or filter changes. The right-click menu is a single `Dropdown` anchored at the pointer (opened from the grid's `onContextMenu` on a data row), not one per row. The draft row and frozen row order are local state; editors hold their own value, so typing re-renders only the editor. The grid is denser than antd's small size (`cellPaddingBlockSM: 4` through a `ConfigProvider` token).
 
 3. **Dashboard State (`src/pages/Dashboard.tsx`)**:
