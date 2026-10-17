@@ -29,6 +29,9 @@ type DrawerState = { row: TableRow | null; initial: RowValues } | null;
 interface MobileTransactionListProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
+  /** Category filter, shared with the category overview; the list's own filter picks one category */
+  categoryFilter: number[];
+  onCategoryFilterChange: (categoryIds: number[]) => void;
   onAddCategory: () => void;
   onEditCategory: (category: Category) => void;
 }
@@ -37,18 +40,19 @@ interface MobileTransactionListProps {
  * Mobile table view: compact list in ledger order (date, name, amount, paid) with a category filter and totals.
  * The filter's dropdown ends with "Add category" (and "Edit category" while one is selected).
  * Tapping a row opens the edit drawer; long press opens the row menu (Mark as Paid/Unpaid, Copy, Delete).
- * Mount with a board/month `key` so the filter resets.
+ * New rows start in the filtered category when exactly one is filtered.
  */
 export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
   boardMobData,
   mutations,
+  categoryFilter,
+  onCategoryFilterChange,
   onAddCategory,
   onEditCategory,
 }) => {
   const { token } = theme.useToken();
   const { settings } = useSettings();
   const categories = boardMobData.categories;
-  const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [saving, setSaving] = useState(false);
@@ -56,21 +60,25 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
   const rows = useMemo(
     () =>
       flattenRows(boardMobData)
-        .filter((r) => categoryFilter === null || r.category.id === categoryFilter)
+        .filter((r) => categoryFilter.length === 0 || categoryFilter.includes(r.category.id))
         .sort(compareLedger),
     [boardMobData, categoryFilter],
   );
-  const filteredCategory = categories.find((c) => c.id === categoryFilter);
+  const filteredCategory = categoryFilter.length === 1 ? categories.find((c) => c.id === categoryFilter[0]) : undefined;
   const categoryOptions = categories
     .filter((c) => isSelectableCategory(c, boardMobData.mob))
     .map((c) => ({ label: c.name, value: c.id }));
+
+  // Exactly one filtered category open for new rows: new rows start in it
+  const draftCategoryId =
+    filteredCategory && categoryOptions.some((o) => o.value === filteredCategory.id) ? filteredCategory.id : null;
 
   const openNew = (initial?: RowValues) =>
     setDrawer({
       row: null,
       initial: initial ?? {
         date: defaultDraftDate(boardMobData.period),
-        categoryId: categoryFilter,
+        categoryId: draftCategoryId,
         name: '',
         type: null,
         amount: null,
@@ -126,8 +134,8 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
           style={{ flex: 1, minWidth: 0 }}
           allowClear
           placeholder="All categories"
-          value={categoryFilter ?? undefined}
-          onChange={(id) => setCategoryFilter(id ?? null)}
+          value={filteredCategory?.id}
+          onChange={(id) => onCategoryFilterChange(id === undefined ? [] : [id])}
           options={categories.map((c) => ({ label: c.name, value: c.id, isIncome: c.is_income }))}
           optionRender={(option) => <CategoryLabel name={String(option.data.label)} isIncome={option.data.isIncome} />}
           labelRender={(option) =>

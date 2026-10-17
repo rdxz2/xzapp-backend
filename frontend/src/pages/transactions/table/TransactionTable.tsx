@@ -237,17 +237,23 @@ const GridCell: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col })
 interface TransactionTableProps {
   boardMobData: BoardMobData;
   mutations: TransactionMutations;
+  /** Category filter, shared with the category overview */
+  categoryFilter: number[];
+  onCategoryFilterChange: (categoryIds: number[]) => void;
   onEditCategory: (category: Category) => void;
 }
 
 /**
  * Desktop table view: one spreadsheet-like grid of the month's transactions. Click a cell (or press Enter)
  * to edit it; each cell saves on its own. Arrow keys and Tab move the selection. Rows keep their place
- * while editing and are only re-sorted when a sort or filter changes (mount with a board/month `key`).
+ * while editing and are only re-sorted when a sort or filter changes (mount with a board/month `key`). With exactly
+ * one category filtered, new rows start in that category.
  */
 export const TransactionTable: React.FC<TransactionTableProps> = ({
   boardMobData,
   mutations,
+  categoryFilter,
+  onCategoryFilterChange,
   onEditCategory,
 }) => {
   const { token } = theme.useToken();
@@ -265,12 +271,23 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   );
 
   // Sort, filters and the row order they produced. Rows created later (not `known`) are listed on top.
+  // The category filter comes from the parent; the type and paid filters are local.
   const [sort, setSort] = useState<SortState>(null);
-  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [localFilters, setLocalFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const filters: FilterState = { ...localFilters, category: categoryFilter };
   const [order, setOrder] = useState(() => ({
-    ids: orderRows(rows, null, EMPTY_FILTERS, categories),
+    ids: orderRows(rows, null, filters, categories),
     known: new Set(rows.map((r) => r.key)),
   }));
+  const reorder = (nextSort: SortState, nextFilters: FilterState) =>
+    setOrder({ ids: orderRows(rows, nextSort, nextFilters, categories), known: new Set(rows.map((r) => r.key)) });
+
+  // A category filter set from outside (the category overview) re-orders the rows like a header filter change
+  const [orderedCategoryFilter, setOrderedCategoryFilter] = useState(categoryFilter);
+  if (orderedCategoryFilter !== categoryFilter) {
+    setOrderedCategoryFilter(categoryFilter);
+    reorder(sort, filters);
+  }
 
   const visibleRows = useMemo(() => {
     const created = rows
@@ -410,23 +427,25 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const openDraft = (initial?: RowValues) => {
     if (!initial && draftRef.current) {
-      select({ row: 'draft', col: 'category' }, true);
+      select({ row: 'draft', col: draftRef.current.categoryId === null ? 'category' : 'name' }, true);
       return;
     }
     // Copying while a complete draft is open saves that draft first
     if (draftRef.current) void saveDraft();
-    setDraft(
-      initial ?? {
-        date: defaultDraftDate(boardMobData.period),
-        categoryId: null,
-        name: '',
-        type: null,
-        amount: null,
-        is_paid: true,
-        note: '',
-      },
-    );
-    select({ row: 'draft', col: initial ? 'name' : 'category' }, true);
+    // With exactly one category filtered (and open for new rows), the draft starts in it
+    const filtered = categoryFilter.length === 1 ? categoryFilter[0] : null;
+    const categoryId = categoryOptions.some((o) => o.value === filtered) ? filtered : null;
+    const next = initial ?? {
+      date: defaultDraftDate(boardMobData.period),
+      categoryId,
+      name: '',
+      type: null,
+      amount: null,
+      is_paid: true,
+      note: '',
+    };
+    setDraft(next);
+    select({ row: 'draft', col: next.categoryId === null ? 'category' : 'name' }, true);
   };
 
   const deleteRow = (row: TableRow) => {
@@ -616,8 +635,11 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       is_paid: amountFilters.filter((v): v is 'paid' | 'unpaid' => v === 'paid' || v === 'unpaid'),
     };
     setSort(nextSort);
-    setFilters(nextFilters);
-    setOrder({ ids: orderRows(rows, nextSort, nextFilters, categories), known: new Set(rows.map((r) => r.key)) });
+    setLocalFilters(nextFilters);
+    reorder(nextSort, nextFilters);
+    // Already ordered with it: the parent's update must not re-order again
+    setOrderedCategoryFilter(nextFilters.category);
+    onCategoryFilterChange(nextFilters.category);
   };
 
   const totals = computeTotals(visibleRows);

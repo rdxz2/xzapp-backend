@@ -1,6 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { Button, Card, Collapse, Divider, Popover, Progress, Tooltip, Typography, theme } from 'antd';
-import { EditOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined } from '@ant-design/icons';
+import { EditOutlined, HolderOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined } from '@ant-design/icons';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import type { DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
+import { CSS } from '@dnd-kit/utilities';
 import type { Category } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { useStatusColor } from '../../../utils/statusColor';
@@ -101,15 +106,29 @@ const Breakdown: React.FC<{ category: Category; summary: CategorySummary }> = ({
 interface CategoryRowProps {
   category: Category;
   boardAllocated: number;
+  selected: boolean;
+  /** Top border separating it from the row above */
+  divided: boolean;
+  onSelect: () => void;
   onEditCategory: (category: Category) => void;
 }
 
 /**
- * One category: name and edit button; Remaining (spending) or Unallocated (income) with its share of the funds
+ * One category, sortable by its drag handle and selected by a click: name and edit button; Remaining (spending) or Unallocated (income) with its share of the funds
  * and a progress bar; Spent (or Income) and the funds (or pool) with a breakdown on hover.
  */
-const CategoryRow: React.FC<CategoryRowProps> = ({ category, boardAllocated, onEditCategory }) => {
+const CategoryRow: React.FC<CategoryRowProps> = ({
+  category,
+  boardAllocated,
+  selected,
+  divided,
+  onSelect,
+  onEditCategory,
+}) => {
   const { token } = theme.useToken();
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: category.id,
+  });
   const { getColor } = useStatusColor();
   const summary = summarizeCategory(category, boardAllocated);
   const isIncome = category.is_income;
@@ -123,8 +142,43 @@ const CategoryRow: React.FC<CategoryRowProps> = ({ category, boardAllocated, onE
     : getColor(summary.remainingPct.all, { preset: 'category' });
 
   return (
-    <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div
+      ref={setNodeRef}
+      onClick={onSelect}
+      aria-pressed={selected}
+      style={{
+        padding: '8px 12px 8px 4px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        cursor: 'pointer',
+        borderTop: divided ? `1px solid ${token.colorBorderSecondary}` : undefined,
+        background: isDragging ? token.colorBgElevated : selected ? token.colorPrimaryBg : token.colorBgContainer,
+        boxShadow: isDragging ? token.boxShadowSecondary : selected ? `inset 3px 0 0 ${token.colorPrimary}` : undefined,
+        // Sortable position: neighbours slide aside while a row is dragged; the dragged row stays on top
+        transform: CSS.Translate.toString(transform),
+        transition,
+        position: 'relative',
+        zIndex: isDragging ? 1 : undefined,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        <span
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={`Reorder ${category.name}`}
+          style={{
+            cursor: isDragging ? 'grabbing' : 'grab',
+            touchAction: 'none',
+            display: 'inline-flex',
+            color: token.colorTextTertiary,
+            padding: '2px 2px',
+          }}
+        >
+          <HolderOutlined />
+        </span>
         <Text strong ellipsis style={{ flex: 1, minWidth: 0 }} title={category.name}>
           <CategoryLabel name={category.name} isIncome={isIncome} />
         </Text>
@@ -133,11 +187,14 @@ const CategoryRow: React.FC<CategoryRowProps> = ({ category, boardAllocated, onE
           size="small"
           icon={<EditOutlined />}
           aria-label={`Edit category ${category.name}`}
-          onClick={() => onEditCategory(category)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEditCategory(category);
+          }}
           style={{ width: 22, height: 22 }}
         />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, paddingLeft: 20 }}>
         <Text type="secondary" style={{ fontSize: 12 }}>
           {isIncome ? 'Unallocated' : 'Remaining'}: <PaidAll value={summary.remaining} color={color} strong />
         </Text>
@@ -146,25 +203,27 @@ const CategoryRow: React.FC<CategoryRowProps> = ({ category, boardAllocated, onE
           {differs(summary.remainingPct) && <span style={{ opacity: 0.5 }}> ({summary.remainingPct.all}%)</span>}
         </Text>
       </div>
-      {isIncome ? (
-        <Progress
-          percent={summary.allocatedPct + Math.min(100 - summary.allocatedPct, summary.remainingPct.all)}
-          success={{ percent: summary.allocatedPct, strokeColor: token.colorSuccess }}
-          showInfo={false}
-          size="small"
-          strokeColor={token.colorTextQuaternary}
-          style={{ margin: 0 }}
-        />
-      ) : (
-        <Progress
-          percent={Math.max(0, Math.min(100, summary.remainingPct.all))}
-          showInfo={false}
-          size="small"
-          strokeColor={color}
-          style={{ margin: 0 }}
-        />
-      )}
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+      <div style={{ paddingLeft: 20 }}>
+        {isIncome ? (
+          <Progress
+            percent={summary.allocatedPct + Math.min(100 - summary.allocatedPct, summary.remainingPct.all)}
+            success={{ percent: summary.allocatedPct, strokeColor: token.colorSuccess }}
+            showInfo={false}
+            size="small"
+            strokeColor={token.colorTextQuaternary}
+            style={{ margin: 0 }}
+          />
+        ) : (
+          <Progress
+            percent={Math.max(0, Math.min(100, summary.remainingPct.all))}
+            showInfo={false}
+            size="small"
+            strokeColor={color}
+            style={{ margin: 0 }}
+          />
+        )}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingLeft: 20 }}>
         <Text type="secondary" style={{ fontSize: 11 }}>
           {isIncome ? 'Income' : 'Spent'}:{' '}
           <PaidAll value={isIncome ? summary.income : summary.spent} color={isIncome ? token.colorSuccess : token.colorError} />
@@ -185,22 +244,31 @@ interface CategoryOverviewProps {
   /** This MOB's allocations across all spending categories (`stats.allocated`) */
   boardAllocated: number;
   isMobile: boolean;
+  /** Categories the table is filtered to; highlighted */
+  selectedIds: number[];
+  /** Click on a row: filter the table to it (or clear that filter) */
+  onSelectCategory: (categoryId: number) => void;
+  /** New board order of the shown categories after a drag */
+  onReorder: (categoryIds: number[]) => void;
   onAddCategory: () => void;
   onEditCategory: (category: Category) => void;
 }
 
 /**
- * Every category shown in the month (with or without rows) and its balance. Desktop: a panel left of the grid,
+ * Every category shown in the month (with or without rows) and its balance; click a row to filter the table to
+ * it, drag its handle to reorder. Desktop: a panel left of the grid,
  * as tall as the grid, collapsible to a button (remembered per device). Mobile: a collapsed section above the list.
  */
 export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
   categories,
   boardAllocated,
   isMobile,
+  selectedIds,
+  onSelectCategory,
+  onReorder,
   onAddCategory,
   onEditCategory,
 }) => {
-  const { token } = theme.useToken();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const height = useTableHeight(panelRef, collapsed);
@@ -210,11 +278,35 @@ export const CategoryOverview: React.FC<CategoryOverviewProps> = ({
     writeCollapsed(next);
   };
 
-  const list = categories.map((category, i) => (
-    <div key={category.id} style={{ borderTop: i === 0 ? undefined : `1px solid ${token.colorBorderSecondary}` }}>
-      <CategoryRow category={category} boardAllocated={boardAllocated} onEditCategory={onEditCategory} />
-    </div>
-  ));
+  // A small move threshold keeps plain clicks on the handle from starting a drag
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const from = categories.findIndex((c) => c.id === Number(active.id));
+    const to = categories.findIndex((c) => c.id === Number(over.id));
+    if (from !== -1 && to !== -1) onReorder(arrayMove(categories, from, to).map((c) => c.id));
+  };
+
+  const list = (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
+      <SortableContext items={categories.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+        {categories.map((category, i) => (
+          <CategoryRow
+            key={category.id}
+            category={category}
+            boardAllocated={boardAllocated}
+            selected={selectedIds.includes(category.id)}
+            divided={i > 0}
+            onSelect={() => onSelectCategory(category.id)}
+            onEditCategory={onEditCategory}
+          />
+        ))}
+      </SortableContext>
+    </DndContext>
+  );
 
   if (isMobile) {
     return (

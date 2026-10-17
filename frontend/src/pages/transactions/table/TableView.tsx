@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import type { BoardMobData, Category } from '../../../types';
+import { reorderCategories } from '../../../api';
 import type { FeedbackApi } from '../../../hooks/useFeedback';
 import { CategoryOverview } from './CategoryOverview';
 import { MobileTransactionList } from './MobileTransactionList';
@@ -18,7 +19,8 @@ interface TableViewProps {
 
 /**
  * Table of a month with the category overview: overview panel left of the spreadsheet grid on desktop; on mobile a
- * collapsed overview above a compact list with an edit drawer.
+ * collapsed overview above a compact list with an edit drawer. The category filter is shared: clicking a category
+ * in the overview filters the table to it. Mount with a board/month `key` so the filter resets.
  */
 export const TableView: React.FC<TableViewProps> = ({
   boardMobData,
@@ -30,11 +32,43 @@ export const TableView: React.FC<TableViewProps> = ({
   onEditCategory,
 }) => {
   const mutations = useTransactionMutations(boardMobData, setBoardMobData, reload, message);
+  const [selectedFilter, setCategoryFilter] = useState<number[]>([]);
+  // Ids of categories no longer shown (deleted) are dropped; the same array is kept otherwise, since a new one
+  // re-orders the grid
+  const categories = boardMobData.categories;
+  const categoryFilter = useMemo(() => {
+    const shown = selectedFilter.filter((id) => categories.some((c) => c.id === id));
+    return shown.length === selectedFilter.length ? selectedFilter : shown;
+  }, [selectedFilter, categories]);
+
+  // Clicking the only filtered category clears the filter
+  const selectCategory = (categoryId: number) =>
+    setCategoryFilter((prev) => (prev.length === 1 && prev[0] === categoryId ? [] : [categoryId]));
+
+  // Optimistic reorder; reload from the server if saving fails
+  const handleReorder = async (categoryIds: number[]) => {
+    setBoardMobData((data) => {
+      if (!data) return data;
+      const byId = new Map(data.categories.map((c) => [c.id, c]));
+      return { ...data, categories: categoryIds.map((id) => byId.get(id)).filter((c): c is Category => !!c) };
+    });
+    try {
+      await reorderCategories(categoryIds);
+    } catch (err: unknown) {
+      console.error(err);
+      message.error('Failed to save category order');
+      await reload();
+    }
+  };
+
   const overview = (
     <CategoryOverview
-      categories={boardMobData.categories}
+      categories={categories}
       boardAllocated={Number(boardMobData.stats.allocated ?? 0)}
       isMobile={isMobile}
+      selectedIds={categoryFilter}
+      onSelectCategory={selectCategory}
+      onReorder={(ids) => void handleReorder(ids)}
       onAddCategory={onAddCategory}
       onEditCategory={onEditCategory}
     />
@@ -46,6 +80,8 @@ export const TableView: React.FC<TableViewProps> = ({
         <MobileTransactionList
           boardMobData={boardMobData}
           mutations={mutations}
+          categoryFilter={categoryFilter}
+          onCategoryFilterChange={setCategoryFilter}
           onAddCategory={onAddCategory}
           onEditCategory={onEditCategory}
         />
@@ -56,7 +92,13 @@ export const TableView: React.FC<TableViewProps> = ({
     <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
       {overview}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <TransactionTable boardMobData={boardMobData} mutations={mutations} onEditCategory={onEditCategory} />
+        <TransactionTable
+          boardMobData={boardMobData}
+          mutations={mutations}
+          categoryFilter={categoryFilter}
+          onCategoryFilterChange={setCategoryFilter}
+          onEditCategory={onEditCategory}
+        />
       </div>
     </div>
   );
