@@ -119,8 +119,9 @@ const POPUP_SELECTOR =
 const TABLE_THEME = { components: { Table: { cellPaddingBlockSM: 4 } } };
 
 // Header and borders around the scrolling body, subtracted from the space left for the grid so it ends level with
-// the Category Pane. Measured once rendered.
+// the Category Pane. Measured once rendered; the last measurement seeds the next mount (see useTableHeight).
 const DEFAULT_CHROME_HEIGHT = 31;
+let lastChromeHeight = DEFAULT_CHROME_HEIGHT;
 
 // Usage tips, listed by the help button next to "Add transaction"
 const TABLE_TIPS = [
@@ -144,23 +145,6 @@ const countLabel = (count: number) => `${count} ${count === 1 ? 'transaction' : 
 
 // How long a newly created row stays highlighted
 const HIGHLIGHT_DURATION_MS = 1000;
-
-// Right-click menu of a row, provided to the custom body row below
-const RowMenuContext = createContext<(key: number) => MenuProps | null>(() => null);
-
-const ContextMenuRow: React.FC<React.HTMLAttributes<HTMLTableRowElement> & { 'data-row-key'?: string }> = (props) => {
-  const getMenu = useContext(RowMenuContext);
-  const key = props['data-row-key'];
-  const menu = key && key !== 'draft' ? getMenu(Number(key)) : null;
-  if (!menu) return <tr {...props} />;
-  return (
-    <Dropdown menu={menu} trigger={['contextMenu']}>
-      <tr {...props} />
-    </Dropdown>
-  );
-};
-
-const TABLE_COMPONENTS = { body: { row: ContextMenuRow } };
 
 /**
  * Selected cell and edit mode, kept outside React state so moving the selection does not re-render the
@@ -381,13 +365,16 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   }, []);
 
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const tableHeight = useTableHeight(gridRef, gridRows.length);
-  const [chromeHeight, setChromeHeight] = useState(DEFAULT_CHROME_HEIGHT);
+  const tableHeight = useTableHeight(gridRef, gridRows.length, 'transactionTable');
+  const [chromeHeight, setChromeHeight] = useState(() => lastChromeHeight);
   useLayoutEffect(() => {
     const table = gridRef.current?.querySelector<HTMLElement>('.ant-table');
     const body = table?.querySelector<HTMLElement>('.ant-table-body');
     if (!table || !body || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setChromeHeight(table.offsetHeight - body.offsetHeight));
+    const observer = new ResizeObserver(() => {
+      lastChromeHeight = table.offsetHeight - body.offsetHeight;
+      setChromeHeight(lastChromeHeight);
+    });
     observer.observe(table);
     observer.observe(body);
     return () => observer.disconnect();
@@ -728,6 +715,20 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     return { items, onClick: ({ domEvent }) => domEvent.stopPropagation() };
   };
 
+  // One right-click menu for the whole grid (a dropdown per row made every month switch slower), opened at the
+  // pointer on a data row; elsewhere the browser menu shows. Re-keyed per right-click so it reopens at the new spot.
+  const [menuAnchor, setMenuAnchor] = useState<{ key: number; x: number; y: number; seq: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rowMenu = menuAnchor === null ? null : getRowMenu(menuAnchor.key);
+  const handleGridContextMenu = (e: React.MouseEvent<HTMLElement>) => {
+    const tr = (e.target as HTMLElement).closest<HTMLElement>('tr[data-row-key]');
+    const key = tr && e.currentTarget.contains(tr) ? Number(tr.dataset.rowKey) : NaN;
+    if (!rowsById.has(key)) return;
+    e.preventDefault();
+    setMenuAnchor((prev) => ({ key, x: e.clientX, y: e.clientY, seq: (prev?.seq ?? 0) + 1 }));
+    setMenuOpen(true);
+  };
+
   const handleCellClick = (e: React.MouseEvent<HTMLElement>, cell: Cell) => {
     const { active, editing } = store.get();
     const isEditing = editing && active?.row === cell.row && active.col === cell.col;
@@ -835,37 +836,46 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
           <Button type="text" icon={<QuestionCircleOutlined />} aria-label="How to use the table" />
         </Popover>
       </div>
-      <div ref={gridRef} tabIndex={0} onKeyDown={handleGridKeyDown} style={{ outline: 'none' }}>
+      {menuAnchor && rowMenu && (
+        <Dropdown key={menuAnchor.seq} menu={rowMenu} trigger={['contextMenu']} open={menuOpen} onOpenChange={setMenuOpen}>
+          {/* 1px: the dropdown only aligns to a target with a size (a fixed element has no offsetParent) */}
+          <span style={{ position: 'fixed', left: menuAnchor.x, top: menuAnchor.y, width: 1, height: 1, pointerEvents: 'none' }} />
+        </Dropdown>
+      )}
+      <div
+        ref={gridRef}
+        tabIndex={0}
+        onKeyDown={handleGridKeyDown}
+        onContextMenu={handleGridContextMenu}
+        style={{ outline: 'none' }}
+      >
         <GridContext.Provider value={gridContext}>
-          <RowMenuContext.Provider value={getRowMenu}>
-            <ConfigProvider theme={TABLE_THEME}>
-              <Table<GridRow>
-                size="small"
-                bordered
-                rowKey={(r) => String(r.key)}
-                columns={columns}
-                dataSource={gridRows}
-                components={TABLE_COMPONENTS}
-                rowSelection={{
-                  columnWidth: SELECTION_COLUMN_WIDTH,
-                  selectedRowKeys: selectedRows.map((r) => String(r.key)),
-                  getCheckboxProps: (r) => ({ disabled: r.key === 'draft' }),
-                  onChange: (keys) => {
-                    const ids = keys.map(Number).filter((id) => !Number.isNaN(id));
-                    const added = ids.find((id) => !selectedRows.some((r) => r.key === id));
-                    if (added !== undefined) selectionAnchorRef.current = added;
-                    setSelectedIds(ids);
-                  },
-                }}
-                pagination={false}
-                tableLayout="fixed"
-                scroll={{ x: 900, y: Math.max(tableHeight - chromeHeight, 200) }}
-                showSorterTooltip={false}
-                onChange={handleTableChange}
-                locale={{ emptyText: 'No transactions this month' }}
-              />
-            </ConfigProvider>
-          </RowMenuContext.Provider>
+          <ConfigProvider theme={TABLE_THEME}>
+            <Table<GridRow>
+              size="small"
+              bordered
+              rowKey={(r) => String(r.key)}
+              columns={columns}
+              dataSource={gridRows}
+              rowSelection={{
+                columnWidth: SELECTION_COLUMN_WIDTH,
+                selectedRowKeys: selectedRows.map((r) => String(r.key)),
+                getCheckboxProps: (r) => ({ disabled: r.key === 'draft' }),
+                onChange: (keys) => {
+                  const ids = keys.map(Number).filter((id) => !Number.isNaN(id));
+                  const added = ids.find((id) => !selectedRows.some((r) => r.key === id));
+                  if (added !== undefined) selectionAnchorRef.current = added;
+                  setSelectedIds(ids);
+                },
+              }}
+              pagination={false}
+              tableLayout="fixed"
+              scroll={{ x: 900, y: Math.max(tableHeight - chromeHeight, 200) }}
+              showSorterTooltip={false}
+              onChange={handleTableChange}
+              locale={{ emptyText: 'No transactions this month' }}
+            />
+          </ConfigProvider>
         </GridContext.Provider>
       </div>
     </>

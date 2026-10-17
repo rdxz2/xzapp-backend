@@ -294,7 +294,7 @@ export const CategoryPane: React.FC<CategoryPaneProps> = ({
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const pool = summarizePoolOutflow(categories);
   const paneRef = useRef<HTMLDivElement | null>(null);
-  const height = useTableHeight(paneRef, collapsed);
+  const height = useTableHeight(paneRef, collapsed, 'categoryPane');
 
   const toggleCollapsed = (next: boolean) => {
     setCollapsed(next);

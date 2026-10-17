@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getBoardMobData } from '../../api';
 import type { BoardMobData } from '../../types';
 import type { FeedbackApi } from '../../hooks/useFeedback';
@@ -72,17 +72,23 @@ export function useMobData(selectedBoardId: number | null, selectedMob: string, 
     };
   }, [selectedBoardId, selectedMob, requestKey, applyResponse, handleLoadError]);
 
-  // Re-fetch after a mutation (or force-create the MOB)
+  // Re-fetch the current selection after a mutation (or force-create the MOB). Stable across month changes, so
+  // the shown month's table does not re-render when the user switches months; it reads the latest selection.
+  const selectionRef = useRef({ boardId: selectedBoardId, mob: selectedMob });
+  useLayoutEffect(() => {
+    selectionRef.current = { boardId: selectedBoardId, mob: selectedMob };
+  });
   const reload = useCallback(
     async (forceAutoCreate?: boolean) => {
-      if (!selectedBoardId) return;
+      const { boardId, mob } = selectionRef.current;
+      if (!boardId) return;
       try {
-        applyResponse(await getBoardMobData(selectedBoardId, selectedMob, forceAutoCreate), selectedBoardId);
+        applyResponse(await getBoardMobData(boardId, mob, forceAutoCreate), boardId);
       } catch (err: unknown) {
         handleLoadError(err);
       }
     },
-    [selectedBoardId, selectedMob, applyResponse, handleLoadError]
+    [applyResponse, handleLoadError]
   );
 
   const confirmCreateMissingMob = async () => {

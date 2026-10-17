@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ConfigProvider, Layout, Typography, Spin, Grid } from 'antd';
 import type { Board, Category } from '../types';
 import { createBoard, updateBoard, deleteBoard, createCategory, updateCategory, deleteCategory } from '../api';
@@ -71,6 +71,9 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [editCategorySubmitting, setEditCategorySubmitting] = useState(false);
   const [deleteCategorySubmitting, setDeleteCategorySubmitting] = useState(false);
+
+  // Stable, since the table is memoized
+  const openCreateCategoryModal = useCallback(() => setIsCreateCatModalOpen(true), []);
 
   // Board handlers
   const handleCreateBoard = async (values: BoardFormValues) => {
@@ -221,7 +224,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
         reload={reload}
         message={message}
         isMobile={isMobile}
-        onAddCategory={() => setIsCreateCatModalOpen(true)}
+        onAddCategory={openCreateCategoryModal}
         onEditCategory={setEditingCategory}
       />
     );

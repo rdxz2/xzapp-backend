@@ -22,9 +22,10 @@ interface TableViewProps {
  * Table of a month with the Category Pane: the pane left of the spreadsheet grid on desktop; on mobile a
  * collapsed pane above a compact list with an edit drawer. The category filter is shared: clicking a category
  * in the pane filters the table to it. Mount with a board/month `key` so the filter resets; on mobile it starts
- * from the category last filtered to on this board (remembered per device).
+ * from the category last filtered to on this board (remembered per device). Memoized (pass stable callbacks) so
+ * switching months does not re-render the outgoing month while the next one loads.
  */
-export const TableView: React.FC<TableViewProps> = ({
+export const TableView = React.memo<TableViewProps>(function TableView({
   boardMobData,
   setBoardMobData,
   reload,
@@ -32,7 +33,7 @@ export const TableView: React.FC<TableViewProps> = ({
   isMobile,
   onAddCategory,
   onEditCategory,
-}) => {
+}) {
   const mutations = useTransactionMutations(boardMobData, setBoardMobData, reload, message);
   const boardId = boardMobData.board.id;
   const [selectedFilter, setSelectedFilter] = useState<number[]>(() => {
@@ -110,4 +111,4 @@ export const TableView: React.FC<TableViewProps> = ({
       </div>
     </div>
   );
-};
+});
