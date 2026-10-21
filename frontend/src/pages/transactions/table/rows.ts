@@ -124,8 +124,8 @@ export interface FilterState {
 
 export const EMPTY_FILTERS: FilterState = { category: [], type: [], is_paid: [] };
 
-/** Filtered and sorted row ids; without a sort the rows are in ledger order. Ties fall back to ledger order. */
-export const orderRows = (rows: TableRow[], sort: SortState, filters: FilterState, categories: Category[]) => {
+/** Row comparator of a sort; ties (and no sort) fall back to ledger order. */
+export const compareRows = (sort: SortState, categories: Category[]) => {
   const categoryIndex = new Map(categories.map((c, i) => [c.id, i]));
   const compareField = (a: TableRow, b: TableRow): number => {
     switch (sort?.field) {
@@ -144,16 +144,20 @@ export const orderRows = (rows: TableRow[], sort: SortState, filters: FilterStat
     }
   };
   const direction = sort?.order === 'descend' ? -1 : 1;
-  return rows
+  return (a: TableRow, b: TableRow) => direction * compareField(a, b) || compareLedger(a, b);
+};
+
+/** Filtered and sorted row ids; without a sort the rows are in ledger order. Ties fall back to ledger order. */
+export const orderRows = (rows: TableRow[], sort: SortState, filters: FilterState, categories: Category[]) =>
+  rows
     .filter(
       (row) =>
         (filters.category.length === 0 || filters.category.includes(row.category.id)) &&
         (filters.type.length === 0 || filters.type.includes(rowKind(row))) &&
         (filters.is_paid.length === 0 || filters.is_paid.includes(row.values.is_paid ? 'paid' : 'unpaid')),
     )
-    .sort((a, b) => direction * compareField(a, b) || compareLedger(a, b))
+    .sort(compareRows(sort, categories))
     .map((row) => row.key);
-};
 
 export interface PaidAndAll {
   paid: number;

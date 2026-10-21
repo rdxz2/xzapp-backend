@@ -24,6 +24,7 @@ import { HumanAmount } from '../../../components/HumanAmount';
 import { useSettings } from '../../../hooks/useSettings';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expenseShade';
 import { useTableHeight } from './useTableHeight';
+import { useRowBlink } from './useRowBlink';
 import { CategoryLabel } from './CategoryLabel';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
@@ -41,6 +42,7 @@ import {
   flattenRows,
   isDraftComplete,
   categoryOptionsFor,
+  compareRows,
   orderRows,
   signedAmount,
   toDraftBuffer,
@@ -145,9 +147,6 @@ const SELECTION_COLUMN_WIDTH = 40;
 
 // "transaction" / "3 transactions"
 const countLabel = (count: number) => `${count} ${count === 1 ? 'transaction' : 'transactions'}`;
-
-// How long a newly created row stays highlighted
-const HIGHLIGHT_DURATION_MS = 1000;
 
 /**
  * Selected cell and edit mode, kept outside React state so moving the selection does not re-render the
@@ -300,7 +299,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   const rowsById = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
   const categoryOptions = useMemo(() => categoryOptionsFor(categories, boardMobData.mob), [categories, boardMobData.mob]);
 
-  // Sort, filters and the row order they produced. Rows created later (not `known`) are listed on top.
+  // Sort, filters and the row order they produced. Rows created later (not `known`) are slotted into that order.
   // The category filter comes from the parent; the type and paid filters are local.
   const [sort, setSort] = useState<SortState>(null);
   const [localFilters, setLocalFilters] = useState<FilterState>(EMPTY_FILTERS);
@@ -319,13 +318,20 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     reorder(sort, filters);
   }
 
+  // A created row goes before the first listed row that sorts after it, so it lands where the sort puts it while
+  // the other rows keep their place. It stays listed even when the filters would hide it.
   const visibleRows = useMemo(() => {
-    const created = rows
+    const compare = compareRows(sort, categories);
+    const listed = order.ids.map((id) => rowsById.get(id)).filter((r): r is TableRow => !!r);
+    rows
       .filter((r) => !order.known.has(r.key))
-      .sort((a, b) => b.tx.created_at.localeCompare(a.tx.created_at));
-    const kept = order.ids.map((id) => rowsById.get(id)).filter((r): r is TableRow => !!r);
-    return [...created, ...kept];
-  }, [rows, rowsById, order]);
+      .sort(compare)
+      .forEach((created) => {
+        const at = listed.findIndex((r) => compare(created, r) < 0);
+        listed.splice(at < 0 ? listed.length : at, 0, created);
+      });
+    return listed;
+  }, [rows, rowsById, order, sort, categories]);
 
   // New row typed into the grid; created once complete and the selection leaves it
   const [draft, setDraftState] = useState<RowValues | null>(null);
@@ -376,13 +382,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     setSelectedIds([]);
   };
 
-  const [highlightedIds, setHighlightedIds] = useState<number[]>([]);
-  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-  }, []);
-
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const highlight = useRowBlink(gridRef, visibleRows);
   const tableHeight = useTableHeight(gridRef, gridRows.length, 'transactionTable');
   const [chromeHeight, setChromeHeight] = useState(() => lastChromeHeight);
   useLayoutEffect(() => {
@@ -397,12 +398,6 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     observer.observe(body);
     return () => observer.disconnect();
   }, []);
-
-  const highlight = (ids: number[]) => {
-    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-    setHighlightedIds(ids);
-    highlightTimerRef.current = setTimeout(() => setHighlightedIds([]), HIGHLIGHT_DURATION_MS);
-  };
 
   // With exactly one category filtered (and open for new rows), new rows start in it
   const filtered = categoryFilter.length === 1 ? categoryFilter[0] : null;
@@ -620,27 +615,6 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
   }, [store]);
-
-  // Scroll just-created rows into view (the first one) and blink their cells
-  const blinkedIdsRef = useRef<number[]>([]);
-  useEffect(() => {
-    if (highlightedIds.length === 0 || blinkedIdsRef.current === highlightedIds) return;
-    const trs = highlightedIds
-      .map((id) => gridRef.current?.querySelector<HTMLElement>(`tr[data-row-key="${id}"]`))
-      .filter((tr): tr is HTMLElement => !!tr);
-    if (trs.length === 0) return;
-    blinkedIdsRef.current = highlightedIds;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    trs[0].scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
-    trs.forEach((tr) =>
-      tr.querySelectorAll('td').forEach((td) =>
-        td.animate(
-          [{ backgroundColor: token.colorBgContainer }, { backgroundColor: token.colorPrimaryBg }, { backgroundColor: token.colorBgContainer }],
-          { duration: 500, iterations: reduceMotion ? 1 : 2, easing: 'ease-in-out' },
-        ),
-      ),
-    );
-  }, [highlightedIds, visibleRows, token.colorBgContainer, token.colorPrimaryBg]);
 
   const copyRows = async (targets: TableRow[]) => {
     const ids = await mutations.createRows(targets.map((r) => copyValues(r.values)));

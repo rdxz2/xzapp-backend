@@ -12,6 +12,7 @@ import { RecurringIcon } from './RecurringIcon';
 import { AllocationTag } from './AllocationTag';
 import { TransactionDrawer } from './TransactionDrawer';
 import { QuickAddBar } from './QuickAddBar';
+import { useRowBlink } from './useRowBlink';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
   compareLedger,
@@ -48,7 +49,7 @@ interface MobileTransactionListProps {
  * Mobile table view: compact list in ledger order (date, name, amount, paid) with a category filter and totals.
  * The filter's dropdown ends with "Add category" (and "Edit category" while one is selected).
  * Tapping a row opens the edit drawer; long press opens the row menu (Mark as paid/unpaid, Copy, Delete).
- * New rows start in the filtered category when exactly one is filtered.
+ * New rows start in the filtered category when exactly one is filtered; a created row is scrolled to and blinks.
  */
 export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
   boardMobData,
@@ -76,6 +77,8 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
         .sort(compareLedger),
     [boardMobData, categoryFilter],
   );
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const highlight = useRowBlink(listRef, rows);
   const filteredCategory = categoryFilter.length === 1 ? categories.find((c) => c.id === categoryFilter[0]) : undefined;
   const categoryOptions = categoryOptionsFor(categories, boardMobData.mob);
 
@@ -116,6 +119,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
       if (id !== null) {
         draftBufferRef.current = null;
         onRowCreated(cleaned, categories.find((c) => c.id === cleaned.categoryId) ?? null);
+        highlight([id]);
       }
     }
     setSaving(false);
@@ -206,13 +210,16 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
         fallbackCategoryId={draftCategoryId}
         onCreate={async (values) => {
           const id = await mutations.createRow(values);
-          if (id !== null) onRowCreated(values, categories.find((c) => c.id === values.categoryId) ?? null);
+          if (id !== null) {
+            onRowCreated(values, categories.find((c) => c.id === values.categoryId) ?? null);
+            highlight([id]);
+          }
           return id;
         }}
         isMobile
       />
 
-      <Card size="small" styles={{ body: { padding: 0 } }}>
+      <Card ref={listRef} size="small" styles={{ body: { padding: 0 } }}>
         {rows.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No transactions" style={{ padding: 16 }} />
         ) : (
@@ -221,6 +228,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
             return (
               <Dropdown key={row.key} menu={rowMenu(row)} trigger={['contextMenu']}>
                 <div
+                  data-row-key={row.key}
                   onClick={() => setDrawer({ row, initial: row.values })}
                   style={{
                     display: 'flex',
