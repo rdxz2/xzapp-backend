@@ -28,6 +28,7 @@ import { CategoryLabel } from './CategoryLabel';
 import { CellEditor, type Move } from './CellEditor';
 import { PaidBadge } from './PaidBadge';
 import { RecurringIcon } from './RecurringIcon';
+import { AllocationTag } from './AllocationTag';
 import { QuickAddBar } from './QuickAddBar';
 import type { TransactionMutations } from './useTransactionMutations';
 import {
@@ -36,6 +37,7 @@ import {
   copyValues,
   defaultDraftDate,
   effectiveType,
+  isAllocation,
   flattenRows,
   isDraftComplete,
   categoryOptionsFor,
@@ -194,6 +196,8 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
   const { settings } = useSettings();
   const { values, category } = gridRow;
   const type = effectiveType(values, category);
+  const amount = values.amount === null ? null : signedAmount(values.amount, type);
+  const allocation = isAllocation(category, amount);
   const placeholder = (text: string) => <span style={{ color: token.colorTextPlaceholder }}>{text}</span>;
   switch (col) {
     case 'date':
@@ -204,13 +208,13 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
       return values.name ? (
         <>
           <Text style={{ fontWeight: 600 }}>{values.name}</Text>
+          {allocation && <AllocationTag />}
           {values.is_recurring && <RecurringIcon />}
         </>
       ) : (
         placeholder('Name')
       );
     case 'amount': {
-      const amount = values.amount === null ? null : signedAmount(values.amount, type);
       return (
         <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
           {amount === null ? (
@@ -221,7 +225,11 @@ const CellDisplay: React.FC<{ gridRow: GridRow; col: ColKey }> = ({ gridRow, col
               alwaysFull
               tabIndex={-1}
               style={{
-                color: amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
+                color: allocation
+                  ? token.colorInfo
+                  : amount < 0
+                    ? getExpenseShadeColor(amount, settings, token)
+                    : getIncomeShadeColor(amount, settings, token),
               }}
             />
           )}

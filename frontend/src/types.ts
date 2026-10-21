@@ -9,8 +9,8 @@ export interface Transaction {
   is_recurring?: boolean; // copied into the next MOB as an unpaid row
   note: string;
   type?: 'income' | 'expense';
-  // income: row of the income category; allocation: positive row of a spending category (no effect in a flow
-  // category); expense: negative row
+  // income: row of the income category; allocation: positive row of a spending category (flow categories refuse
+  // them); expense: negative row
   kind?: 'income' | 'allocation' | 'expense';
   created_at: string;
   updated_at: string;

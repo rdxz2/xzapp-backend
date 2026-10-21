@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { createTransaction, deleteTransaction, updateTransaction } from '../../../api';
 import type { BoardMobData, Transaction } from '../../../types';
 import type { FeedbackApi } from '../../../hooks/useFeedback';
+import { firstFieldError } from '../../../utils/apiError';
 import { effectiveType, signedAmount, type RowValues, type TableRow } from './rows';
 
 type SetBoardMobData = React.Dispatch<React.SetStateAction<BoardMobData | null>>;
@@ -53,7 +54,8 @@ export function useTransactionMutations(
       return await write();
     } catch (err: unknown) {
       console.error(err);
-      message.error(errorText);
+      // e.g. an allocation refused by a flow category
+      message.error(firstFieldError(err, ['amount', 'category'], errorText));
       return null;
     } finally {
       pendingRef.current -= 1;

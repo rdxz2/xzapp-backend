@@ -46,6 +46,13 @@ class TransactionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'mob': 'This field is required.'})
         if category and category.board_id != mob.board_id:
             raise serializers.ValidationError({'category': 'Category and MOB must belong to the same board.'})
+        # A flow category has no budget, so it takes no allocations (rows saved before this rule stay editable)
+        if category and category.is_flow and {'category', 'amount', 'type'} & data.keys():
+            amount = data.get('amount', self.instance.amount if self.instance else None)
+            if amount is not None and signed_transaction_amount(amount, data.get('type')) > 0:
+                raise serializers.ValidationError(
+                    {'amount': f'"{category.name}" is a flow category: it takes no allocations. Record a refund as income.'}
+                )
         return data
 
     def create(self, validated_data):
@@ -95,6 +102,14 @@ class CategorySerializer(serializers.ModelSerializer):
                 self._restore = conflict
             elif conflict:
                 raise serializers.ValidationError({'name': f'A category named "{conflict.name}" already exists on this board.'})
+
+        if self.instance and data.get('budget_mode') == Category.FLOW and not self.instance.is_flow:
+            allocations = self.instance.transactions.filter(amount__gt=0).count()
+            if allocations:
+                raise serializers.ValidationError({
+                    'budget_mode': f'This category has {allocations} allocation row(s). A flow category takes no '
+                                   'allocations: delete or move them before switching it to flow.'
+                })
         return data
 
     def _next_order(self, board) -> int:

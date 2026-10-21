@@ -44,6 +44,10 @@ export const rowKind = (row: TableRow): RowKind => {
   return positive ? 'allocation' : 'expense';
 };
 
+/** Positive row of a spending category: money moved from the income pool, not new income */
+export const isAllocation = (category: Category | null | undefined, amount: number | null) =>
+  !!category && !category.is_income && amount !== null && amount > 0;
+
 export const signedAmount = (amount: number, type: TxType) => (type === 'expense' ? -amount : amount);
 
 export const toRowValues = (tx: Transaction): RowValues => ({

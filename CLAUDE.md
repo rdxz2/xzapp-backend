@@ -30,7 +30,9 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for te
    - Every spending category has a **budget mode** (`budget_mode`, board-level, applies to the category's whole history; new categories default to flow):
      - **rollover**: a funded category whose balance rolls over. A positive row is an **allocation** from the income pool (not new money), a negative row an **expense**; what is left (or overspent) carries over.
      - **budgeted**: a funded category that resets every month (a plain monthly budget). Allocations and expenses work as in a rollover category within the month, but it carries nothing over: its leftover or overspend goes back to the pool, so only its expenses leave the pool for good.
-     - **flow**: an unbudgeted category (spending varies month to month). Its expenses come straight out of the income pool and it carries nothing over. Its positive rows have no effect (record a refund as income). Because they have no effect, switching a category's mode moves its balance to or from the pool and keeps the ledger consistent.
+     - **flow**: an unbudgeted category (spending varies month to month). Its expenses come straight out of the income pool and it carries nothing over. It takes no allocations: positive rows are refused (API, CSV import; record a refund as income).
+   - **Every positive row of a spending category is an allocation** (shown with a blue amount and an "Allocation" tag), never income.
+   - **Switching the budget mode** applies to the category's whole history and recalculates earlier months (its balance moves to or from the pool; the ledger stays consistent). Switching to flow is refused while the category has allocation rows: delete or move them first.
    - A category can take any share of total income; allocations are not tied to an income source.
    - Unallocated = income pool carry-over + this month's income rows - this month's allocations (rollover and budgeted) - this month's flow expenses. It may go negative (over-allocated or over-spent).
    - Nothing is hard-blocked: over-allocating or overspending is allowed and shown, not prevented (see "Product direction").

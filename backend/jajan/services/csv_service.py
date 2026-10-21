@@ -27,7 +27,8 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
     CSV format: mob_date (optional), trx_date, category, name, amount, note, is_paid (optional, default true).
     Automatically resolves or creates the MOB for each transaction based on mob_date,
     falling back to trx_date if mob_date is omitted. MOBs created here do not copy the plan forward.
-    Categories are matched by name (case-insensitive) on the board and created as needed.
+    Categories are matched by name (case-insensitive) on the board and created as needed: as rollover when the
+    file has positive rows (allocations) for it, otherwise as flow. Positive rows in an existing flow category fail.
 
     Returns:
         (data_dict, error_dict, status_code)
@@ -185,6 +186,21 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
         }
 
         category_cache = {c.name.strip().lower(): c for c in board.categories.all()}
+        flow_allocations = [
+            f"Row {e['row_idx']}: '{category_cache[key].name}' is a flow category and takes no allocations "
+            f"(positive amounts)."
+            for e in parsed_entries
+            if e['amount'] > 0
+            and (key := e['category_name'].strip().lower()) in category_cache
+            and category_cache[key].is_flow
+        ]
+        if flow_allocations:
+            return None, {
+                'error': f'Import failed with {len(flow_allocations)} error(s).',
+                'details': flow_allocations,
+            }, 400
+        # A new spending category with positive rows is funded by them, so it is created as rollover
+        allocated_names = {e['category_name'].strip().lower() for e in parsed_entries if e['amount'] > 0}
         created_transactions = []
         for entry in parsed_entries:
             cat_key = entry['category_name'].strip().lower()
@@ -195,6 +211,7 @@ def import_board_csv(board: Board, file_obj) -> Tuple[Optional[Dict[str, Any]], 
                     board=board,
                     name=entry['category_name'].strip(),
                     order=0 if max_order is None else max_order + 1,
+                    budget_mode=Category.ROLLOVER if cat_key in allocated_names else Category.FLOW,
                 )
             created_transactions.append(
                 Transaction(
@@ -257,7 +274,7 @@ def import_category_csv(category: Category, file_obj) -> Tuple[Optional[Dict[str
     """
     Imports transactions from a CSV file directly into a category.
     CSV format: trx_date, name, amount, note. Each row goes to the MOB of its trx_date (created if needed,
-    without copying the plan forward).
+    without copying the plan forward). Positive rows fail when the category is flow (it takes no allocations).
 
     Returns:
         (data_dict, error_dict, status_code)
@@ -310,6 +327,10 @@ def import_category_csv(category: Category, file_obj) -> Tuple[Optional[Dict[str
             parsed_amount = Decimal(clean_amount_str)
         except Exception:
             errors.append(f"Row {row_idx}: Invalid amount '{trx_amount_str}'.")
+            continue
+
+        if parsed_amount > 0 and category.is_flow:
+            errors.append(f"Row {row_idx}: '{category.name}' is a flow category and takes no allocations (positive amounts).")
             continue
 
         created_transactions.append(

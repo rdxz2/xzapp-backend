@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Modal, Form, Input, Button, Popconfirm, Typography } from 'antd';
+import { Alert, Modal, Form, Input, Button, Popconfirm, Typography } from 'antd';
 import { DeleteOutlined, LockOutlined } from '@ant-design/icons';
 import type { BudgetMode, Category } from '../../types';
 import { BudgetModeField } from './BudgetModeField';
@@ -37,6 +37,7 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
 }) => {
   const [form] = Form.useForm();
   const isIncome = !!initialData?.is_income;
+  const budgetMode = Form.useWatch<BudgetMode | undefined>('budget_mode', form);
 
   useEffect(() => {
     if (open && initialData) {
@@ -108,6 +109,14 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
         </Form.Item>
 
         {!isIncome && <BudgetModeField />}
+        {!isIncome && budgetMode && budgetMode !== initialData?.budget_mode && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="The budget mode applies to the whole history of this category: carry-over and the unallocated pool of earlier months are recalculated."
+          />
+        )}
 
         <CategoryColorField />
       </Form>

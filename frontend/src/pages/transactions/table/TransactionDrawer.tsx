@@ -9,6 +9,7 @@ import { PaidBadge } from './PaidBadge';
 import { CategoryLabel, CategoryOptionLabel } from './CategoryLabel';
 import { NameSuggestionLabel } from './NameSuggestionLabel';
 import { matchSuggestions, suggestionFill } from './quickAdd';
+import { isFlow } from './categorySummary';
 import { effectiveType, isDraftComplete, type CategoryOption, type RowValues } from './rows';
 
 // Marks the history entry pushed while the drawer is open
@@ -175,6 +176,7 @@ const DrawerForm: React.FC<Omit<TransactionDrawerProps, 'initial'> & { initial: 
             value={effectiveType(form, category)}
             onChange={(type) => setField('type', type)}
             isIncomeCategory={!!category?.is_income}
+            isFlowCategory={!!category && isFlow(category)}
           />
           <InputNumber<number>
             style={{ flex: 1 }}

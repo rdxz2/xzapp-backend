@@ -194,7 +194,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
       message.success('Category updated');
     } catch (err: unknown) {
       console.error(err);
-      message.error(firstFieldError(err, ['name'], 'Failed to update category'));
+      message.error(firstFieldError(err, ['name', 'budget_mode'], 'Failed to update category'));
     } finally {
       await reload();
       setEditingCategory(null);

@@ -336,8 +336,6 @@ class LedgerTests(JajanTestCase):
         self.post_tx(self.food_id, sep["mob_id"], "2026-09-01", "Food budget", "2000000", "income")
         self.post_tx(self.food_id, sep["mob_id"], "2026-09-05", "Groceries", "500000", "expense")
         self.post_tx(home_id, sep["mob_id"], "2026-09-10", "AC repair", "3000000", "expense")
-        # An allocation into a flow category has no effect
-        self.post_tx(home_id, sep["mob_id"], "2026-09-12", "Home budget", "200000", "income")
 
         stats = self.mob_data(self.board_id, "2026-09")["stats"]
         self.assertEqual(dec(stats["allocated"]), dec("2000000"))
@@ -354,13 +352,45 @@ class LedgerTests(JajanTestCase):
         self.assertEqual(total_carryover, dec(oct_["stats"]["expected_starting_balance"]))
         self.assertEqual(dec(oct_["stats"]["starting_balance"]), dec("6500000"))
 
-        # Switching Food to flow applies to its history: its balance returns to the pool
-        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "flow"}, format="json")
+        # Switching Food to budgeted applies to its history: its balance returns to the pool
+        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "budgeted"}, format="json")
         self.assertEqual(res.status_code, 200)
         oct_ = self.mob_data(self.board_id, "2026-10")
         self.assertEqual(dec(self.category(oct_, "Food")["carryover"]), dec("0"))
         self.assertEqual(dec(self.category(oct_, "Income")["carryover"]), dec("6500000"))
         self.assertEqual(dec(oct_["stats"]["expected_starting_balance"]), dec("6500000"))
+
+    def test_flow_category_refuses_allocations(self):
+        home_id = self.add_category(self.board_id, "Home", budget_mode="flow")
+        mob_id = self.mob_data(self.board_id, "2026-10")["mob_id"]
+        res = self.post_tx(home_id, mob_id, "2026-10-01", "Home budget", "200000", "income")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("amount", res.data)
+        # Turning an expense into a positive row, or moving an allocation into a flow category, is refused too
+        expense_id = self.post_tx(home_id, mob_id, "2026-10-02", "Lamp", "50000", "expense").data["id"]
+        res = self.client.patch(f"/api/transactions/{expense_id}/", {"type": "income"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        allocation_id = self.post_tx(self.food_id, mob_id, "2026-10-03", "Food budget", "100000", "income").data["id"]
+        res = self.client.patch(f"/api/transactions/{allocation_id}/", {"category": home_id}, format="json")
+        self.assertEqual(res.status_code, 400)
+        # The income category is not a flow category
+        res = self.post_tx(self.income_id, mob_id, "2026-10-25", "Salary", "5000000", "income")
+        self.assertEqual(res.status_code, 201)
+
+    def test_switch_to_flow_is_refused_while_category_has_allocations(self):
+        mob_id = self.mob_data(self.board_id, "2026-10")["mob_id"]
+        self.post_tx(self.food_id, mob_id, "2026-10-02", "Lunch", "50000", "expense")
+        allocation_id = self.post_tx(self.food_id, mob_id, "2026-10-01", "Food budget", "100000", "income").data["id"]
+        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "flow"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("1 allocation row", str(res.data["budget_mode"]))
+        # Other modes and fields stay editable
+        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "budgeted", "name": "Meals"}, format="json")
+        self.assertEqual(res.status_code, 200)
+
+        self.client.delete(f"/api/transactions/{allocation_id}/")
+        res = self.client.patch(f"/api/categories/{self.food_id}/", {"budget_mode": "flow"}, format="json")
+        self.assertEqual(res.status_code, 200)
 
     def test_budgeted_category_resets_every_month(self):
         snacks_id = self.add_category(self.board_id, "Snacks", budget_mode="budgeted")
@@ -401,7 +431,6 @@ class LedgerTests(JajanTestCase):
         jan = self.mob_data(self.board_id, "2027-01")
         self.post_tx(home_id, jan["mob_id"], "2027-01-03", "Installment", "3400000", "expense", is_recurring=True)
         self.post_tx(home_id, jan["mob_id"], "2027-01-04", "Gorden", "88000", "expense")
-        self.post_tx(home_id, jan["mob_id"], "2027-01-05", "Home budget", "10000", "income")
         self.post_tx(self.food_id, jan["mob_id"], "2027-01-06", "Lunch", "50000", "expense")
 
         feb = self.mob_data(self.board_id, "2027-02")
@@ -508,6 +537,33 @@ class CsvTests(JajanTestCase):
             ["mob_date", "trx_date", "category", "name", "amount", "note", "is_paid"],
             ["2026-10", "2026-10-05", "Expenses", "Coffee", "-25000", "", "false"],
         ])
+
+    def test_board_csv_import_and_flow_allocations(self):
+        board_id = self.make_board()
+        self.add_category(board_id, "Home", budget_mode="flow")
+        res = self.import_csv(board_id, (
+            b"trx_date,category,name,amount\n"
+            b"2026-10-01,Home,Home budget,200000\n"
+        ))
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("flow category", res.data["details"][0])
+
+        # A new category with positive rows is created as rollover, one without as flow
+        res = self.import_csv(board_id, (
+            b"trx_date,category,name,amount\n"
+            b"2026-10-01,Savings,Savings budget,500000\n"
+            b"2026-10-02,Savings,Gift,-100000\n"
+            b"2026-10-03,Snacks,Chips,-20000\n"
+        ))
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(Category.objects.get(board_id=board_id, name="Savings").budget_mode, "rollover")
+        self.assertEqual(Category.objects.get(board_id=board_id, name="Snacks").budget_mode, "flow")
+
+        home = Category.objects.get(board_id=board_id, name="Home")
+        csv_file = SimpleUploadedFile("home.csv", b"trx_date,name,amount\n2026-10-01,Home budget,200000\n", content_type="text/csv")
+        res = self.client.post(f"/api/categories/{home.id}/import_csv/", {"file": csv_file}, format="multipart")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("flow category", res.data["details"][0])
 
     def test_category_csv_import_routes_by_date(self):
         board_id = self.make_board()

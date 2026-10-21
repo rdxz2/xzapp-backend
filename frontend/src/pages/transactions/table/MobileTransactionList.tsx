@@ -9,6 +9,7 @@ import { getExpenseShadeColor, getIncomeShadeColor } from '../../../utils/expens
 import { CategoryLabel } from './CategoryLabel';
 import { PaidBadge } from './PaidBadge';
 import { RecurringIcon } from './RecurringIcon';
+import { AllocationTag } from './AllocationTag';
 import { TransactionDrawer } from './TransactionDrawer';
 import { QuickAddBar } from './QuickAddBar';
 import type { TransactionMutations } from './useTransactionMutations';
@@ -18,6 +19,7 @@ import {
   defaultDraftDate,
   flattenRows,
   categoryOptionsFor,
+  isAllocation,
   toDraftBuffer,
   type DraftBuffer,
   type RowValues,
@@ -235,6 +237,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
                     </Text>
                     <Text style={{ fontSize: 13, fontWeight: 600, display: 'block', wordBreak: 'break-word' }}>
                       {row.tx.name}
+                      {isAllocation(row.category, amount) && <AllocationTag />}
                       {row.values.is_recurring && <RecurringIcon />}
                     </Text>
                     {row.tx.note && (
@@ -249,8 +252,11 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
                     style={{
                       fontSize: 13,
                       flexShrink: 0,
-                      color:
-                        amount < 0 ? getExpenseShadeColor(amount, settings, token) : getIncomeShadeColor(amount, settings, token),
+                      color: isAllocation(row.category, amount)
+                        ? token.colorInfo
+                        : amount < 0
+                          ? getExpenseShadeColor(amount, settings, token)
+                          : getIncomeShadeColor(amount, settings, token),
                     }}
                   />
                   <PaidBadge

@@ -13,7 +13,7 @@ ZERO = Decimal('0.00')
 
 # Row filters by meaning (see Transaction.kind). Allocations only move money from the pool into a funded
 # (rollover or budgeted) category; expenses are real money leaving the board (a flow category's straight from the
-# pool). Allocation rows of a flow category have no effect, so a category's balance survives a switch of its mode.
+# pool). A flow category takes no allocation rows (any saved before that rule are ignored).
 # Rollover categories carry their balance over; budgeted and flow categories carry nothing, so only their expenses
 # leave the pool for good (a budgeted category's leftover returns to it).
 EXPENSES = Q(category__is_income=False, amount__lt=0)

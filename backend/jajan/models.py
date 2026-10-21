@@ -85,8 +85,8 @@ class Category(models.Model):
     - rollover: funded by allocation rows from the pool; its balance carries over month to month;
     - budgeted: funded by allocation rows like a rollover category, but it resets every month: its leftover (or
       overspend) goes back to the pool and it never carries anything over;
-    - flow: no budget; its expenses draw on the pool directly, it never carries anything over and its
-      positive rows have no effect (record a refund as income instead).
+    - flow: no budget; its expenses draw on the pool directly and it never carries anything over. It takes no
+      positive rows (the API refuses them; record a refund as income), so it cannot switch to flow while it has any.
     """
     ROLLOVER = 'rollover'
     BUDGETED = 'budgeted'
@@ -141,6 +141,11 @@ class Category(models.Model):
     def is_funded(self) -> bool:
         """Spending category funded by allocations (rollover or budgeted)"""
         return not self.is_income and self.budget_mode in self.FUNDED_MODES
+
+    @property
+    def is_flow(self) -> bool:
+        """Unbudgeted spending category: takes no allocations (positive rows)"""
+        return not self.is_income and self.budget_mode == self.FLOW
 
     def is_visible_in(self, mob_str: str) -> bool:
         return not self.archived_from or mob_str < self.archived_from
