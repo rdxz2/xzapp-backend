@@ -69,7 +69,8 @@ interface CategoryRowProps {
   selected: boolean;
   /** Top border separating it from the row above */
   divided: boolean;
-  onSelect: () => void;
+  /** `additive`: Ctrl/Cmd-click, toggles the row in the selection instead of replacing it */
+  onSelect: (additive: boolean) => void;
   onEditCategory: (category: Category) => void;
 }
 
@@ -107,7 +108,7 @@ const CategoryRow: React.FC<CategoryRowProps> = ({
   return (
     <div
       ref={setNodeRef}
-      onClick={onSelect}
+      onClick={(e) => onSelect(e.ctrlKey || e.metaKey)}
       aria-pressed={selected}
       style={{
         padding: '8px 12px 8px 4px',
@@ -269,8 +270,9 @@ interface CategoryPaneProps {
   isMobile: boolean;
   /** Categories the table is filtered to; highlighted */
   selectedIds: number[];
-  /** Click on a row: filter the table to it (or clear that filter) */
-  onSelectCategory: (categoryId: number) => void;
+  /** Click on a row: filter the table to it (or clear that filter); Ctrl/Cmd-click (`additive`) adds it to or removes
+   * it from the filter */
+  onSelectCategory: (categoryId: number, additive: boolean) => void;
   /** New board order of the shown categories after a drag */
   onReorder: (categoryIds: number[]) => void;
   onAddCategory: () => void;
@@ -279,7 +281,7 @@ interface CategoryPaneProps {
 
 /**
  * Every category shown in the month (with or without rows) and its balance; click a row to filter the table to
- * it, drag its handle to reorder. Desktop: a pane left of the grid,
+ * it (Ctrl/Cmd-click to add or remove it from the filter), drag its handle to reorder. Desktop: a pane left of the grid,
  * as tall as the grid, collapsible to a button (remembered per device). Mobile: a collapsed section above the list.
  */
 export const CategoryPane: React.FC<CategoryPaneProps> = ({
@@ -323,7 +325,7 @@ export const CategoryPane: React.FC<CategoryPaneProps> = ({
             pool={pool}
             selected={selectedIds.includes(category.id)}
             divided={i > 0}
-            onSelect={() => onSelectCategory(category.id)}
+            onSelect={(additive) => onSelectCategory(category.id, additive)}
             onEditCategory={onEditCategory}
           />
         ))}

@@ -54,9 +54,18 @@ export const TableView = React.memo<TableViewProps>(function TableView({
     return shown.length === selectedFilter.length ? selectedFilter : shown;
   }, [selectedFilter, categories]);
 
-  // Clicking the only filtered category clears the filter
-  const selectCategory = (categoryId: number) =>
+  // Clicking the only filtered category clears the filter; Ctrl/Cmd-click toggles one category in the filter
+  const selectCategory = (categoryId: number, additive: boolean) => {
+    if (additive) {
+      setCategoryFilter(
+        categoryFilter.includes(categoryId)
+          ? categoryFilter.filter((id) => id !== categoryId)
+          : [...categoryFilter, categoryId],
+      );
+      return;
+    }
     setCategoryFilter(categoryFilter.length === 1 && categoryFilter[0] === categoryId ? [] : [categoryId]);
+  };
 
   // Optimistic reorder; reload from the server if saving fails
   const handleReorder = async (categoryIds: number[]) => {
