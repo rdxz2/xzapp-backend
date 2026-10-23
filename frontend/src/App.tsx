@@ -4,7 +4,6 @@ import {
   Layout,
   Menu,
   Typography,
-  Switch,
   Avatar,
   Tooltip,
   Button,
@@ -14,6 +13,7 @@ import {
   Badge,
   App as AntdApp,
   theme as antdTheme,
+  type ButtonProps,
   message as antdStaticMessage,
 } from 'antd';
 import {
@@ -26,6 +26,8 @@ import {
   SettingOutlined,
   LogoutOutlined,
   AlertOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import type { Board } from './types';
 import { getAttention, getBoards } from './api';
@@ -55,6 +57,26 @@ const { useBreakpoint } = Grid;
 
 type Route = 'transactions' | 'attention' | 'dashboard' | 'settings';
 
+const SIDER_WIDTH = 240;
+const SIDER_COLLAPSED_WIDTH = 80;
+
+// Per-device memory of the collapsed desktop sidebar; storage can be unavailable, so access is guarded
+const SIDER_COLLAPSED_KEY = 'app.siderCollapsed';
+const readSiderCollapsed = () => {
+  try {
+    return localStorage.getItem(SIDER_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+const writeSiderCollapsed = (collapsed: boolean) => {
+  try {
+    localStorage.setItem(SIDER_COLLAPSED_KEY, String(collapsed));
+  } catch (err) {
+    console.error(err);
+  }
+};
+
 interface SidebarContentProps {
   isDarkMode: boolean;
   setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -63,6 +85,9 @@ interface SidebarContentProps {
   onCloseDrawer?: () => void;
   /** Actionable items of the needs-attention inbox (badge on its menu item) */
   attentionCount: number;
+  /** Desktop sidebar collapsed to icons; the toggle is shown only when `onToggleCollapsed` is given */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 function SidebarContent({
@@ -72,7 +97,49 @@ function SidebarContent({
   onNavigate,
   onCloseDrawer,
   attentionCount,
+  collapsed = false,
+  onToggleCollapsed,
 }: SidebarContentProps) {
+  const sidebarActions: (ButtonProps & { key: string; title: string })[] = [
+    {
+      key: 'theme',
+      title: isDarkMode ? 'Light mode' : 'Dark mode',
+      icon: isDarkMode ? <BulbFilled /> : <MoonOutlined />,
+      'aria-label': isDarkMode ? 'Switch to light mode' : 'Switch to dark mode',
+      onClick: () => setIsDarkMode((dark) => !dark),
+    },
+    {
+      key: 'settings',
+      title: 'Settings',
+      icon: <SettingOutlined />,
+      'aria-label': 'Settings',
+      color: currentRoute === 'settings' ? 'primary' : 'default',
+      onClick: () => {
+        onNavigate('settings');
+        onCloseDrawer?.();
+      },
+    },
+    {
+      key: 'signout',
+      title: 'Sign out (coming soon)',
+      icon: <LogoutOutlined />,
+      'aria-label': 'Sign out',
+      disabled: true,
+    },
+    ...(onToggleCollapsed
+      ? [
+          {
+            key: 'collapse',
+            title: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+            icon: collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />,
+            'aria-label': collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+            'aria-expanded': !collapsed,
+            onClick: onToggleCollapsed,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div
       style={{
@@ -86,10 +153,10 @@ function SidebarContent({
       {/* Brand Header */}
       <div
         style={{
-          padding: '16px 20px',
+          padding: collapsed ? '16px 0' : '16px 20px',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: collapsed ? 'center' : 'flex-start',
           borderBottom: isDarkMode ? '1px solid #262626' : '1px solid #f5f5f5',
         }}
       >
@@ -116,40 +183,39 @@ function SidebarContent({
           >
             J
           </div>
-          <div>
-            <Title level={4} style={{ margin: 0, fontSize: 16, lineHeight: 1.2 }}>
-              Jajan
-            </Title>
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              Expense Tracker
-            </Text>
-          </div>
+          {!collapsed && (
+            <div>
+              <Title level={4} style={{ margin: 0, fontSize: 16, lineHeight: 1.2 }}>
+                Jajan
+              </Title>
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                Expense Tracker
+              </Text>
+            </div>
+          )}
         </div>
-        <Switch
-          checkedChildren={<BulbFilled />}
-          unCheckedChildren={<MoonOutlined />}
-          checked={isDarkMode}
-          onChange={setIsDarkMode}
-        />
       </div>
 
       {/* Navigation Menu */}
-      <div style={{ flex: 1, padding: '12px 8px', overflowY: 'auto' }}>
-        <div style={{ padding: '4px 12px 8px' }}>
-          <Text
-            type="secondary"
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              letterSpacing: 0.5,
-              textTransform: 'uppercase',
-            }}
-          >
-            Menu
-          </Text>
-        </div>
+      <div style={{ flex: 1, padding: collapsed ? '12px 0' : '12px 8px', overflowY: 'auto', overflowX: 'hidden' }}>
+        {!collapsed && (
+          <div style={{ padding: '4px 12px 8px' }}>
+            <Text
+              type="secondary"
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                letterSpacing: 0.5,
+                textTransform: 'uppercase',
+              }}
+            >
+              Menu
+            </Text>
+          </div>
+        )}
         <Menu
           mode="inline"
+          inlineCollapsed={collapsed}
           selectedKeys={[currentRoute]}
           onSelect={({ key }) => {
             onNavigate(key as Route);
@@ -164,7 +230,14 @@ function SidebarContent({
             },
             {
               key: 'attention',
-              icon: <AlertOutlined />,
+              // Collapsed, the label (and its badge) is hidden, so a dot on the icon flags pending items
+              icon: collapsed ? (
+                <Badge dot={attentionCount > 0} size="small">
+                  <AlertOutlined />
+                </Badge>
+              ) : (
+                <AlertOutlined />
+              ),
               label: (
                 <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   Needs attention
@@ -184,7 +257,7 @@ function SidebarContent({
       {/* Sidebar profile section at bottom */}
       <div
         style={{
-          padding: '14px 16px',
+          padding: collapsed ? '14px 8px' : '14px 16px',
           borderTop: isDarkMode ? '1px solid #262626' : '1px solid #f0f0f0',
           background: isDarkMode ? '#1a1a1a' : '#fafafa',
           display: 'flex',
@@ -192,44 +265,52 @@ function SidebarContent({
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'flex-start',
+            gap: 10,
+            minWidth: 0,
+            overflow: 'hidden',
+          }}
+        >
           <Avatar
             size="default"
             icon={<UserOutlined />}
             style={{ backgroundColor: '#1677ff', flexShrink: 0 }}
           />
-          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-            <Text strong ellipsis style={{ fontSize: 13, lineHeight: 1.3 }}>
-              Demo User
-            </Text>
-            <Text type="secondary" ellipsis style={{ fontSize: 11 }}>
-              Free plan
-            </Text>
-          </div>
+          {!collapsed && (
+            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+              <Text strong ellipsis style={{ fontSize: 13, lineHeight: 1.3 }}>
+                Demo User
+              </Text>
+              <Text type="secondary" ellipsis style={{ fontSize: 11 }}>
+                Free plan
+              </Text>
+            </div>
+          )}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Tooltip title="Settings">
-            <Button
-              variant="text"
-              color={currentRoute === 'settings' ? 'primary' : 'default'}
-              icon={<SettingOutlined />}
-              aria-label="Settings"
-              style={{ flex: 1 }}
-              onClick={() => {
-                onNavigate('settings');
-                onCloseDrawer?.();
-              }}
-            />
-          </Tooltip>
-          <Tooltip title="Sign out (coming soon)">
-            <Button
-              variant="text"
-              icon={<LogoutOutlined />}
-              aria-label="Sign out"
-              disabled
-              style={{ flex: 1 }}
-            />
-          </Tooltip>
+        {/* Actions under the user information: one row, or one column when collapsed */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: collapsed ? 'column' : 'row',
+            alignItems: 'stretch',
+            gap: collapsed ? 4 : 8,
+          }}
+        >
+          {sidebarActions.map(({ key, title, ...button }) => (
+            <Tooltip key={key} title={title} placement={collapsed ? 'right' : 'top'}>
+              <Button
+                variant="text"
+                color="default"
+                {...button}
+                block={collapsed}
+                style={{ flex: collapsed ? undefined : 1 }}
+              />
+            </Tooltip>
+          ))}
         </div>
       </div>
     </div>
@@ -247,6 +328,11 @@ function MainLayout({
   const screens = useBreakpoint();
   const isMobile = screens.md === false;
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [siderCollapsed, setSiderCollapsed] = useState(readSiderCollapsed);
+  const toggleSiderCollapsed = () => {
+    writeSiderCollapsed(!siderCollapsed);
+    setSiderCollapsed(!siderCollapsed);
+  };
 
   // Simple router based on window.location.pathname
   const getCurrentRoute = (): Route | 'not_found' => {
@@ -409,7 +495,11 @@ function MainLayout({
     >
       {/* Desktop Left Side Menu Bar */}
       <Sider
-        width={240}
+        width={SIDER_WIDTH}
+        collapsible
+        collapsed={siderCollapsed}
+        collapsedWidth={SIDER_COLLAPSED_WIDTH}
+        trigger={null}
         theme={isDarkMode ? 'dark' : 'light'}
         style={{
           background: isDarkMode ? '#141414' : '#ffffff',
@@ -425,6 +515,8 @@ function MainLayout({
           currentRoute={currentRoute}
           onNavigate={navigateTo}
           attentionCount={attentionCount}
+          collapsed={siderCollapsed}
+          onToggleCollapsed={toggleSiderCollapsed}
         />
       </Sider>
 
@@ -503,12 +595,6 @@ function MainLayout({
               </Title>
             </div>
           </div>
-          <Switch
-            checkedChildren={<BulbFilled />}
-            unCheckedChildren={<MoonOutlined />}
-            checked={isDarkMode}
-            onChange={setIsDarkMode}
-          />
         </Header>
 
         {currentRoute === 'transactions' ? (
