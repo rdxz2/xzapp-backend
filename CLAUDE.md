@@ -1,27 +1,37 @@
-# Jajan Project Guidelines
+# xzapp Project Guidelines
 
-Personal financial ledger: monthly income/expenses across customizable boards ("buckets"), a Monthly Transactions page (spreadsheet-style table of one month), a needs-attention inbox plus an insights dashboard. Monorepo: `backend/` (Django API) and `frontend/` (React client). All code, UI labels and docs are in English.
+Personal app suite with two apps sharing one backend, one frontend and one database:
+- **Finance**: personal financial ledger: monthly income/expenses across customizable boards ("buckets"), a Monthly Transactions page (spreadsheet-style table of one month), a needs-attention inbox plus an insights dashboard.
+- **Todo**: projects -> tasks -> subtasks, Todoist-style quick add, tags, deadlines, priorities, markdown descriptions, plus an MCP server for Claude.
 
-## Product direction
-Jajan is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened. It is a personal project today and is intended to be released commercially later; until it serves customers, breaking changes to models, rules and data are acceptable.
+Monorepo: `backend/` (Django API, project package `xzapp`, apps `finance` and `todo`), `frontend/` (one React client, code split per app under `src/finance/` and `src/todo/`, shared shell in `src/App.tsx` + `src/shell/`), `mcp/` (Todo MCP server). All code, UI labels and docs are in English. Personal project: no auth, breaking changes to models, rules and data are acceptable.
 
 ## Where to look
 | Need | Read |
 | :--- | :--- |
 | Models, endpoints, services, backend rules | `backend/CLAUDE.md` |
-| Components, UI-to-file map, state, mobile behavior | `frontend/CLAUDE.md` |
+| Routes, menu, components, UI-to-file map, state, mobile behavior | `frontend/CLAUDE.md` |
+| Todo MCP tools and setup (registered at Claude Code user scope, usable from any folder) | `mcp/README.md`, root `README.md` |
 | Setup / feature overview | `README.md` (root, `backend/`, `frontend/`) |
-| Repetitive tasks (tests, UI patterns) | `.skills/jajan-manage`, `.skills/dev-frontend` (`.agents/skills` is a symlink to `.skills`) |
-| Original planning prompt (superseded, do not implement from it) | `docs/history/INITIAL_PROMPT.md` |
+| Repetitive tasks (tests, UI patterns) | `.skills/xzapp-manage`, `.skills/dev-frontend` |
 
-Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for tests); React 19 + TypeScript + Vite, Ant Design v6 (design tokens via `theme.useToken()`, no custom CSS, dark mode via `darkAlgorithm`). Three containers (`postgres`, `backend`, `frontend`) in `docker-compose.yml`.
+Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for tests); React 19 + TypeScript + Vite, Ant Design v6 (design tokens via `theme.useToken()`, no custom CSS beyond `src/index.css`, dark mode via `darkAlgorithm`), react-router, `@ant-design/plots` (finance), dnd-kit, TipTap + chrono-node (todo), dayjs; MCP via the official `mcp` Python SDK. Three containers (`postgres`, `backend`, `frontend`) in `docker-compose.yml` on host ports 5432 / 8000 / 5173.
+
+## URLs
+- API: `/api/finance/...` (`backend/finance/urls.py`) and `/api/todo/...` (`backend/todo/urls.py`), mounted in `backend/xzapp/urls.py`.
+- UI: `/finance/...` and `/todo/...`, `/settings`; `/` opens `/finance/transactions` (see `frontend/CLAUDE.md`).
 
 ## Execution rules (IMPORTANT)
 - Edit code directly, then run fast checks only: `npm run lint` and `npm run build` in `frontend/`, `uv run python manage.py check` (and `uv run python manage.py test`) in `backend/`.
-- Do **not** run `migrate`, `docker compose exec`, container restarts or manual container validation. You may create migration files with `makemigrations`; the user applies them.
-- Commands: `make dd` (build + run all), `make ddd` (same, plus fresh `node_modules` / `.venv` volumes; tell the user to run it after adding a dependency), `make up` / `make down`, `make test` (backend tests + frontend lint + build).
+- Do **not** run `migrate`, `docker compose exec`, container restarts or manual container validation. You may create migration files with `makemigrations`; the user applies them (`make migrate`).
+- Commands: `make dd` (build + run all), `make ddd` (same, plus fresh `node_modules` / `.venv` volumes; tell the user to run it after adding a dependency), `make up` / `make down`, `make test` (backend tests + MCP tool check + frontend lint + build).
 
-## Core business rules (source of truth)
+## Finance
+
+### Product direction
+Finance is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened. It is a personal project today and is intended to be released commercially later; until it serves customers, breaking changes to models, rules and data are acceptable.
+
+### Core business rules (source of truth)
 1. **Hierarchy**: `Board` -> `MOB` and `Board` -> `Category`; each `Transaction` belongs to one category and one MOB of the same board. Categories are board-level (shared by every month, stable ids), so carry-over follows a category by id across renames. There is no Template model and no budget field anywhere: all plan values are transactions.
 2. **MOB** = calendar Month-Of-Book (`YYYY-MM`). Any transaction date is allowed within a MOB.
 3. **Categories**: names are unique per board, case-insensitive and trimmed (DB constraint + serializer validation). Every board has exactly one income category (`is_income`, created as "Income" with the board); it can be renamed but never deleted, with or without rows (refused by the API and by a `pre_delete` guard on the model), and only disappears when its board is deleted. Spending categories are only created by the user (or by CSV import); none are added automatically. Every category has a color (`#rrggbb`): chosen in the UI when created or edited, or a random pick from a fixed 20-color pool when created without one (the board's Income category, CSV import). Deleting another category from MOB `m` deletes its rows from `m` onward and archives it (`archived_from = m`), so earlier months keep it; with no rows left it is deleted outright. Re-creating an archived name restores it. A category is shown in a MOB when not archived there or when it has rows in that MOB.
@@ -43,16 +53,32 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for te
 9. **Month-end review**: a MOB can be marked reviewed (`reviewed_at`) and reopened. Reviewing settles its unpaid rows: mark them paid, delete them, or move them into the next MOB (created with the plan copied forward when missing; same day of month, clamped, still unpaid). The UI only moves one-off rows (not recurring, income or allocations), since the next month's plan already has those. Reviewing never blocks editing.
 10. **Needs attention** (read only, across boards, never creates a MOB): unpaid rows dated before today (overdue), unpaid rows due in the next 7 days, funded categories with a negative remaining balance (paid and unpaid rows) in the current MOB, a negative unallocated pool in the current MOB, and the previous month when it exists and is not reviewed. Everything but the due-soon rows counts toward the sidebar badge.
 
+## Todo
+
+### Core business rules (source of truth)
+1. **Hierarchy**: `Project` -> `Task`; a task has an optional `parent` task in the same project. Depth 1 = top-level task, max depth 10 (`MAX_DEPTH`). Creating or moving a task beyond depth 10 is refused.
+2. **Ids** are plain auto-increment integers (no UUIDs). URLs carry them: `/todo/projects/<id>`, `/todo/tasks/<id>`.
+3. **Completion** never cascades: completing a parent leaves its children alone; the parent's progress bar shows `direct children completed / direct children`.
+4. **Delete** cascades: deleting a task deletes its whole subtree; deleting a project deletes all its tasks. The UI always confirms first.
+5. **Deadline**: one optional, editable datetime (`deadline`). `deadline_has_time = false` means all day, stored as 23:59:59 local time of that day and shown without a time. Overdue = open task with a deadline before now.
+6. **Priority**: 1 (p1, highest, red) to 4 (p4, none, default).
+7. **Tags** are global, unique case-insensitively, each with a color. Tasks set tags by name (`tag_names`); unknown names are created with a random color from the shared pool.
+8. **Order**: siblings (same project + parent) and projects have a manual `position`. New tasks and projects go last. Reordering a subset (e.g. only open tasks) keeps the other siblings in their slots.
+9. **Move** changes the parent or project of a task and its whole subtree (project and depth updated); a task cannot move under itself or its descendants.
+10. **Cross-project views** (Today, Upcoming, tag lists) skip archived projects. Today = open tasks with a deadline before tomorrow; Upcoming = open tasks before today + N days, grouped by day, overdue first. Time windows are computed by the client and sent as ISO datetimes, so the backend has no timezone logic.
+
 ## Conventions
-- Business logic lives in `backend/jajan/services/`; views stay thin.
-- Types mirror across `backend/jajan/serializers.py`, `frontend/src/types.ts` and `frontend/src/api.ts`.
-- Adding a field end to end: model -> `makemigrations` -> serializer (+ validation) -> service output if aggregated -> `types.ts` -> `api.ts` -> UI -> tests in `backend/jajan/tests.py`.
-- Backend tests: single file `backend/jajan/tests.py`; run one with `uv run python manage.py test jajan.tests.<Class>.<test>`. There is no frontend test runner; `npm run lint` (warnings fail) and `npm run build` (tsc + Vite) are the gate. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
+- Business logic lives in services: `backend/finance/services/` and `backend/todo/services.py`; views stay thin.
+- Types mirror across the app's serializers, `frontend/src/<app>/types.ts` and `frontend/src/<app>/api.ts` (todo also: the output shaping in `mcp/src/todo_mcp/server.py`).
+- Adding a field end to end: model -> `makemigrations <app>` -> serializer (+ validation) -> service output if aggregated -> `types.ts` -> `api.ts` -> UI -> MCP tool (todo, if useful) -> tests in `backend/<app>/tests.py`.
+- Backend tests: one file per app (`backend/finance/tests.py`, `backend/todo/tests.py`); run one with `uv run python manage.py test finance.tests.<Class>.<test>`. There is no frontend test runner; `npm run lint` (warnings fail) and `npm run build` (tsc + Vite) are the gate. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
+- The two apps do not import each other's code (backend or frontend); only the frontend shell (`src/App.tsx`, `src/shell/`) knows both.
 
 ## Documentation maintenance
 Update docs in the same change when you alter behavior, but only the file that owns the topic (do not duplicate content across files):
 - Business rules / cross-cutting conventions -> this file.
 - Models, endpoints, services -> `backend/CLAUDE.md`.
-- Components, routing, UI mapping -> `frontend/CLAUDE.md`.
+- Components, routing, menu, UI mapping -> `frontend/CLAUDE.md`.
+- MCP tools -> `mcp/README.md`.
 - Feature list / setup commands -> the relevant `README.md`.
 Keep docs factual: describe what exists, cite file paths (not line numbers or pasted code), and delete outdated statements rather than annotating them.

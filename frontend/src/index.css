@@ -102,3 +102,109 @@ html, body, #root {
   }
 }
 
+/* Quick add: the input text is transparent over a mirror that paints the parsed tokens */
+.quick-add-input {
+  color: transparent;
+  background: transparent;
+}
+.quick-add-input::placeholder {
+  color: var(--quick-add-placeholder);
+}
+
+/* TipTap / ProseMirror editor */
+.md-editor .ProseMirror {
+  outline: none;
+  min-height: 96px;
+  line-height: 1.6;
+}
+.md-editor .ProseMirror > :first-child {
+  margin-top: 0;
+}
+.md-editor .ProseMirror > :last-child {
+  margin-bottom: 0;
+}
+.md-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  opacity: 0.45;
+}
+.md-editor .ProseMirror pre,
+.md-view pre {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+  overflow-x: auto;
+}
+.md-editor .ProseMirror code,
+.md-view code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.15);
+  font-size: 0.9em;
+}
+.md-editor .ProseMirror pre code,
+.md-view pre code {
+  padding: 0;
+  background: none;
+}
+.md-editor .ProseMirror blockquote,
+.md-view blockquote {
+  margin-left: 0;
+  padding-left: 12px;
+  border-left: 3px solid rgba(127, 127, 127, 0.4);
+  opacity: 0.85;
+}
+.md-editor .ProseMirror ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 4px;
+}
+.md-editor .ProseMirror ul[data-type='taskList'] li {
+  display: flex;
+  gap: 8px;
+}
+
+/* Read-only description under a task row */
+.md-view {
+  line-height: 1.5;
+  word-break: break-word;
+}
+.md-view > :first-child {
+  margin-top: 0;
+}
+.md-view > :last-child {
+  margin-bottom: 0;
+}
+.md-view p,
+.md-view ul,
+.md-view ol,
+.md-view pre,
+.md-view blockquote {
+  margin: 4px 0;
+}
+.md-view ul,
+.md-view ol {
+  padding-left: 20px;
+}
+.md-view h1,
+.md-view h2,
+.md-view h3 {
+  margin: 6px 0 2px;
+  font-size: 1.05em;
+}
+
+/* Drag handle shows on hover (always visible on touch screens) */
+.task-row .drag-handle {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.task-row:hover .drag-handle,
+.task-row:focus-within .drag-handle {
+  opacity: 1;
+}
+@media (hover: none) {
+  .task-row .drag-handle {
+    opacity: 1;
+  }
+}

@@ -1,11 +1,11 @@
 ---
 name: dev-frontend
-description: Instructions and best practices for developing the Jajan frontend (React 19, TypeScript, Ant Design v6, page routing, enter-to-submit form patterns, modal development & maintenance, and repetitive utilities/components).
+description: Instructions and best practices for developing the xzapp frontend (Finance and Todo apps) (React 19, TypeScript, Ant Design v6, page routing, enter-to-submit form patterns, modal development & maintenance, and repetitive utilities/components).
 ---
 
-# Jajan Frontend Development Guide (`dev-frontend`)
+# xzapp Frontend Development Guide (`dev-frontend`)
 
-This skill provides step-by-step instructions, design patterns, and code conventions for developing and maintaining the Jajan frontend web application.
+This skill provides step-by-step instructions, design patterns, and code conventions for developing and maintaining the xzapp frontend web application.
 
 ---
 
@@ -17,99 +17,28 @@ This skill provides step-by-step instructions, design patterns, and code convent
   - Pure Ant Design standard components and Design Tokens via `theme.useToken()`.
   - **No raw CSS hacking or hardcoded hex colors** for theme elements; ensure full compatibility with dark mode toggle (`darkAlgorithm`).
 - **Date Management**: Day.js (`dayjs`)
-- **HTTP Client**: Axios (`axios`) in `src/api.ts` with strict TypeScript models in `src/types.ts`.
+- **HTTP Client**: Axios (`axios`) in `src/<app>/api.ts` with strict TypeScript models in `src/<app>/types.ts` (`<app>` = `finance` or `todo`).
 - **Directory Layout**: see `frontend/CLAUDE.md` section 2 (single source of truth).
 
 ---
 
 ## 2. Page & Routing Development
 
-The application uses a lightweight browser history router built into `src/App.tsx` (without heavy external routing libraries).
+Routing uses `react-router` (`BrowserRouter` in `src/main.tsx`). The shell `src/App.tsx` mounts one route tree per app:
+- `/` redirects to `/finance/transactions`.
+- `/finance/*` -> `src/finance/FinanceApp.tsx` (`transactions/*`, `attention`, `dashboard`; owns boards and the selected board/month, kept in sync with `/finance/transactions/<boardId>/<YYYY-MM>` via `src/finance/utils/transactionsLocation.ts`).
+- `/todo/*` -> `src/todo/TodoApp.tsx` (`today`, `upcoming`, `projects`, `projects/:projectId`, `tasks/:taskId`, `tags`, `tags/:tagId`).
+- `/settings` -> `src/finance/pages/Settings.tsx`; anything else -> `src/shell/NotFound.tsx`.
 
-### How Routing Works
-- Active page is tracked by `currentRoute` state (`'transactions' | 'dashboard' | 'settings' | 'not_found'`).
-- `window.location.pathname` matches:
-  - `'/'`, `'/transactions/...'` or legacy `'/transactions/<kanban|table>/...'` / `'/kanban/...'` -> `MonthlyTransactions` (see `src/utils/transactionsLocation.ts`)
-  - `'/dashboard'` -> `Dashboard`
-  - Other paths -> `<Result status="404" />`
-- State is synchronized with browser Back/Forward buttons via `window.addEventListener('popstate', ...)`.
-- Navigation occurs via `navigateTo(targetRoute)` which executes `window.history.pushState({}, '', targetPath)`.
+The sidebar (`src/shell/Sidebar.tsx`) is an antd inline `Menu` with one collapsible submenu per app (Finance, Todo; Todo > Projects is a nested submenu listing each project). Every leaf menu key is the path it opens, so a click is just `navigate(key)`.
 
 ### Step-by-Step: Adding a New Page
-When adding a new page (e.g. `Settings`):
+1. Create the page under the owning app, e.g. `src/todo/pages/StatsPage.tsx` (`src/<app>/pages/`).
+2. Add a `<Route path="stats" element={<StatsPage />} />` to that app's routes (`TodoApp.tsx` or `FinanceApp.tsx`; paths are relative to `/todo` or `/finance`).
+3. Add a menu item `{ key: '/todo/stats', icon: <SomeOutlined />, label: 'Stats' }` to the app's submenu in `src/shell/Sidebar.tsx`, and teach `selectedKey()` there about any nested paths of the page.
+4. Link to it with `useNavigate()` / `<Link to="/todo/stats">`; always use absolute `/finance/...` or `/todo/...` paths.
 
-1. **Create the page component** under `src/pages/Settings.tsx`:
-   ```tsx
-   import React from 'react';
-   import { Layout, Typography, theme } from 'antd';
-   import type { Board } from '../types';
-
-   interface SettingsProps {
-     boards: Board[];
-     isDarkMode: boolean;
-   }
-
-   export const Settings: React.FC<SettingsProps> = ({ boards, isDarkMode }) => {
-     const { token } = theme.useToken();
-     return (
-       <div style={{ padding: 24, background: token.colorBgLayout, height: '100%', overflowY: 'auto' }}>
-         <Typography.Title level={3}>Settings</Typography.Title>
-         {/* Page content */}
-       </div>
-     );
-   };
-   ```
-
-2. **Update the route type** in `src/App.tsx`:
-   ```tsx
-   type AppRoute = 'transactions' | 'dashboard' | 'settings' | 'not_found';
-   ```
-
-3. **Update `getCurrentRoute` and `navigateTo`** in `src/App.tsx`:
-   ```tsx
-   const getCurrentRoute = (): AppRoute => {
-     const path = window.location.pathname;
-     if (isTransactionsPath(path)) return 'transactions';
-     if (path === '/dashboard') return 'dashboard';
-     if (path === '/settings') return 'settings';
-     return 'not_found';
-   };
-
-   const navigateTo = (route: AppRoute) => {
-     const pathMap: Record<AppRoute, string> = {
-       transactions: '/transactions',
-       dashboard: '/dashboard',
-       settings: '/settings',
-       not_found: '/404',
-     };
-     const targetPath = pathMap[route] || '/transactions';
-     if (window.location.pathname !== targetPath) {
-       window.history.pushState({}, '', targetPath);
-     }
-     setCurrentRoute(route);
-   };
-   ```
-
-4. **Add to the Sidebar Menu items** in `src/App.tsx`:
-   ```tsx
-   <Menu
-     mode="inline"
-     selectedKeys={[currentRoute]}
-     onSelect={({ key }) => navigateTo(key as AppRoute)}
-     items={[
-       { key: 'transactions', icon: <CalendarOutlined />, label: 'Monthly Transactions' },
-       { key: 'dashboard', icon: <BarChartOutlined />, label: 'Dashboard' },
-       { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
-     ]}
-   />
-   ```
-
-5. **Render the component in the Content slot** in `src/App.tsx`:
-   ```tsx
-   {currentRoute === 'transactions' && <MonthlyTransactions ... />}
-   {currentRoute === 'dashboard' && <Dashboard ... />}
-   {currentRoute === 'settings' && <Settings boards={boards} isDarkMode={isDarkMode} />}
-   ```
+A new app gets its own folder `src/<app>/` (api, types, pages, an `<App>App.tsx` route tree), a `/<app>/*` route in `src/App.tsx` and a submenu in the sidebar.
 
 ---
 
@@ -220,7 +149,7 @@ To ensure pressing `Enter` in any `<Input>` or `<InputNumber>` submits the modal
 ```
 
 > [!TIP]
-> Always verify that custom `onKeyDown` handlers whitelist the `'Enter'` key. Notice in `src/utils/formatters.ts`, `handleAmountKeyDown` explicitly checks `['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', ...].includes(e.key)`.
+> Always verify that custom `onKeyDown` handlers whitelist the `'Enter'` key. Notice in `src/finance/utils/formatters.ts`, `handleAmountKeyDown` explicitly checks `['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', ...].includes(e.key)`.
 
 ---
 
@@ -228,7 +157,7 @@ To ensure pressing `Enter` in any `<Input>` or `<InputNumber>` submits the modal
 
 ### Design Rules for Modals
 1. **Never inline large modals into page components**:
-   - Extract each modal into a dedicated file under `src/pages/transactions/` (e.g. `EditCategoryModal.tsx`, `CreateBoardModal.tsx`).
+   - Extract each modal into a dedicated file under `src/finance/pages/transactions/` (e.g. `EditCategoryModal.tsx`, `CreateBoardModal.tsx`).
    - Keeps parent pages like `MonthlyTransactions.tsx` readable and maintainable.
 2. **Standard Props Interface**:
    ```tsx
@@ -295,7 +224,7 @@ To ensure pressing `Enter` in any `<Input>` or `<InputNumber>` submits the modal
 
 Whenever implementing new UI or logic, reuse existing utilities instead of recreating them.
 
-### A. Number & Currency Formatters (`src/utils/formatters.ts`)
+### A. Number & Currency Formatters (`src/finance/utils/formatters.ts`)
 | Utility | Use Case | Example Output |
 | :--- | :--- | :--- |
 | `formatCurrency(val)` | Standard currency display with 1-2 decimal places | `1,250.00` |
@@ -355,19 +284,19 @@ const MyComponent = () => {
 };
 ```
 
-### D. Centralized API Layer (`src/api.ts` & `src/types.ts`)
-- All backend endpoints are centralized in `src/api.ts`.
+### D. Centralized API Layer (`src/<app>/api.ts` & `src/<app>/types.ts`)
+- All backend endpoints are centralized in the app's `api.ts` (`src/finance/api.ts` under `/api/finance`, `src/todo/api.ts` under `/api/todo`).
 - Never write raw `axios.get` or `fetch` inside components.
-- Always add TypeScript interface definitions to `src/types.ts`.
+- Always add TypeScript interface definitions to the app's `types.ts`.
 - Example:
   ```ts
-  // In src/types.ts
+  // In src/finance/types.ts
   export interface CategoryPayload {
     name: string;
     order?: number;
   }
 
-  // In src/api.ts
+  // In src/finance/api.ts
   export const updateCategory = async (id: number, payload: CategoryPayload): Promise<Category> => {
     const response = await api.patch<Category>(`/categories/${id}/`, payload);
     return response.data;
@@ -399,7 +328,7 @@ For transaction payment status toggles, reuse the established clickable pill bad
 </span>
 ```
 
-### F. Viewport-Filling Table Height (`src/pages/transactions/table/useTableHeight.ts`)
+### F. Viewport-Filling Table Height (`src/finance/pages/transactions/table/useTableHeight.ts`)
 When a panel should fill the space between its top edge and the bottom of the viewport:
 ```tsx
 import { useTableHeight } from './useTableHeight';

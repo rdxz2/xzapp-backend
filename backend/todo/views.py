@@ -1,0 +1,171 @@
+from django.db.models import F, Q
+from django.utils.dateparse import parse_datetime
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.request import Request
+from rest_framework.response import Response
+
+from . import services
+from .models import Task
+from .serializers import (
+    MoveTaskSerializer,
+    ProjectSerializer,
+    ReorderSerializer,
+    TagSerializer,
+    TaskSerializer,
+)
+
+TRUE_VALUES = ('1', 'true', 'yes')
+
+
+def _bool_param(request: Request, name: str) -> bool | None:
+    """'true'/'false' -> bool, missing or 'all' -> None."""
+    raw = request.query_params.get(name)
+    if raw is None or raw == 'all':
+        return None
+    return raw.lower() in TRUE_VALUES
+
+
+def _datetime_param(request: Request, name: str):
+    raw = request.query_params.get(name)
+    if not raw:
+        return None
+    value = parse_datetime(raw.replace(' ', '+'))
+    if value is None:
+        raise ValidationError({name: ['Use an ISO 8601 datetime with an offset.']})
+    return value
+
+
+class ProjectViewSet(viewsets.ModelViewSet):
+    """Projects with task stats. `?archived=true` lists archived ones, `?archived=all` everything."""
+
+    serializer_class = ProjectSerializer
+
+    def get_queryset(self):
+        qs = services.project_queryset()
+        if self.action == 'list':
+            archived = self.request.query_params.get('archived', 'false')
+            if archived != 'all':
+                qs = qs.filter(is_archived=archived.lower() in TRUE_VALUES)
+        return qs
+
+    def _respond(self, instance, code=status.HTTP_200_OK):
+        fresh = self.get_queryset().get(pk=instance.pk)
+        return Response(self.get_serializer(fresh).data, status=code)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._respond(serializer.save(), status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        serializer = self.get_serializer(self.get_object(), data=request.data, partial=kwargs.get('partial', False))
+        serializer.is_valid(raise_exception=True)
+        return self._respond(serializer.save())
+
+    @action(detail=False, methods=['post'])
+    def reorder(self, request):
+        serializer = ReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        services.reorder_projects(serializer.validated_data['ids'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TagViewSet(viewsets.ModelViewSet):
+    serializer_class = TagSerializer
+
+    def get_queryset(self):
+        return services.tag_queryset()
+
+
+class TaskViewSet(viewsets.ModelViewSet):
+    """Tasks.
+
+    List filters (combine freely):
+    - `project=<id>` and `parent=<id>|root`: direct children of a task, or the top-level tasks of a project
+    - `completed=true|false|all` (default all)
+    - `deadline_before` / `deadline_after`: ISO datetimes (before is exclusive, after inclusive)
+    - `has_deadline=true|false`, `tag=<id>`, `priority=<1-4>`, `q=<text in title or description>`
+    - `include_archived=true` to include tasks of archived projects in cross-project lists
+    Sibling lists are ordered by position; any deadline or cross-project list by deadline, then priority.
+    """
+
+    serializer_class = TaskSerializer
+
+    def get_queryset(self):
+        qs = services.task_queryset()
+        if self.action != 'list':
+            return qs
+        params = self.request.query_params
+        project = params.get('project')
+        parent = params.get('parent')
+        if project:
+            qs = qs.filter(project_id=project)
+        if parent == 'root':
+            qs = qs.filter(parent__isnull=True)
+        elif parent:
+            qs = qs.filter(parent_id=parent)
+        if not project and not parent and not _bool_param(self.request, 'include_archived'):
+            qs = qs.filter(project__is_archived=False)
+
+        completed = _bool_param(self.request, 'completed')
+        if completed is not None:
+            qs = qs.filter(is_completed=completed)
+        has_deadline = _bool_param(self.request, 'has_deadline')
+        if has_deadline is not None:
+            qs = qs.filter(deadline__isnull=not has_deadline)
+        before = _datetime_param(self.request, 'deadline_before')
+        after = _datetime_param(self.request, 'deadline_after')
+        if before:
+            qs = qs.filter(deadline__lt=before)
+        if after:
+            qs = qs.filter(deadline__gte=after)
+        if params.get('tag'):
+            qs = qs.filter(tags__id=params['tag'])
+        if params.get('priority'):
+            qs = qs.filter(priority=params['priority'])
+        if params.get('q'):
+            q = params['q'].strip()
+            qs = qs.filter(Q(title__icontains=q) | Q(description__icontains=q))
+
+        if parent:
+            return qs.order_by('position', 'id')
+        return qs.order_by(F('deadline').asc(nulls_last=True), 'priority', 'project__position', 'position', 'id')
+
+    def list(self, request, *args, **kwargs):
+        tasks = list(self.get_queryset())
+        context = {**self.get_serializer_context(), 'ancestors': services.ancestors_map(tasks)}
+        return Response(TaskSerializer(tasks, many=True, context=context).data)
+
+    def _respond(self, instance: Task, code=status.HTTP_200_OK):
+        fresh = services.task_queryset().get(pk=instance.pk)
+        return Response(self.get_serializer(fresh).data, status=code)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._respond(serializer.save(), status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        serializer = self.get_serializer(self.get_object(), data=request.data, partial=kwargs.get('partial', False))
+        serializer.is_valid(raise_exception=True)
+        return self._respond(serializer.save())
+
+    @action(detail=True, methods=['post'])
+    def move(self, request, pk=None):
+        """Body: `{"parent": <id>}` to nest under a task, or `{"parent": null, "project": <id>}` for top level."""
+        task = self.get_object()
+        serializer = MoveTaskSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        services.move_task(task, parent=data.get('parent'), project=data.get('project'))
+        return self._respond(task)
+
+    @action(detail=False, methods=['post'])
+    def reorder(self, request):
+        """Body: `{"ids": [...]}`, sibling task ids in their new order (a subset keeps the others' slots)."""
+        serializer = ReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        services.reorder_tasks(serializer.validated_data['ids'])
+        return Response(status=status.HTTP_204_NO_CONTENT)

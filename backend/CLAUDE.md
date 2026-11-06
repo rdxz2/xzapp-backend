@@ -1,15 +1,15 @@
 # Backend Service & Architecture Guide (`CLAUDE.md`)
 
-This guide outlines the backend architecture, service structure, API endpoints, database models, business logic (MOB, ledger chaining, and insights aggregation), and code locations for the Jajan API service. Use this lookup to instantly identify which file and class/method handles each functionality.
+This guide outlines the backend architecture, service structure, API endpoints, database models, business logic (MOB, ledger chaining, and insights aggregation), and code locations for the xzapp API (apps `finance` and `todo`). Use this lookup to instantly identify which file and class/method handles each functionality.
 
 ---
 
 ## 1. Tech Stack & Architecture
 - **Language & Runtime**: Python 3.14 with `uv` package manager
-- **Web Framework**: Django 6.x (`jajan_project`) + Django REST Framework (`djangorestframework`)
-- **Database**: PostgreSQL (`psycopg[binary]`) via Docker; SQLite fallback (`db.sqlite3`) for local testing
+- **Web Framework**: Django 6.x (project package `xzapp`, apps `finance` and `todo`) + Django REST Framework (`djangorestframework`)
+- **Database**: PostgreSQL (`psycopg[binary]`) via Docker when `DB_HOST` is set; otherwise SQLite (`SQLITE_PATH`, default `db.sqlite3`) for local testing
 - **CORS**: `django-cors-headers` allowing local Vite dev origin
-- **Architecture Pattern**: ViewSet controllers delegate heavy business calculations and file parsing to dedicated service modules under `jajan/services/`.
+- **Architecture Pattern**: ViewSet controllers delegate heavy business calculations and file parsing to dedicated service modules under `finance/services/` (finance) and `todo/services.py` (todo).
 
 ---
 
@@ -19,13 +19,13 @@ backend/
 ├── pyproject.toml              # Dependencies and Python version requirements
 ├── uv.lock                     # uv lockfile
 ├── manage.py                   # Django CLI management script
-├── db.sqlite3                  # Local SQLite database (fallback)
-├── jajan_project/              # Project settings & root routing
+├── xzapp/                      # Project settings & root routing
 │   ├── settings.py             # App configurations, database setup, REST framework config, CORS
-│   ├── urls.py                 # Root URL router (mounts /api/ to jajan.urls)
+│   ├── urls.py                 # Root URL router (/api/finance/ -> finance.urls, /api/todo/ -> todo.urls)
 │   ├── wsgi.py                 # WSGI entry point
 │   └── asgi.py                 # ASGI entry point
-└── jajan/                      # Main application module
+├── todo/                       # Todo app (see section 7)
+└── finance/                    # Finance app
     ├── models.py               # Board, MOB, Category, Transaction, UserSettings models + date calculations
     ├── serializers.py          # DRF Serializers, category name/board validation, and sign handling
     ├── views.py                # ViewSets (BoardViewSet, MOBViewSet, CategoryViewSet, TransactionViewSet) + UserSettingsView
@@ -46,7 +46,7 @@ backend/
 
 ---
 
-## 3. Core Domain Models (`jajan/models.py`)
+## 3. Finance Domain Models (`finance/models.py`)
 
 ### `Board`
 - Represents a user ledger/budget bucket (e.g. "Monthly Budget", "Savings").
@@ -57,7 +57,7 @@ backend/
 
 ### `MOB` (Month-Of-Book)
 - Represents an instance of a month period on a specific board.
-- **Fields**: `board` (FK, `related_name='mobs'`), `mob_str` (e.g. `'2026-10'`), `start_date`, `end_date` (indexed), `reviewed_at` (nullable DateTimeField, set by the month-end review; migration `0006_mob_reviewed_at`), `created_at`, `updated_at`. Unique together: `('board', 'mob_str')`.
+- **Fields**: `board` (FK, `related_name='mobs'`), `mob_str` (e.g. `'2026-10'`), `start_date`, `end_date` (indexed), `reviewed_at` (nullable DateTimeField, set by the month-end review), `created_at`, `updated_at`. Unique together: `('board', 'mob_str')`.
 
 ### `Category`
 - Board-level column shared by every MOB of the board (stable id across months).
@@ -65,13 +65,13 @@ backend/
   - `board`: ForeignKey to `Board` (`related_name='categories'`).
   - `name`: CharField (max 100); unique per board case-insensitively (`unique_category_name_per_board`, on `Lower('name')`).
   - `order`: PositiveIntegerField (board-wide display order).
-  - `color`: CharField `#rrggbb` (lowercase); defaults to `random_category_color()`, a random pick from `CATEGORY_COLOR_POOL` (20 colors, `jajan/models.py`, mirrored in `frontend/src/utils/categoryColors.ts`). Migration `0002_category_color` gives each existing category its own random pool color.
+  - `color`: CharField `#rrggbb` (lowercase); defaults to `random_category_color()`, a random pick from `CATEGORY_COLOR_POOL` (20 colors, `finance/models.py`, mirrored in `frontend/src/finance/utils/categoryColors.ts`).
   - `is_income`: BooleanField; at most one per board (`unique_income_category_per_board`, partial unique constraint).
-  - `budget_mode`: `'rollover'`, `'budgeted'` or `'flow'` (default; `Category.ROLLOVER` / `BUDGETED` / `FLOW`, `FUNDED_MODES` = rollover and budgeted), ignored for the income category. Migrations: `0003_budget_mode_and_recurring` makes every spending category that already had a positive row an envelope (now rollover), `0004_budget_mode_monthly` adds monthly (now budgeted), `0005_rename_budget_modes` renames the stored values `envelope` -> `rollover` and `monthly` -> `budgeted`.
+  - `budget_mode`: `'rollover'`, `'budgeted'` or `'flow'` (default; `Category.ROLLOVER` / `BUDGETED` / `FLOW`, `FUNDED_MODES` = rollover and budgeted), ignored for the income category.
   - `archived_from`: `'YYYY-MM'` or null; hidden from that MOB onward unless the MOB has rows in it.
   - `created_at`: DateTimeField.
 - **Key Methods**: `is_visible_in(mob_str)`, `is_funded` (property: spending category in rollover or budgeted mode), `is_flow` (property: spending category in flow mode, which takes no positive rows).
-- **Income category guard**: `protect_income_category` (`pre_delete` receiver in `jajan/models.py`) raises `ProtectedError` for any delete of the income category (instance, queryset, admin, shell) unless the delete originates from its `Board` (cascade). `CategoryViewSet.destroy` also returns 400 before deleting.
+- **Income category guard**: `protect_income_category` (`pre_delete` receiver in `finance/models.py`) raises `ProtectedError` for any delete of the income category (instance, queryset, admin, shell) unless the delete originates from its `Board` (cascade). `CategoryViewSet.destroy` also returns 400 before deleting.
 
 ### `Transaction`
 - **Fields**:
@@ -99,35 +99,35 @@ backend/
 
 ---
 
-## 4. API Endpoints & ViewSets Lookup
+## 4. Finance API Endpoints & ViewSets Lookup
 
 | Endpoint | HTTP Method | View / Action | Description & Business Logic | Delegate Location |
 | :--- | :--- | :--- | :--- | :--- |
-| `/api/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board (also creates its "Income" category; no spending category) | `BoardViewSet.perform_create` |
-| `/api/boards/{id}/` | `GET`, `PATCH`, `DELETE` | `BoardViewSet` | Retrieve, update board properties, or delete board | `BoardViewSet` |
-| `/api/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, `reviewed_at`, visible categories (with `color`, `budget_mode`) with `carryover` and rows, paid/expected stats, `allocated`/`flow_spent`/`unallocated` | `services/mob_service.py:get_mob_data` |
-| `/api/boards/{id}/suggestions/` | `GET` | `BoardViewSet.suggestions` | One entry per transaction name (case-insensitive, trimmed): latest spelling, `category`, signed `amount`, `count`, `last_date`; most used first, up to 300 | `services/suggestion_service.py:get_name_suggestions` |
-| `/api/boards/attention/` | `GET` | `BoardViewSet.attention` | Needs-attention inbox (optional `board_ids`): `overdue` and `due_soon` (`{ total, items }`, first 50 rows each), `over_budget`, `negative_pool`, `unreviewed`, `count` (actionable items, without due-soon rows); reads only, never creates a MOB | `services/attention_service.py:get_attention` |
-| `/api/boards/{id}/import_csv/` | `POST` | `BoardViewSet.import_csv` | Multipart CSV upload; parses transactions and auto-assigns MOB/category | `services/csv_service.py:import_board_csv` |
-| `/api/boards/{id}/export_csv/` | `GET` | `BoardViewSet.export_csv` | Downloads CSV export of all transactions across all categories/MOBs for board | `services/csv_service.py:export_board_csv` |
-| `/api/boards/insights/` | `GET` | `BoardViewSet.insights` | Multi-board and multi-MOB analytics (trends, cumulative daily pacing, category breakdown) | `services/insight_service.py:calculate_insights` |
-| `/api/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records (plain CRUD; the UI creates MOBs through `mob_data`) | `MOBViewSet` |
-| `/api/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve, update or delete a MOB (`reviewed_at` is read only) | `MOBViewSet` |
-| `/api/mobs/{id}/resolve_unpaid/` | `POST` | `MOBViewSet.resolve_unpaid` | Month-end review: `{ "transaction_ids": [...], "action": "pay" \| "delete" \| "move" }` on this MOB's unpaid rows (other ids ignored); `move` targets the next MOB (created with the plan copied when missing), same day clamped; returns `count` (and `target_mob`) | `services/review_service.py:resolve_unpaid` |
-| `/api/mobs/{id}/mark_reviewed/` | `POST` | `MOBViewSet.mark_reviewed` | `{ "reviewed": true \| false }` sets `reviewed_at` to now or clears it; returns the MOB | `services/review_service.py:mark_reviewed` |
-| `/api/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name, color?, budget_mode? }`, no color = random pool color, no mode = flow); creating an archived name restores it (with the given color and mode, if any) | `CategorySerializer` |
-| `/api/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename, recolor or switch the budget mode of a category (`name`, `color`, `budget_mode`) | `CategorySerializer` |
-| `/api/categories/{id}/?mob=YYYY-MM` | `DELETE` | `CategoryViewSet.destroy` | Delete its rows from that MOB onward and archive it (or delete it when no rows are left); 400 for the income category; without `mob` deletes the category and all its rows | `CategoryViewSet.destroy` |
-| `/api/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV into a category; each row goes to the MOB of its `trx_date` | `services/csv_service.py:import_category_csv` |
-| `/api/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide category ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
-| `/api/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction (`category`, `mob`, ...) with auto-sign from `type`; no budget limits | `TransactionSerializer` |
-| `/api/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, recurring, note), or delete transaction | `TransactionViewSet` |
-| `/api/settings/` | `GET`, `PATCH` | `UserSettingsView` | Get (auto-creating defaults) or partially update the global settings singleton | `UserSettingsView` |
-| `/api/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Moves transaction date: `{ "date": "YYYY-MM-DD" }` | `TransactionViewSet.move_date` |
+| `/api/finance/boards/` | `GET`, `POST` | `BoardViewSet` | List boards or create a new board (also creates its "Income" category; no spending category) | `BoardViewSet.perform_create` |
+| `/api/finance/boards/{id}/` | `GET`, `PATCH`, `DELETE` | `BoardViewSet` | Retrieve, update board properties, or delete board | `BoardViewSet` |
+| `/api/finance/boards/{id}/mob_data/?mob=YYYY-MM` | `GET` | `BoardViewSet.mob_data` | Core MOB endpoint: MOB creation, `reviewed_at`, visible categories (with `color`, `budget_mode`) with `carryover` and rows, paid/expected stats, `allocated`/`flow_spent`/`unallocated` | `services/mob_service.py:get_mob_data` |
+| `/api/finance/boards/{id}/suggestions/` | `GET` | `BoardViewSet.suggestions` | One entry per transaction name (case-insensitive, trimmed): latest spelling, `category`, signed `amount`, `count`, `last_date`; most used first, up to 300 | `services/suggestion_service.py:get_name_suggestions` |
+| `/api/finance/boards/attention/` | `GET` | `BoardViewSet.attention` | Needs-attention inbox (optional `board_ids`): `overdue` and `due_soon` (`{ total, items }`, first 50 rows each), `over_budget`, `negative_pool`, `unreviewed`, `count` (actionable items, without due-soon rows); reads only, never creates a MOB | `services/attention_service.py:get_attention` |
+| `/api/finance/boards/{id}/import_csv/` | `POST` | `BoardViewSet.import_csv` | Multipart CSV upload; parses transactions and auto-assigns MOB/category | `services/csv_service.py:import_board_csv` |
+| `/api/finance/boards/{id}/export_csv/` | `GET` | `BoardViewSet.export_csv` | Downloads CSV export of all transactions across all categories/MOBs for board | `services/csv_service.py:export_board_csv` |
+| `/api/finance/boards/insights/` | `GET` | `BoardViewSet.insights` | Multi-board and multi-MOB analytics (trends, cumulative daily pacing, category breakdown) | `services/insight_service.py:calculate_insights` |
+| `/api/finance/mobs/` | `GET`, `POST` | `MOBViewSet` | List or create MOB records (plain CRUD; the UI creates MOBs through `mob_data`) | `MOBViewSet` |
+| `/api/finance/mobs/{id}/` | `GET`, `PATCH`, `DELETE` | `MOBViewSet` | Retrieve, update or delete a MOB (`reviewed_at` is read only) | `MOBViewSet` |
+| `/api/finance/mobs/{id}/resolve_unpaid/` | `POST` | `MOBViewSet.resolve_unpaid` | Month-end review: `{ "transaction_ids": [...], "action": "pay" \| "delete" \| "move" }` on this MOB's unpaid rows (other ids ignored); `move` targets the next MOB (created with the plan copied when missing), same day clamped; returns `count` (and `target_mob`) | `services/review_service.py:resolve_unpaid` |
+| `/api/finance/mobs/{id}/mark_reviewed/` | `POST` | `MOBViewSet.mark_reviewed` | `{ "reviewed": true \| false }` sets `reviewed_at` to now or clears it; returns the MOB | `services/review_service.py:mark_reviewed` |
+| `/api/finance/categories/?board={id}` | `GET`, `POST` | `CategoryViewSet` | List a board's categories or create one (`{ board, name, color?, budget_mode? }`, no color = random pool color, no mode = flow); creating an archived name restores it (with the given color and mode, if any) | `CategorySerializer` |
+| `/api/finance/categories/{id}/` | `GET`, `PATCH` | `CategoryViewSet` | Rename, recolor or switch the budget mode of a category (`name`, `color`, `budget_mode`) | `CategorySerializer` |
+| `/api/finance/categories/{id}/?mob=YYYY-MM` | `DELETE` | `CategoryViewSet.destroy` | Delete its rows from that MOB onward and archive it (or delete it when no rows are left); 400 for the income category; without `mob` deletes the category and all its rows | `CategoryViewSet.destroy` |
+| `/api/finance/categories/{id}/import_csv/` | `POST` | `CategoryViewSet.import_csv` | Import CSV into a category; each row goes to the MOB of its `trx_date` | `services/csv_service.py:import_category_csv` |
+| `/api/finance/categories/reorder/` | `POST` | `CategoryViewSet.reorder` | Bulk updates board-wide category ordering: `{ "category_ids": [1, 2, 3] }` | `CategoryViewSet.reorder` |
+| `/api/finance/transactions/` | `POST` | `TransactionViewSet.create` | Create transaction (`category`, `mob`, ...) with auto-sign from `type`; no budget limits | `TransactionSerializer` |
+| `/api/finance/transactions/{id}/` | `GET`, `PATCH`, `DELETE` | `TransactionViewSet` | Retrieve, edit (amount, date, paid, recurring, note), or delete transaction | `TransactionViewSet` |
+| `/api/finance/settings/` | `GET`, `PATCH` | `UserSettingsView` | Get (auto-creating defaults) or partially update the global settings singleton | `UserSettingsView` |
+| `/api/finance/transactions/{id}/move_date/` | `POST` | `TransactionViewSet.move_date` | Moves transaction date: `{ "date": "YYYY-MM-DD" }` | `TransactionViewSet.move_date` |
 
 ---
 
-## 5. Key Business Logic Rules
+## 5. Finance Business Logic
 The rules themselves live in the root `CLAUDE.md` ("Core business rules"); this maps them to code.
 
 1. **MOB creation (`services/mob_service.py`)**: `get_or_create_mob()` runs `ensure_income_category()` and, for a new MOB, `copy_plan_forward()` (previous MOB's income rows, rollover and budgeted allocations and recurring rows as unpaid rows, same day clamped). `get_mob_data()` auto-creates the current MOB, or any MOB with `auto_create=true`, else returns `exists: False`. CSV imports call `get_or_create_mob(copy_plan=False)`.
@@ -140,10 +140,37 @@ The rules themselves live in the root `CLAUDE.md` ("Core business rules"); this 
 8. **Month-end review and needs attention** (root `CLAUDE.md` rules 9 and 10): `review_service.resolve_unpaid()` / `mark_reviewed()` and `attention_service.get_attention()` (`DUE_SOON_DAYS` = 7, `MAX_ROWS` = 50 per row list; takes an optional `today` for tests).
 
 ## 6. Tests & Commands
-- Tests: single file `jajan/tests.py`; run one with `uv run python manage.py test jajan.tests.<Class>.<test>`. Tests use SQLite.
+- Tests: one file per app, `finance/tests.py` and `todo/tests.py`; run one with `uv run python manage.py test finance.tests.<Class>.<test>`. Tests use SQLite.
 - Run backend locally: `uv run python manage.py runserver 8000`
 - Run migrations (user-run only): `uv run python manage.py migrate`
-- Create migrations: `uv run python manage.py makemigrations jajan`
+- Create migrations: `uv run python manage.py makemigrations finance` (or `todo`)
 - Run test suite: `uv run python manage.py test`
 - Type / syntax check: `uv run python manage.py check`
 - Manage packages with uv: `uv add <package>` or `uv remove <package>`
+
+---
+
+## 7. Todo App (`todo/`)
+Business rules: root `CLAUDE.md` ("Todo").
+
+### Files
+- `todo/models.py`: `Project` (name, emoji, color, is_archived, position), `Tag` (name unique case-insensitive, color), `Task` (project, parent, depth, title, description markdown, deadline, deadline_has_time, priority 1-4, is_completed, completed_at, position, tags M2M). `MAX_DEPTH`, `COLOR_POOL`.
+- `todo/services.py`: annotated querysets (project stats, tag counts, task child counts), `ancestors_map` (breadcrumbs, one query per level), `descendant_ids` / `subtree_height`, `place_new_task`, `set_completed`, `move_task`, `reorder_tasks` / `reorder_projects` (subset reorder), `resolve_tags`.
+- `todo/serializers.py`: `ProjectSerializer`, `TagSerializer`, `TaskSerializer` (read: `project_detail`, `tags`, `ancestors`, `child_count`, `child_done_count`; write: `tag_names`; project/parent only on create), `MoveTaskSerializer`, `ReorderSerializer`.
+- `todo/views.py`, `todo/urls.py`: DRF viewsets under `/api/todo/`.
+- `todo/tests.py`: API tests (run `uv run python manage.py test todo`).
+
+Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering` on GROUP BY queries.
+
+### Endpoints
+| Method | Path | Notes |
+| :--- | :--- | :--- |
+| GET/POST | `/api/todo/projects/` | `?archived=false` (default) / `true` / `all`; stats: total, completed, pending, overdue |
+| GET/PATCH/DELETE | `/api/todo/projects/<id>/` | delete cascades to tasks |
+| POST | `/api/todo/projects/reorder/` | `{"ids": [...]}` |
+| GET/POST | `/api/todo/tags/` | counts: `task_count`, `open_task_count` |
+| GET/PATCH/DELETE | `/api/todo/tags/<id>/` | |
+| GET/POST | `/api/todo/tasks/` | filters: `project`, `parent=<id>|root`, `completed=true|false|all`, `deadline_before` (exclusive), `deadline_after`, `has_deadline`, `tag`, `priority`, `q`, `include_archived`. Sibling lists (`parent`) order by position, others by deadline, priority |
+| GET/PATCH/DELETE | `/api/todo/tasks/<id>/` | delete cascades to the subtree; PATCH refuses project/parent changes |
+| POST | `/api/todo/tasks/<id>/move/` | `{"parent": <id>}` or `{"parent": null, "project": <id>}` |
+| POST | `/api/todo/tasks/reorder/` | `{"ids": [...]}` sibling ids |

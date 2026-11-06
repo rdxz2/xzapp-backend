@@ -1,4 +1,4 @@
-.PHONY: dd ddd up down build logs migrate test clean help lan-url
+.PHONY: dd ddd up down build logs migrate test clean help lan-url mcp-check
 
 # This machine's LAN IP (macOS en0/en1, then Linux), used to print URLs reachable from phones on the same Wi-Fi
 LAN_IP := $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $$1}')
@@ -35,8 +35,13 @@ migrate:
 
 test:
 	cd backend && uv run python manage.py test
+	cd mcp && uv run python -c "import asyncio; from todo_mcp.server import mcp; print(len(asyncio.run(mcp.list_tools())), 'MCP tools')"
 	cd frontend && npm run lint
 	cd frontend && npm run build
+
+# Start the todo MCP server by hand (Claude Code / Claude Desktop normally launch it themselves); Ctrl+C to stop
+mcp-check:
+	cd mcp && uv run todo-mcp
 
 clean:
 	docker compose down -v
@@ -49,6 +54,7 @@ help:
 	@echo "  make down   - Stop and remove containers"
 	@echo "  make logs   - Tail logs from containers"
 	@echo "  make migrate - Run DB migrations in a one-shot backend container"
-	@echo "  make test   - Run backend tests, frontend lint and build"
+	@echo "  make test   - Run backend tests, MCP tool check, frontend lint and build"
+	@echo "  make mcp-check - Start the todo MCP server by hand over stdio (Ctrl+C to stop)"
 	@echo "  make clean  - Stop containers and remove volumes"
 	@echo "  make lan-url - Print the frontend URL reachable from other devices on the same network"

@@ -2,7 +2,7 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: jajan
+      POSTGRES_DB: xzapp
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
     ports:
@@ -10,7 +10,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d jajan"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d xzapp"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -21,11 +21,11 @@ services:
       dockerfile: Dockerfile
     environment:
       DEBUG: "True"
-      SECRET_KEY: "jajan-secret-key-for-local-dev-and-prod"
+      SECRET_KEY: "xzapp-secret-key-for-local-dev"
       ALLOWED_HOSTS: "*"
       DB_HOST: postgres
       DB_PORT: "5432"
-      POSTGRES_DB: jajan
+      POSTGRES_DB: xzapp
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
     ports:
