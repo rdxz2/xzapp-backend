@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react';
 import { App } from 'antd';
-import { useNavigate } from 'react-router';
 import { deleteTask, errorMessage, updateTask } from '../api';
 import type { Task } from '../types';
 import type { TaskRowHandlers } from '../components/TaskRow';
@@ -18,7 +17,6 @@ interface Options {
 /** Complete (with undo), edit, move and delete tasks; render `modals` once in the page. */
 export function useTaskActions({ onChanged, onDeleted }: Options) {
   const { message, modal } = App.useApp();
-  const navigate = useNavigate();
   const { reload: reloadProjects } = useProjects();
   const [editing, setEditing] = useState<Task | null>(null);
   const [moving, setMoving] = useState<Task | null>(null);
@@ -88,7 +86,6 @@ export function useTaskActions({ onChanged, onDeleted }: Options) {
   );
 
   const handlers: TaskRowHandlers = {
-    onOpen: (task) => navigate(`/todo/tasks/${task.id}`),
     onToggle: (task, completed) => void toggle(task, completed),
     onEdit: setEditing,
     onMove: setMoving,

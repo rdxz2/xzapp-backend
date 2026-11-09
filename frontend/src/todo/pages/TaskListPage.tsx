@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Alert, App, Breadcrumb, Button, Card, Empty, Flex, Progress, Result, Skeleton, Switch, Tooltip, Typography, theme } from 'antd';
-import { DeleteOutlined, EditOutlined, FlagOutlined, SwapOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, FlagOutlined, SwapOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router';
 import { createTask, errorMessage, getProject, getTask, getTasks, reorderTasks, updateTask } from '../api';
 import { MAX_DEPTH, type Project, type Task } from '../types';
@@ -177,6 +177,17 @@ export function TaskListPage() {
     }
   };
 
+  // Browser tab shows the open task's title (follows renames); restored when leaving the task
+  const taskTitle = task?.title;
+  useEffect(() => {
+    if (!taskTitle) return;
+    const previous = document.title;
+    document.title = taskTitle;
+    return () => {
+      document.title = previous;
+    };
+  }, [taskTitle]);
+
   if (loading && !data) {
     return (
       <Card>
@@ -260,9 +271,30 @@ export function TaskListPage() {
       : []),
   ];
 
+  // Back goes one level up: the parent task, or the project for a top-level task.
+  const parentTask = task?.ancestors[task.ancestors.length - 1];
+  const back = task
+    ? parentTask
+      ? { to: `/todo/tasks/${parentTask.id}`, label: parentTask.title }
+      : { to: `/todo/projects/${project.id}`, label: project.name }
+    : null;
+
   return (
     <Flex vertical gap={16}>
-      <Breadcrumb items={breadcrumb} />
+      <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+        {back && (
+          <Tooltip title={`Back to ${back.label}`}>
+            <Button
+              type="text"
+              size="small"
+              icon={<ArrowLeftOutlined />}
+              onClick={() => navigate(back.to)}
+              aria-label={`Back to ${back.label}`}
+            />
+          </Tooltip>
+        )}
+        <Breadcrumb items={breadcrumb} />
+      </Flex>
 
       {task ? (
         <Card styles={{ body: { padding: 20 } }}>
@@ -278,11 +310,26 @@ export function TaskListPage() {
               </span>
               <Typography.Title
                 level={3}
-                delete={task.is_completed}
-                style={{ margin: 0, flex: 1, minWidth: 0, wordBreak: 'break-word' }}
-                editable={{ onChange: (v) => void saveTitle(v), triggerType: ['text', 'icon'] }}
+                className="task-title-editable"
+                title="Click to edit"
+                style={
+                  {
+                    margin: 0,
+                    flex: 1,
+                    minWidth: 0,
+                    wordBreak: 'break-word',
+                    '--task-title-hover-bg': token.colorFillTertiary,
+                  } as CSSProperties
+                }
+                editable={{ text: task.title, onChange: (v) => void saveTitle(v), triggerType: ['text'] }}
               >
-                {task.title}
+                <span style={{ textDecoration: task.is_completed ? 'line-through' : undefined }}>{task.title}</span>
+                <Typography.Text
+                  type="secondary"
+                  style={{ fontSize: 15, fontWeight: 'normal', marginLeft: 8, whiteSpace: 'nowrap' }}
+                >
+                  #{task.id}
+                </Typography.Text>
               </Typography.Title>
               <Flex gap={4}>
                 <Tooltip title="Edit">

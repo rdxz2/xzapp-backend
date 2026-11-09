@@ -195,6 +195,32 @@ html, body, #root {
 }
 
 /* Drag handle shows on hover (always visible on touch screens) */
+.task-title {
+  color: inherit;
+  cursor: pointer;
+  border-radius: 2px;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-size: 0 1px;
+  transition: color 0.2s, background-size 0.25s ease-out;
+}
+.task-title:hover,
+.task-title:focus-visible {
+  color: var(--task-title-hover);
+  background-size: 100% 1px;
+  outline: none;
+}
+.task-title-editable:not(:has(textarea)) {
+  cursor: text;
+  margin-inline: -6px !important;
+  padding-inline: 6px;
+  border-radius: 6px;
+  transition: background-color 0.2s;
+}
+.task-title-editable:not(:has(textarea)):hover {
+  background-color: var(--task-title-hover-bg);
+}
 .task-row .drag-handle {
   opacity: 0;
   transition: opacity 0.15s;

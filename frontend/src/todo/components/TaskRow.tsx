@@ -1,12 +1,12 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
 import { Button, Dropdown, Flex, Typography, theme } from 'antd';
+import { Link } from 'react-router';
 import {
   DeleteOutlined,
   EditOutlined,
   EllipsisOutlined,
   FileTextOutlined,
   HolderOutlined,
-  RightOutlined,
   SwapOutlined,
 } from '@ant-design/icons';
 import type { Task } from '../types';
@@ -18,7 +18,6 @@ import { ProjectBadge } from './ProjectBadge';
 import { MarkdownView } from './MarkdownView';
 
 export interface TaskRowHandlers {
-  onOpen: (task: Task) => void;
   onToggle: (task: Task, completed: boolean) => void;
   onEdit: (task: Task) => void;
   onMove: (task: Task) => void;
@@ -48,7 +47,6 @@ export function TaskRow({
   overlay = false,
   style,
   extra,
-  onOpen,
   onToggle,
   onEdit,
   onMove,
@@ -62,7 +60,6 @@ export function TaskRow({
   return (
     <div
       className="task-row"
-      onClick={() => onOpen(task)}
       style={{
         display: 'flex',
         alignItems: 'flex-start',
@@ -73,14 +70,12 @@ export function TaskRow({
         boxShadow: overlay ? token.boxShadowSecondary : 'none',
         borderRadius: overlay ? token.borderRadiusLG : 0,
         opacity: dragging ? 0.35 : 1,
-        cursor: 'pointer',
         ...style,
       }}
     >
       <span
         className="drag-handle"
         {...dragHandleProps}
-        onClick={(e) => e.stopPropagation()}
         style={{
           width: 20,
           paddingTop: 2,
@@ -103,13 +98,24 @@ export function TaskRow({
         />
       </span>
       <Flex vertical gap={4} style={{ flex: 1, minWidth: 0 }}>
-        <Typography.Text
-          delete={task.is_completed}
-          type={task.is_completed ? 'secondary' : undefined}
-          style={{ fontSize: 15, wordBreak: 'break-word' }}
-        >
-          {task.title}
-        </Typography.Text>
+        <div style={{ wordBreak: 'break-word' }}>
+          <Typography.Text
+            delete={task.is_completed}
+            type={task.is_completed ? 'secondary' : undefined}
+            style={{ fontSize: 15 }}
+          >
+            <Link
+              to={`/todo/tasks/${task.id}`}
+              className="task-title"
+              style={{ '--task-title-hover': token.colorPrimary } as CSSProperties}
+            >
+              {task.title}
+            </Link>
+          </Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 6, whiteSpace: 'nowrap' }}>
+            #{task.id}
+          </Typography.Text>
+        </div>
         {showDescription && task.description.trim() && (
           <MarkdownView
             value={task.description}
@@ -146,7 +152,7 @@ export function TaskRow({
         )}
       </Flex>
       {extra}
-      <span onClick={(e) => e.stopPropagation()} style={{ flexShrink: 0 }}>
+      <span style={{ flexShrink: 0 }}>
         <Dropdown
           trigger={['click']}
           menu={{
@@ -161,7 +167,6 @@ export function TaskRow({
           <Button type="text" size="small" icon={<EllipsisOutlined />} aria-label="Task actions" />
         </Dropdown>
       </span>
-      <RightOutlined style={{ color: token.colorTextQuaternary, fontSize: 11, paddingTop: 6, flexShrink: 0 }} />
     </div>
   );
 }
