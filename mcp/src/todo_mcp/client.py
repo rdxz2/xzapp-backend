@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-API_URL = os.environ.get('TODO_API_URL', 'http://localhost:8000/api/todo').rstrip('/')
+API_URL = os.environ.get('TODO_API_URL', 'http://localhost:8001/api/todo').rstrip('/')
 
 _client = httpx.Client(base_url=API_URL, timeout=15.0)
 

@@ -15,7 +15,7 @@ Monorepo: `backend/` (Django API, project package `xzapp`, apps `finance` and `t
 | Setup / feature overview | `README.md` (root, `backend/`, `frontend/`) |
 | Repetitive tasks (tests, UI patterns) | `.skills/xzapp-manage`, `.skills/dev-frontend` |
 
-Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for tests); React 19 + TypeScript + Vite, Ant Design v6 (design tokens via `theme.useToken()`, no custom CSS beyond `src/index.css`, dark mode via `darkAlgorithm`), react-router, `@ant-design/plots` (finance), dnd-kit, TipTap + chrono-node (todo), dayjs; MCP via the official `mcp` Python SDK. Three containers (`postgres`, `backend`, `frontend`) in `docker-compose.yml` on host ports 5432 / 8000 / 5173.
+Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for tests); React 19 + TypeScript + Vite, Ant Design v6 (design tokens via `theme.useToken()`, no custom CSS beyond `src/index.css`, dark mode via `darkAlgorithm`), react-router, `@ant-design/plots` (finance), dnd-kit, TipTap + chrono-node (todo), dayjs; MCP via the official `mcp` Python SDK. Three containers (`postgres`, `backend`, `frontend`) in `docker-compose.yml` on host ports 5432 / 8001 / 5174 (containers listen on 8000 / 5173).
 
 ## URLs
 - API: `/api/finance/...` (`backend/finance/urls.py`) and `/api/todo/...` (`backend/todo/urls.py`), mounted in `backend/xzapp/urls.py`.

@@ -1,4 +1,4 @@
-"""Todo MCP server: run `todo-mcp` (stdio). Set TODO_API_URL (default http://localhost:8000/api/todo) and optionally TODO_TZ."""
+"""Todo MCP server: run `todo-mcp` (stdio). Set TODO_API_URL (default http://localhost:8001/api/todo) and optionally TODO_TZ."""
 
 
 def main() -> None:

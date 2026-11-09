@@ -43,15 +43,15 @@ make down      # stop
 make migrate   # apply DB migrations in a one-shot backend container
 make test      # backend tests + MCP tool check + frontend lint + build
 ```
-Frontend: http://localhost:5173 (proxies `/api` to the backend). Backend API: http://localhost:8000/api/finance and http://localhost:8000/api/todo. Postgres: `localhost:5432` (database `xzapp`). `make dd` / `make ddd` also print the LAN URL (`http://<this machine's IP>:5173`) for opening the app from a phone on the same Wi-Fi; `make lan-url` prints it on its own.
+Frontend: http://localhost:5174 (proxies `/api` to the backend). Backend API: http://localhost:8001/api/finance and http://localhost:8001/api/todo. Postgres: `localhost:5432` (database `xzapp`). `make dd` / `make ddd` also print the LAN URL (`http://<this machine's IP>:5174`) for opening the app from a phone on the same Wi-Fi; `make lan-url` prints it on its own.
 
 ## MCP server (Claude Code / Claude Desktop)
-Start the app first (`make up`); the MCP server calls the API at `http://localhost:8000/api/todo`. It needs `uv` on the host.
+Start the app first (`make up`); the MCP server calls the API at `http://localhost:8001/api/todo`. It needs `uv` on the host.
 
 **Claude Code (every folder):** registered once at user scope, so any session in any repo can read and add todos:
 ```bash
 claude mcp remove todo -s user      # once: drop the old registration that points at repos/todo
-claude mcp add --scope user todo -e TODO_API_URL=http://localhost:8000/api/todo \
+claude mcp add --scope user todo -e TODO_API_URL=http://localhost:8001/api/todo \
   -- /Users/xz2/.local/bin/uv --directory /Users/xz2/Documents/Personal/repos/xzapp/mcp run todo-mcp
 claude mcp get todo                 # check it
 claude mcp remove todo -s user      # undo
@@ -65,7 +65,7 @@ From another repo you can ask e.g. "add the TODOs from this module as tasks unde
     "todo": {
       "command": "/Users/xz2/.local/bin/uv",
       "args": ["--directory", "/Users/xz2/Documents/Personal/repos/xzapp/mcp", "run", "todo-mcp"],
-      "env": { "TODO_API_URL": "http://localhost:8000/api/todo" }
+      "env": { "TODO_API_URL": "http://localhost:8001/api/todo" }
     }
   }
 }

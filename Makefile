@@ -5,8 +5,8 @@ LAN_IP := $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2
 
 lan-url:
 	@echo ""
-	@echo "  Local:   http://localhost:5173"
-	@if [ -n "$(LAN_IP)" ]; then echo "  Network: http://$(LAN_IP):5173  (open this on devices in the same Wi-Fi)"; else echo "  Network: LAN IP not detected"; fi
+	@echo "  Local:   http://localhost:5174"
+	@if [ -n "$(LAN_IP)" ]; then echo "  Network: http://$(LAN_IP):5174  (open this on devices in the same Wi-Fi)"; else echo "  Network: LAN IP not detected"; fi
 	@echo ""
 
 # Default command: build and run docker apps in one go
