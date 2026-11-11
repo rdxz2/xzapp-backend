@@ -6,6 +6,8 @@ import { createTask, errorMessage, getProject, getTask, getTasks, reorderTasks, 
 import { MAX_DEPTH, type Project, type Task } from '../types';
 import { useTaskActions } from '../hooks/useTaskActions';
 import { useLoader } from '../hooks/useLoader';
+import { useLocalStorageFlag } from '../hooks/useLocalStorageFlag';
+import { useShortcuts } from '../hooks/useShortcuts';
 import { useProjects } from '../hooks/projectsContext';
 import { QuickAdd } from '../components/QuickAdd';
 import { SortableTaskList } from '../components/SortableTaskList';
@@ -28,20 +30,6 @@ interface PageData {
 
 const SHOW_COMPLETED_KEY = 'tasks.showCompleted';
 const SHOW_ALL_SUBS_KEY = 'tasks.showAllSubs';
-const readFlag = (key: string) => {
-  try {
-    return localStorage.getItem(key) === 'true';
-  } catch {
-    return false;
-  }
-};
-const writeFlag = (key: string, value: boolean) => {
-  try {
-    localStorage.setItem(key, String(value));
-  } catch {
-    /* storage unavailable */
-  }
-};
 
 const byPosition = (a: Task, b: Task) => a.position - b.position || a.id - b.id;
 
@@ -64,8 +52,8 @@ export function TaskListPage() {
   const { message } = App.useApp();
   const { token } = theme.useToken();
   const { reload: reloadProjects } = useProjects();
-  const [showCompleted, setShowCompleted] = useState(() => readFlag(SHOW_COMPLETED_KEY));
-  const [showAllSubs, setShowAllSubs] = useState(() => readFlag(SHOW_ALL_SUBS_KEY));
+  const [showCompleted, setShowCompleted, toggleShowCompleted] = useLocalStorageFlag(SHOW_COMPLETED_KEY);
+  const [showAllSubs, setShowAllSubs, toggleShowAllSubs] = useLocalStorageFlag(SHOW_ALL_SUBS_KEY);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
 
   const { data, error, loading, reload: load, setData } = useLoader(async (): Promise<PageData> => {
@@ -176,6 +164,9 @@ export function TaskListPage() {
       message.error(errorMessage(err, 'Could not rename the task'));
     }
   };
+
+  // Keyboard shortcuts (hinted in the switch labels' tooltips)
+  useShortcuts({ s: toggleShowAllSubs, c: toggleShowCompleted });
 
   // Browser tab shows the open task's title (follows renames); restored when leaving the task
   const taskTitle = task?.title;
@@ -409,29 +400,27 @@ export function TaskListPage() {
           </Typography.Title>
           <Flex align="center" gap={16} wrap>
             <Flex align="center" gap={8}>
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                Show all subs
-              </Typography.Text>
+              <Tooltip title="Shortcut: S">
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  Show all subs
+                </Typography.Text>
+              </Tooltip>
               <Switch
                 size="small"
                 checked={showAllSubs}
-                onChange={(v) => {
-                  setShowAllSubs(v);
-                  writeFlag(SHOW_ALL_SUBS_KEY, v);
-                }}
+                onChange={setShowAllSubs}
               />
             </Flex>
             <Flex align="center" gap={8}>
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                Show completed{hiddenCount > 0 ? ` (${hiddenCount})` : ''}
-              </Typography.Text>
+              <Tooltip title="Shortcut: C">
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  Show completed{hiddenCount > 0 ? ` (${hiddenCount})` : ''}
+                </Typography.Text>
+              </Tooltip>
               <Switch
                 size="small"
                 checked={showCompleted}
-                onChange={(v) => {
-                  setShowCompleted(v);
-                  writeFlag(SHOW_COMPLETED_KEY, v);
-                }}
+                onChange={setShowCompleted}
               />
             </Flex>
           </Flex>
