@@ -1,5 +1,6 @@
 import random
 
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models.functions import Lower
@@ -81,3 +82,23 @@ class Task(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Comment(models.Model):
+    """A note on a task, written in the UI or by an agent through the MCP server. A task can have many."""
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name='comments')
+    # Who wrote it: the app has no login, so this is one of the two users of services.comment_author()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='todo_comments')
+    # True when it was written through the MCP server (an AI agent)
+    is_mcp = models.BooleanField(default=False)
+    body = models.TextField()  # markdown
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        indexes = [models.Index(fields=['task', 'created_at'])]
+
+    def __str__(self):
+        return f'Comment {self.pk} on task {self.task_id}'

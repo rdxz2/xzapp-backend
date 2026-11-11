@@ -20,6 +20,9 @@ mcp = MCPServer(
         'Every task has a title, optional markdown description, optional deadline, priority p1 (highest) to p4 (none, '
         'the default), tags, and a completed flag. Ids are integers. Use list_projects to find project ids, '
         'get_task or get_project_tree to see a hierarchy, and today_tasks / upcoming_tasks for what is due. '
+        'Tasks have comments (markdown, many per task): use add_comment to record why a task was skipped, how it was '
+        'resolved, or any other note about it, rather than rewriting its description; get_task and list_comments '
+        'show them. Comments you add are flagged is_mcp; you can only edit or delete those, never the user\'s own. '
         'Deadlines are given as ISO 8601: a date (YYYY-MM-DD) means all day, a datetime without an offset is local time. '
         'Convert natural language ("next friday 5pm") to ISO yourself before calling. '
         'This server is used from any folder: when creating tasks from another codebase, put the useful context '
@@ -107,11 +110,28 @@ def _task(t: dict, *, with_description: bool = False) -> dict:
         'tags': [tag['name'] for tag in t['tags']],
         'subtasks': f"{t['child_done_count']}/{t['child_count']} done" if t['child_count'] else None,
     }
+    if t['comment_count']:
+        out['comment_count'] = t['comment_count']
     if with_description:
         out['description'] = t['description']
     elif t['description']:
         out['has_description'] = True
     return out
+
+
+def _comment(c: dict) -> dict:
+    def local(value: str) -> str:
+        return datetime.fromisoformat(value).astimezone(_local_tz()).isoformat(timespec='minutes')
+
+    return {
+        'id': c['id'],
+        'task_id': c['task'],
+        'author': c['user']['name'],
+        'is_mcp': c['is_mcp'],
+        'body': c['body'],
+        'created_at': local(c['created_at']),
+        'updated_at': local(c['updated_at']),
+    }
 
 
 def _tag_id(name: str) -> int:
@@ -213,10 +233,15 @@ def list_tasks(
 
 @mcp.tool()
 def get_task(task_id: int) -> dict:
-    """A task with its description, breadcrumb path and direct subtasks (open and completed)."""
+    """A task with its description, breadcrumb path, comments and direct subtasks (open and completed)."""
     task = request('GET', f'/tasks/{task_id}/')
     children = request('GET', '/tasks/', params={'parent': task_id})
-    return {**_task(task, with_description=True), 'children': [_task(c) for c in children]}
+    comments = request('GET', '/comments/', params={'task': task_id}) if task['comment_count'] else []
+    return {
+        **_task(task, with_description=True),
+        'comments': [_comment(c) for c in comments],
+        'children': [_task(c) for c in children],
+    }
 
 
 @mcp.tool()
@@ -383,6 +408,38 @@ def upcoming_tasks(days: Annotated[int, Field(ge=1, le=90)] = 7) -> dict:
         else:
             by_day.setdefault(local.date().isoformat(), []).append(_task(t))
     return {'overdue': overdue, 'days': by_day}
+
+
+# ---------- comments ----------
+
+@mcp.tool()
+def list_comments(task_id: int) -> dict:
+    """All comments of a task, oldest first (author, is_mcp = written through this server, markdown body)."""
+    comments = request('GET', '/comments/', params={'task': task_id})
+    return {'count': len(comments), 'comments': [_comment(c) for c in comments]}
+
+
+@mcp.tool()
+def add_comment(task_id: int, body: Annotated[str, Field(description='Markdown')]) -> dict:
+    """Add a comment to a task, e.g. why it was skipped, how it was resolved, or a progress note.
+
+    A task can have many comments; the comment is flagged is_mcp. It does not change the task itself:
+    use complete_task / update_task for that.
+    """
+    return _comment(request('POST', '/comments/', json={'task': task_id, 'body': body}))
+
+
+@mcp.tool()
+def update_comment(comment_id: int, body: Annotated[str, Field(description='Markdown; replaces the whole comment')]) -> dict:
+    """Rewrite a comment added through this server (is_mcp). The user's own comments cannot be changed."""
+    return _comment(request('PATCH', f'/comments/{comment_id}/', json={'body': body}))
+
+
+@mcp.tool()
+def delete_comment(comment_id: int) -> str:
+    """Delete a comment added through this server (is_mcp). The user's own comments cannot be deleted."""
+    request('DELETE', f'/comments/{comment_id}/')
+    return f'Comment {comment_id} deleted.'
 
 
 # ---------- tags ----------

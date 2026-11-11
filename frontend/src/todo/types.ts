@@ -64,6 +64,7 @@ export interface Task {
   tags: TagBrief[];
   child_count: number;
   child_done_count: number;
+  comment_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -90,6 +91,25 @@ export interface TaskFilters {
   tag?: number;
   priority?: Priority;
   q?: string;
+}
+
+export interface CommentUser {
+  id: number;
+  username: string;
+  /** Full name, or the username when the user has none */
+  name: string;
+}
+
+export interface Comment {
+  id: number;
+  task: number;
+  user: CommentUser;
+  /** Written through the MCP server (an AI agent) */
+  is_mcp: boolean;
+  /** Markdown */
+  body: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export const MAX_DEPTH = 10;

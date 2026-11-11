@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { Project, ProjectInput, Tag, Task, TaskFilters, TaskInput } from './types';
+import type { Comment, Project, ProjectInput, Tag, Task, TaskFilters, TaskInput } from './types';
 
 const http = axios.create({ baseURL: '/api/todo' });
 
@@ -29,6 +29,14 @@ export const deleteTask = (id: number) => http.delete(`/tasks/${id}/`);
 export const moveTask = (id: number, target: { parent: number | null; project?: number }) =>
   http.post<Task>(`/tasks/${id}/move/`, target).then((r) => r.data);
 export const reorderTasks = (ids: number[]) => http.post('/tasks/reorder/', { ids });
+
+// Comments (the author is set by the backend: UI requests write as the human user)
+export const getComments = (task: number) => http.get<Comment[]>('/comments/', { params: { task } }).then((r) => r.data);
+export const createComment = (task: number, body: string) =>
+  http.post<Comment>('/comments/', { task, body }).then((r) => r.data);
+export const updateComment = (id: number, body: string) =>
+  http.patch<Comment>(`/comments/${id}/`, { body }).then((r) => r.data);
+export const deleteComment = (id: number) => http.delete(`/comments/${id}/`);
 
 /** First DRF validation message of a failed request, or a generic fallback. */
 export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {

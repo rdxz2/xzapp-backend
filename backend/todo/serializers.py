@@ -2,7 +2,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from . import services
-from .models import Project, Tag, Task
+from .models import Comment, Project, Tag, Task
 
 
 class ProjectSerializer(serializers.ModelSerializer):
@@ -78,6 +78,7 @@ class TaskSerializer(serializers.ModelSerializer):
     )
     child_count = serializers.IntegerField(read_only=True, default=0)
     child_done_count = serializers.IntegerField(read_only=True, default=0)
+    comment_count = serializers.IntegerField(read_only=True, default=0)
     ancestors = serializers.SerializerMethodField()
 
     class Meta:
@@ -86,7 +87,7 @@ class TaskSerializer(serializers.ModelSerializer):
             'id', 'project', 'project_detail', 'parent', 'depth', 'ancestors',
             'title', 'description', 'deadline', 'deadline_has_time', 'priority',
             'is_completed', 'completed_at', 'position', 'tags', 'tag_names',
-            'child_count', 'child_done_count', 'created_at', 'updated_at',
+            'child_count', 'child_done_count', 'comment_count', 'created_at', 'updated_at',
         ]
         read_only_fields = ['depth', 'completed_at', 'position', 'created_at', 'updated_at']
 
@@ -144,3 +145,30 @@ class MoveTaskSerializer(serializers.Serializer):
 
 class ReorderSerializer(serializers.Serializer):
     ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+
+
+class CommentSerializer(serializers.ModelSerializer):
+    """Write: `task` (on create only) and `body`. The author and `is_mcp` come from the request, never the body."""
+
+    user = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Comment
+        fields = ['id', 'task', 'user', 'is_mcp', 'body', 'created_at', 'updated_at']
+        read_only_fields = ['is_mcp', 'created_at', 'updated_at']
+
+    def get_user(self, obj: Comment) -> dict:
+        return {'id': obj.user_id, 'username': obj.user.username, 'name': obj.user.get_full_name() or obj.user.username}
+
+    def validate_body(self, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('A comment cannot be empty.')
+        return value
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            if 'task' in attrs and attrs['task'] != self.instance.task:
+                raise serializers.ValidationError({'task': ['A comment cannot move to another task.']})
+            attrs.pop('task', None)
+        return attrs

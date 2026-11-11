@@ -16,6 +16,7 @@ import { DeadlineLabel } from '../components/DeadlineLabel';
 import { TagChip } from '../components/TagChip';
 import { ChildProgress } from '../components/ChildProgress';
 import { MarkdownEditor } from '../components/MarkdownEditor';
+import { TaskComments } from '../components/TaskComments';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { ProjectModal } from '../components/ProjectModal';
 import { priorityColor } from '../utils/priority';
@@ -441,6 +442,8 @@ export function TaskListPage() {
           />
         )}
       </Flex>
+
+      {task && <TaskComments key={task.id} taskId={task.id} />}
 
       {modals}
       <ProjectModal

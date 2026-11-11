@@ -8,7 +8,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 API_URL = os.environ.get('TODO_API_URL', 'http://localhost:8001/api/todo').rstrip('/')
 
-_client = httpx.Client(base_url=API_URL, timeout=15.0)
+# The header tells the API these requests come from the MCP server (comments are then flagged is_mcp)
+_client = httpx.Client(base_url=API_URL, timeout=15.0, headers={'X-Todo-Client': 'mcp'})
 
 
 def _first_message(data: Any) -> str | None:

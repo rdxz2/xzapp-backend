@@ -2,12 +2,13 @@
 
 from collections.abc import Iterable, Sequence
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, F, Max, Q, QuerySet
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from .models import MAX_DEPTH, Project, Tag, Task, random_color
+from .models import MAX_DEPTH, Comment, Project, Tag, Task, random_color
 
 
 # ---------- querysets ----------
@@ -38,6 +39,7 @@ def task_queryset() -> QuerySet[Task]:
         .annotate(
             child_count=Count('children', distinct=True),
             child_done_count=Count('children', filter=Q(children__is_completed=True), distinct=True),
+            comment_count=Count('comments', distinct=True),
         )
         .order_by('position', 'id')
     )
@@ -219,3 +221,41 @@ def reorder_projects(ids: Sequence[int]) -> None:
 def next_project_position() -> int:
     current = Project.objects.aggregate(m=Max('position'))['m']
     return 0 if current is None else current + 1
+
+
+# ---------- comments ----------
+
+# The app has no login: comments written in the UI belong to HUMAN_USERNAME, comments written through the
+# MCP server to MCP_USERNAME. Both users are created on first use (rename them in the Django admin).
+HUMAN_USERNAME = 'me'
+MCP_USERNAME = 'mcp'
+_AUTHOR_NAMES = {HUMAN_USERNAME: 'Me', MCP_USERNAME: 'MCP'}
+
+# Header the MCP server sends on every request (mcp/src/todo_mcp/client.py)
+CLIENT_HEADER = 'X-Todo-Client'
+
+
+def is_mcp_request(request) -> bool:
+    return request.headers.get(CLIENT_HEADER, '').strip().lower() == 'mcp'
+
+
+def comment_author(is_mcp: bool):
+    """The user a new comment belongs to, created (without a usable password) when missing."""
+    username = MCP_USERNAME if is_mcp else HUMAN_USERNAME
+    User = get_user_model()
+    user = User.objects.filter(username=username).first()
+    if user is None:
+        user = User(username=username, first_name=_AUTHOR_NAMES[username])
+        user.set_unusable_password()
+        user.save()
+    return user
+
+
+def comment_queryset() -> QuerySet[Comment]:
+    return Comment.objects.select_related('user').order_by('created_at', 'id')
+
+
+def check_comment_writable(comment: Comment, *, by_mcp: bool) -> None:
+    """The MCP server may only edit or delete comments written through it; the UI may change any."""
+    if by_mcp and not comment.is_mcp:
+        raise PermissionDenied('Only comments written through the MCP server can be changed through it.')

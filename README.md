@@ -30,6 +30,7 @@ Personal financial ledger that tracks monthly income and expenses across customi
 - Deadlines (date + time, or all day) shown as "Today 17:00", "Tomorrow", "Friday", "12 Nov"; red when overdue.
 - Priorities p1–p4 as colored checkbox rings; completed tasks hidden by default or shown struck through.
 - WYSIWYG markdown description (autosaved).
+- Comments on every task (markdown, as many as you like); comments added by an AI agent through the MCP server are tagged "MCP".
 - Drag to reorder tasks; "Move to…" another parent or project (whole subtree moves).
 - Today (overdue + due today), Upcoming (by day; drag a task to another day to reschedule), Tags (rename, recolor, delete) and a per-tag task list.
 - Responsive UI with dark mode.

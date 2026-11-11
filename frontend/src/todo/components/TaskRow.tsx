@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import {
   DeleteOutlined,
   EditOutlined,
+  CommentOutlined,
   EllipsisOutlined,
   FileTextOutlined,
   HolderOutlined,
@@ -55,7 +56,7 @@ export function TaskRow({
   const { token } = theme.useToken();
   const parent = task.ancestors[task.ancestors.length - 1];
   const hasMeta =
-    !!task.deadline || task.tags.length > 0 || task.child_count > 0 || showLocation || (!!task.description && !showDescription);
+    !!task.deadline || task.tags.length > 0 || task.child_count > 0 || task.comment_count > 0 || showLocation || (!!task.description && !showDescription);
 
   return (
     <div
@@ -131,6 +132,16 @@ export function TaskRow({
             {task.child_count > 0 && <ChildProgress done={task.child_done_count} total={task.child_count} />}
             {task.description && !showDescription && (
               <FileTextOutlined style={{ color: token.colorTextTertiary, fontSize: 12 }} title="Has a description" />
+            )}
+            {task.comment_count > 0 && (
+              <Typography.Text
+                type="secondary"
+                style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+                title={`${task.comment_count} comment${task.comment_count === 1 ? '' : 's'}`}
+              >
+                <CommentOutlined style={{ marginRight: 4 }} />
+                {task.comment_count}
+              </Typography.Text>
             )}
             {task.tags.map((tag) => (
               <TagChip key={tag.id} tag={tag} />

@@ -154,9 +154,9 @@ The rules themselves live in the root `CLAUDE.md` ("Core business rules"); this 
 Business rules: root `CLAUDE.md` ("Todo").
 
 ### Files
-- `todo/models.py`: `Project` (name, emoji, color, is_archived, position), `Tag` (name unique case-insensitive, color), `Task` (project, parent, depth, title, description markdown, deadline, deadline_has_time, priority 1-4, is_completed, completed_at, position, tags M2M). `MAX_DEPTH`, `COLOR_POOL`.
-- `todo/services.py`: annotated querysets (project stats, tag counts, task child counts), `ancestors_map` (breadcrumbs, one query per level), `descendant_ids` / `subtree_height`, `place_new_task`, `set_completed`, `move_task`, `reorder_tasks` / `reorder_projects` (subset reorder), `resolve_tags`.
-- `todo/serializers.py`: `ProjectSerializer`, `TagSerializer`, `TaskSerializer` (read: `project_detail`, `tags`, `ancestors`, `child_count`, `child_done_count`; write: `tag_names`; project/parent only on create), `MoveTaskSerializer`, `ReorderSerializer`.
+- `todo/models.py`: `Project` (name, emoji, color, is_archived, position), `Tag` (name unique case-insensitive, color), `Task` (project, parent, depth, title, description markdown, deadline, deadline_has_time, priority 1-4, is_completed, completed_at, position, tags M2M), `Comment` (task FK cascade `related_name='comments'`, user FK to `auth.User` with `PROTECT`, is_mcp, body markdown, created_at, updated_at). `MAX_DEPTH`, `COLOR_POOL`.
+- `todo/services.py`: annotated querysets (project stats, tag counts, task child counts), `ancestors_map` (breadcrumbs, one query per level), `descendant_ids` / `subtree_height`, `place_new_task`, `set_completed`, `move_task`, `reorder_tasks` / `reorder_projects` (subset reorder), `resolve_tags`; comments: `is_mcp_request` (reads the `X-Todo-Client` header, `CLIENT_HEADER`), `comment_author` (get-or-create of the `HUMAN_USERNAME` = `me` / `MCP_USERNAME` = `mcp` users, no usable password), `comment_queryset`, `check_comment_writable` (403 when the MCP server touches a non-MCP comment).
+- `todo/serializers.py`: `ProjectSerializer`, `TagSerializer`, `TaskSerializer` (read: `project_detail`, `tags`, `ancestors`, `child_count`, `child_done_count`, `comment_count`; write: `tag_names`; project/parent only on create), `CommentSerializer` (read: `user` as `{id, username, name}`, `is_mcp`; write: `task` on create only, `body` trimmed and non-empty), `MoveTaskSerializer`, `ReorderSerializer`.
 - `todo/views.py`, `todo/urls.py`: DRF viewsets under `/api/todo/`.
 - `todo/tests.py`: API tests (run `uv run python manage.py test todo`).
 
@@ -174,3 +174,5 @@ Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering`
 | GET/PATCH/DELETE | `/api/todo/tasks/<id>/` | delete cascades to the subtree; PATCH refuses project/parent changes |
 | POST | `/api/todo/tasks/<id>/move/` | `{"parent": <id>}` or `{"parent": null, "project": <id>}` |
 | POST | `/api/todo/tasks/reorder/` | `{"ids": [...]}` sibling ids |
+| GET/POST | `/api/todo/comments/` | `CommentViewSet`. GET needs `?task=<id>` (oldest first, 400 without it); POST `{"task": <id>, "body": "<markdown>"}`; author and `is_mcp` come from the `X-Todo-Client` header |
+| GET/PATCH/DELETE | `/api/todo/comments/<id>/` | PATCH `{"body": ...}` (no PUT; the task cannot change); PATCH/DELETE return 403 for the MCP server on a non-MCP comment |

@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .models import MAX_DEPTH, Project, Tag, Task
+from .models import MAX_DEPTH, Comment, Project, Tag, Task
 
 
 class Base(APITestCase):
@@ -202,3 +202,62 @@ class FilterViewTests(Base):
         self.make('Buy milk', description='**2 liters**')
         self.make('Call mom')
         self.assertEqual(len(self.client.get('/api/todo/tasks/', {'q': 'liters'}).data), 1)
+
+
+class CommentTests(Base):
+    MCP = {'HTTP_X_TODO_CLIENT': 'mcp'}
+
+    def comment(self, task_id, body='hello', **extra):
+        res = self.client.post('/api/todo/comments/', {'task': task_id, 'body': body}, format='json', **extra)
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.data
+
+    def test_authors_and_order(self):
+        task = self.make('a')
+        mine = self.comment(task['id'], ' first ')
+        agent = self.comment(task['id'], 'skipped: blocked', **self.MCP)
+        self.assertEqual((mine['body'], mine['is_mcp'], mine['user']['username']), ('first', False, 'me'))
+        self.assertEqual((agent['is_mcp'], agent['user']['username'], agent['user']['name']), (True, 'mcp', 'MCP'))
+        # The author cannot be chosen in the body
+        spoof = self.client.post('/api/todo/comments/', {'task': task['id'], 'body': 'x', 'is_mcp': True}, format='json')
+        self.assertFalse(spoof.data['is_mcp'])
+
+        other = self.make('b')
+        self.comment(other['id'])
+        res = self.client.get('/api/todo/comments/', {'task': task['id']})
+        self.assertEqual([c['id'] for c in res.data], [mine['id'], agent['id'], spoof.data['id']])
+        self.assertEqual(self.client.get('/api/todo/comments/').status_code, 400)
+        self.assertEqual(self.client.get(f"/api/todo/tasks/{task['id']}/").data['comment_count'], 3)
+        listed = {t['id']: t['comment_count'] for t in self.client.get('/api/todo/tasks/').data}
+        self.assertEqual(listed, {task['id']: 3, other['id']: 1})
+
+    def test_validation(self):
+        task = self.make('a')
+        res = self.client.post('/api/todo/comments/', {'task': task['id'], 'body': '  '}, format='json')
+        self.assertEqual(res.status_code, 400)
+        res = self.client.post('/api/todo/comments/', {'body': 'x'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        c = self.comment(task['id'])
+        other = self.make('b')
+        res = self.client.patch(f"/api/todo/comments/{c['id']}/", {'task': other['id']}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_mcp_only_changes_mcp_comments(self):
+        task = self.make('a')
+        mine = self.comment(task['id'])
+        agent = self.comment(task['id'], **self.MCP)
+        res = self.client.patch(f"/api/todo/comments/{mine['id']}/", {'body': 'x'}, format='json', **self.MCP)
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/todo/comments/{mine['id']}/", **self.MCP).status_code, 403)
+        res = self.client.patch(f"/api/todo/comments/{agent['id']}/", {'body': 'resolved'}, format='json', **self.MCP)
+        self.assertEqual((res.status_code, res.data['body'], res.data['is_mcp']), (200, 'resolved', True))
+        self.assertEqual(self.client.delete(f"/api/todo/comments/{agent['id']}/", **self.MCP).status_code, 204)
+        # The UI can change any comment
+        self.assertEqual(self.client.delete(f"/api/todo/comments/{mine['id']}/").status_code, 204)
+
+    def test_deleting_a_task_deletes_its_comments(self):
+        parent = self.make('a')
+        child = self.make('b', parent=parent['id'])
+        self.comment(child['id'])
+        self.client.delete(f"/api/todo/tasks/{parent['id']}/")
+        self.assertEqual(Comment.objects.count(), 0)

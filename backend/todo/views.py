@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from . import services
 from .models import Task
 from .serializers import (
+    CommentSerializer,
     MoveTaskSerializer,
     ProjectSerializer,
     ReorderSerializer,
@@ -169,3 +170,36 @@ class TaskViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         services.reorder_tasks(serializer.validated_data['ids'])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CommentViewSet(viewsets.ModelViewSet):
+    """Task comments. List needs `?task=<id>` (oldest first).
+
+    The author is not sent by the client: requests carrying the `X-Todo-Client: mcp` header (the MCP server)
+    write as the MCP user with `is_mcp = true` and may only edit or delete MCP comments; any other request
+    writes as the human user.
+    """
+
+    serializer_class = CommentSerializer
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        qs = services.comment_queryset()
+        if self.action == 'list':
+            task = self.request.query_params.get('task')
+            if not task or not task.isdigit():
+                raise ValidationError({'task': ['Give the task id: ?task=<id>.']})
+            qs = qs.filter(task_id=task)
+        return qs
+
+    def perform_create(self, serializer):
+        by_mcp = services.is_mcp_request(self.request)
+        serializer.save(user=services.comment_author(by_mcp), is_mcp=by_mcp)
+
+    def perform_update(self, serializer):
+        services.check_comment_writable(serializer.instance, by_mcp=services.is_mcp_request(self.request))
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        services.check_comment_writable(instance, by_mcp=services.is_mcp_request(self.request))
+        instance.delete()
