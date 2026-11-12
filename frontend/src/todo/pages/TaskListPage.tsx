@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Alert, App, Breadcrumb, Button, Card, Empty, Flex, Progress, Result, Skeleton, Switch, Tooltip, Typography, theme } from 'antd';
+import { Alert, App, Breadcrumb, Button, Card, Divider, Empty, Flex, Progress, Result, Skeleton, Switch, Tooltip, Typography, theme } from 'antd';
 import { ArrowLeftOutlined, CompressOutlined, DeleteOutlined, EditOutlined, ExpandOutlined, FlagOutlined, SwapOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router';
 import { createTask, errorMessage, getProject, getTask, getTasks, reorderTasks, updateTask } from '../api';
@@ -439,6 +439,8 @@ export function TaskListPage() {
                 compact
               />
             </div>
+            <Divider style={{ margin: '4px 0' }} />
+            <TaskComments key={task.id} taskId={task.id} />
           </Flex>
         </Card>
       ) : (
@@ -525,8 +527,6 @@ export function TaskListPage() {
           />
         )}
       </Flex>
-
-      {task && <TaskComments key={task.id} taskId={task.id} />}
 
       {modals}
       <ProjectModal

@@ -1,4 +1,4 @@
-import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
+import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { Button, Dropdown, Flex, Typography, theme } from 'antd';
 import { Link } from 'react-router';
 import {
@@ -18,6 +18,7 @@ import { ChildProgress } from './ChildProgress';
 import { ProjectBadge } from './ProjectBadge';
 import { MarkdownView } from './MarkdownView';
 import { TaskId } from './TaskId';
+import { TaskComments } from './TaskComments';
 
 export interface TaskRowHandlers {
   onToggle: (task: Task, completed: boolean) => void;
@@ -55,6 +56,7 @@ export function TaskRow({
   onDelete,
 }: Props) {
   const { token } = theme.useToken();
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const parent = task.ancestors[task.ancestors.length - 1];
   const hasMeta =
     !!task.deadline || task.tags.length > 0 || task.child_count > 0 || task.comment_count > 0 || showLocation || (!!task.description && !showDescription);
@@ -133,14 +135,22 @@ export function TaskRow({
               <FileTextOutlined style={{ color: token.colorTextTertiary, fontSize: 12 }} title="Has a description" />
             )}
             {task.comment_count > 0 && (
-              <Typography.Text
-                type="secondary"
-                style={{ fontSize: 12, whiteSpace: 'nowrap' }}
-                title={`${task.comment_count} comment${task.comment_count === 1 ? '' : 's'}`}
+              <Button
+                type="text"
+                size="small"
+                aria-expanded={commentsOpen}
+                title={`${commentsOpen ? 'Hide' : 'Show'} ${task.comment_count} comment${task.comment_count === 1 ? '' : 's'}`}
+                icon={<CommentOutlined />}
+                onClick={() => setCommentsOpen((open) => !open)}
+                style={{
+                  fontSize: 12,
+                  height: 22,
+                  padding: '0 6px',
+                  color: commentsOpen ? token.colorPrimary : token.colorTextSecondary,
+                }}
               >
-                <CommentOutlined style={{ marginRight: 4 }} />
                 {task.comment_count}
-              </Typography.Text>
+              </Button>
             )}
             {task.tags.map((tag) => (
               <TagChip key={tag.id} tag={tag} />
@@ -159,6 +169,11 @@ export function TaskRow({
               </Typography.Text>
             )}
           </Flex>
+        )}
+        {commentsOpen && !overlay && (
+          <div style={{ paddingTop: 8 }}>
+            <TaskComments taskId={task.id} inline />
+          </div>
         )}
       </Flex>
       {extra}
