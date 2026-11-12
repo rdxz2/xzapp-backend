@@ -18,6 +18,7 @@ import { ChildProgress } from '../components/ChildProgress';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { TaskComments } from '../components/TaskComments';
 import { ProjectBadge } from '../components/ProjectBadge';
+import { TaskId } from '../components/TaskId';
 import { ProjectModal } from '../components/ProjectModal';
 import { priorityColor } from '../utils/priority';
 import type { ParsedQuickAdd } from '../utils/quickAdd';
@@ -300,29 +301,18 @@ export function TaskListPage() {
                   onChange={(checked) => void toggle(task, checked)}
                 />
               </span>
-              <Typography.Title
-                level={3}
-                className="task-title-editable"
-                title="Click to edit"
-                style={
-                  {
-                    margin: 0,
-                    flex: 1,
-                    minWidth: 0,
-                    wordBreak: 'break-word',
-                    '--task-title-hover-bg': token.colorFillTertiary,
-                  } as CSSProperties
-                }
-                editable={{ text: task.title, onChange: (v) => void saveTitle(v), triggerType: ['text'] }}
-              >
-                <span style={{ textDecoration: task.is_completed ? 'line-through' : undefined }}>{task.title}</span>
-                <Typography.Text
-                  type="secondary"
-                  style={{ fontSize: 15, fontWeight: 'normal', marginLeft: 8, whiteSpace: 'nowrap' }}
+              <div style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
+                <Typography.Title
+                  level={3}
+                  className="task-title-editable"
+                  title="Click to edit"
+                  style={{ margin: 0, '--task-title-hover-bg': token.colorFillTertiary } as CSSProperties}
+                  editable={{ text: task.title, onChange: (v) => void saveTitle(v), triggerType: ['text'] }}
                 >
-                  #{task.id}
-                </Typography.Text>
-              </Typography.Title>
+                  <span style={{ textDecoration: task.is_completed ? 'line-through' : undefined }}>{task.title}</span>
+                </Typography.Title>
+                <TaskId id={task.id} style={{ fontSize: 15, marginLeft: 10 }} />
+              </div>
               <Flex gap={4}>
                 <Tooltip title="Edit">
                   <Button type="text" icon={<EditOutlined />} onClick={() => edit(task)} aria-label="Edit task" />

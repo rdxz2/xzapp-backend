@@ -17,6 +17,7 @@ import { TagChip } from './TagChip';
 import { ChildProgress } from './ChildProgress';
 import { ProjectBadge } from './ProjectBadge';
 import { MarkdownView } from './MarkdownView';
+import { TaskId } from './TaskId';
 
 export interface TaskRowHandlers {
   onToggle: (task: Task, completed: boolean) => void;
@@ -113,9 +114,7 @@ export function TaskRow({
               {task.title}
             </Link>
           </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 6, whiteSpace: 'nowrap' }}>
-            #{task.id}
-          </Typography.Text>
+          <TaskId id={task.id} style={{ fontSize: 12, marginLeft: 6 }} />
         </div>
         {showDescription && task.description.trim() && (
           <MarkdownView

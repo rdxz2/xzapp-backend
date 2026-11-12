@@ -212,14 +212,27 @@ html, body, #root {
   outline: none;
 }
 .task-title-editable:not(:has(textarea)) {
+  /* Inline, so the hover tint hugs the title text and leaves the task id beside it alone */
+  display: inline;
   cursor: text;
   margin-inline: -6px !important;
   padding-inline: 6px;
   border-radius: 6px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   transition: background-color 0.2s;
 }
 .task-title-editable:not(:has(textarea)):hover {
   background-color: var(--task-title-hover-bg);
+}
+.task-id {
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+  transition: background-color 0.2s;
+}
+.task-id:hover {
+  background-color: var(--task-id-hover-bg);
 }
 .task-row .drag-handle {
   opacity: 0;
