@@ -170,6 +170,16 @@ export function TaskListPage() {
   // Keyboard shortcuts (hinted in the switch labels' tooltips)
   useShortcuts({ s: toggleShowAllSubs, c: toggleShowCompleted });
 
+  // Sticky header (title + metadata) once the task's title row scrolls out of view
+  const [titleRow, setTitleRow] = useState<HTMLElement | null>(null);
+  const [titleHidden, setTitleHidden] = useState(false);
+  useEffect(() => {
+    if (!titleRow) return;
+    const observer = new IntersectionObserver(([entry]) => setTitleHidden(!entry.isIntersecting));
+    observer.observe(titleRow);
+    return () => observer.disconnect();
+  }, [titleRow]);
+
   // Browser tab shows the open task's title (follows renames); restored when leaving the task
   const taskTitle = task?.title;
   useEffect(() => {
@@ -272,35 +282,114 @@ export function TaskListPage() {
       : { to: `/todo/projects/${project.id}`, label: project.name }
     : null;
 
+  // Pieces shared by the task card header and its sticky copy
+  const breadcrumbRow = (
+    <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+      {back && (
+        <Tooltip title={`Back to ${back.label}`}>
+          <Button
+            type="text"
+            size="small"
+            icon={<ArrowLeftOutlined />}
+            onClick={() => navigate(back.to)}
+            aria-label={`Back to ${back.label}`}
+          />
+        </Tooltip>
+      )}
+      <Breadcrumb items={breadcrumb} />
+    </Flex>
+  );
+  const taskCheckbox = task && (
+    <span style={{ paddingTop: 6 }}>
+      <PriorityCheckbox
+        priority={task.priority}
+        checked={task.is_completed}
+        size={24}
+        onChange={(checked) => void toggle(task, checked)}
+      />
+    </span>
+  );
+  const taskActions = task && (
+    <Flex gap={4}>
+      <Tooltip title="Edit">
+        <Button type="text" icon={<EditOutlined />} onClick={() => edit(task)} aria-label="Edit task" />
+      </Tooltip>
+      <Tooltip title="Move to…">
+        <Button type="text" icon={<SwapOutlined />} onClick={() => move(task)} aria-label="Move task" />
+      </Tooltip>
+      <Tooltip title="Delete">
+        <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(task)} aria-label="Delete task" />
+      </Tooltip>
+    </Flex>
+  );
+  const taskMeta = task && (
+    <Flex wrap gap={12} align="center" style={{ paddingLeft: 36 }}>
+      <DeadlineLabel deadline={task.deadline} hasTime={task.deadline_has_time} completed={task.is_completed} fontSize={13} />
+      {task.priority < 4 && (
+        <Typography.Text style={{ color: priorityColor(task.priority, token), fontSize: 13 }}>
+          <FlagOutlined /> P{task.priority}
+        </Typography.Text>
+      )}
+      {task.tags.map((t) => (
+        <TagChip key={t.id} tag={t} />
+      ))}
+      <ChildProgress done={task.child_done_count} total={task.child_count} width={140} />
+    </Flex>
+  );
+  const titleDecoration = task?.is_completed ? 'line-through' : undefined;
+
+  // Sticky bar: 12px wider than the card on each side, inner padding (20 + 12) lines its content up with the card's
+  const STICKY_OVERHANG = 12;
+
   return (
     <Flex vertical gap={16}>
-      <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-        {back && (
-          <Tooltip title={`Back to ${back.label}`}>
-            <Button
-              type="text"
-              size="small"
-              icon={<ArrowLeftOutlined />}
-              onClick={() => navigate(back.to)}
-              aria-label={`Back to ${back.label}`}
-            />
-          </Tooltip>
-        )}
-        <Breadcrumb items={breadcrumb} />
-      </Flex>
+      {/* titleRow guard: a stale "hidden" from an unmounted title row never shows the bar */}
+      {task && titleRow && titleHidden && (
+        // Zero-height sticky anchor (negative margin cancels the flex gap) so showing the bar never shifts the page
+        <div style={{ position: 'sticky', top: 8, zIndex: 10, height: 0, marginBottom: -16 }}>
+          <Flex
+            vertical
+            gap={12}
+            style={{
+              position: 'absolute',
+              left: -STICKY_OVERHANG,
+              right: -STICKY_OVERHANG,
+              padding: `12px ${20 + STICKY_OVERHANG}px`,
+              // Halfway between the card (and description) background and the page background
+              background: `color-mix(in srgb, ${token.colorBgContainer} 50%, ${token.colorBgLayout})`,
+              border: `1px solid ${token.colorBorder}`,
+              borderRadius: token.borderRadiusLG,
+              boxShadow: token.boxShadowSecondary,
+            }}
+          >
+            {breadcrumbRow}
+            <Flex gap={12} align="flex-start">
+              {taskCheckbox}
+              <Flex align="baseline" gap={10} style={{ flex: 1, minWidth: 0 }}>
+                <Typography.Title
+                  level={3}
+                  ellipsis={{ tooltip: task.title }}
+                  onClick={() => titleRow.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  style={{ margin: 0, cursor: 'pointer', textDecoration: titleDecoration }}
+                >
+                  {task.title}
+                </Typography.Title>
+                <TaskId id={task.id} style={{ fontSize: 15 }} />
+              </Flex>
+              {taskActions}
+            </Flex>
+            {taskMeta}
+          </Flex>
+        </div>
+      )}
+
+      {breadcrumbRow}
 
       {task ? (
         <Card styles={{ body: { padding: 20 } }}>
           <Flex vertical gap={12}>
-            <Flex gap={12} align="flex-start">
-              <span style={{ paddingTop: 6 }}>
-                <PriorityCheckbox
-                  priority={task.priority}
-                  checked={task.is_completed}
-                  size={24}
-                  onChange={(checked) => void toggle(task, checked)}
-                />
-              </span>
+            <Flex ref={setTitleRow} gap={12} align="flex-start">
+              {taskCheckbox}
               <div style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
                 <Typography.Title
                   level={3}
@@ -309,34 +398,13 @@ export function TaskListPage() {
                   style={{ margin: 0, '--task-title-hover-bg': token.colorFillTertiary } as CSSProperties}
                   editable={{ text: task.title, onChange: (v) => void saveTitle(v), triggerType: ['text'] }}
                 >
-                  <span style={{ textDecoration: task.is_completed ? 'line-through' : undefined }}>{task.title}</span>
+                  <span style={{ textDecoration: titleDecoration }}>{task.title}</span>
                 </Typography.Title>
                 <TaskId id={task.id} style={{ fontSize: 15, marginLeft: 10 }} />
               </div>
-              <Flex gap={4}>
-                <Tooltip title="Edit">
-                  <Button type="text" icon={<EditOutlined />} onClick={() => edit(task)} aria-label="Edit task" />
-                </Tooltip>
-                <Tooltip title="Move to…">
-                  <Button type="text" icon={<SwapOutlined />} onClick={() => move(task)} aria-label="Move task" />
-                </Tooltip>
-                <Tooltip title="Delete">
-                  <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(task)} aria-label="Delete task" />
-                </Tooltip>
-              </Flex>
+              {taskActions}
             </Flex>
-            <Flex wrap gap={12} align="center" style={{ paddingLeft: 36 }}>
-              <DeadlineLabel deadline={task.deadline} hasTime={task.deadline_has_time} completed={task.is_completed} fontSize={13} />
-              {task.priority < 4 && (
-                <Typography.Text style={{ color: priorityColor(task.priority, token), fontSize: 13 }}>
-                  <FlagOutlined /> P{task.priority}
-                </Typography.Text>
-              )}
-              {task.tags.map((t) => (
-                <TagChip key={t.id} tag={t} />
-              ))}
-              <ChildProgress done={task.child_done_count} total={task.child_count} width={140} />
-            </Flex>
+            {taskMeta}
             <div style={{ paddingLeft: 24 }}>
               <MarkdownEditor
                 key={task.id}
