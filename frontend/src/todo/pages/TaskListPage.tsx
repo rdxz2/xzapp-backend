@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Alert, App, Breadcrumb, Button, Card, Empty, Flex, Progress, Result, Skeleton, Switch, Tooltip, Typography, theme } from 'antd';
-import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, FlagOutlined, SwapOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CompressOutlined, DeleteOutlined, EditOutlined, ExpandOutlined, FlagOutlined, SwapOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router';
 import { createTask, errorMessage, getProject, getTask, getTasks, reorderTasks, updateTask } from '../api';
 import { MAX_DEPTH, type Project, type Task } from '../types';
@@ -32,6 +32,7 @@ interface PageData {
 
 const SHOW_COMPLETED_KEY = 'tasks.showCompleted';
 const SHOW_ALL_SUBS_KEY = 'tasks.showAllSubs';
+const STICKY_COMPACT_KEY = 'tasks.stickyHeaderCompact';
 
 const byPosition = (a: Task, b: Task) => a.position - b.position || a.id - b.id;
 
@@ -56,6 +57,7 @@ export function TaskListPage() {
   const { reload: reloadProjects } = useProjects();
   const [showCompleted, setShowCompleted, toggleShowCompleted] = useLocalStorageFlag(SHOW_COMPLETED_KEY);
   const [showAllSubs, setShowAllSubs, toggleShowAllSubs] = useLocalStorageFlag(SHOW_ALL_SUBS_KEY);
+  const [stickyCompact, , toggleStickyCompact] = useLocalStorageFlag(STICKY_COMPACT_KEY);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
 
   const { data, error, loading, reload: load, setData } = useLoader(async (): Promise<PageData> => {
@@ -299,43 +301,54 @@ export function TaskListPage() {
       <Breadcrumb items={breadcrumb} />
     </Flex>
   );
-  const taskCheckbox = task && (
-    <span style={{ paddingTop: 6 }}>
+  // `compact` = the sticky bar's compact mode: smaller checkbox, title, buttons and metadata
+  const taskCheckbox = (t: Task, compact: boolean) => (
+    <span style={{ paddingTop: compact ? 3 : 6 }}>
       <PriorityCheckbox
-        priority={task.priority}
-        checked={task.is_completed}
-        size={24}
-        onChange={(checked) => void toggle(task, checked)}
+        priority={t.priority}
+        checked={t.is_completed}
+        size={compact ? 18 : 24}
+        onChange={(checked) => void toggle(t, checked)}
       />
     </span>
   );
-  const taskActions = task && (
-    <Flex gap={4}>
+  const taskActions = (t: Task, compact: boolean) => (
+    <Flex gap={compact ? 0 : 4}>
       <Tooltip title="Edit">
-        <Button type="text" icon={<EditOutlined />} onClick={() => edit(task)} aria-label="Edit task" />
+        <Button type="text" size={compact ? 'small' : 'middle'} icon={<EditOutlined />} onClick={() => edit(t)} aria-label="Edit task" />
       </Tooltip>
       <Tooltip title="Move to…">
-        <Button type="text" icon={<SwapOutlined />} onClick={() => move(task)} aria-label="Move task" />
+        <Button type="text" size={compact ? 'small' : 'middle'} icon={<SwapOutlined />} onClick={() => move(t)} aria-label="Move task" />
       </Tooltip>
       <Tooltip title="Delete">
-        <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(task)} aria-label="Delete task" />
+        <Button
+          type="text"
+          size={compact ? 'small' : 'middle'}
+          danger
+          icon={<DeleteOutlined />}
+          onClick={() => remove(t)}
+          aria-label="Delete task"
+        />
       </Tooltip>
     </Flex>
   );
-  const taskMeta = task && (
-    <Flex wrap gap={12} align="center" style={{ paddingLeft: 36 }}>
-      <DeadlineLabel deadline={task.deadline} hasTime={task.deadline_has_time} completed={task.is_completed} fontSize={13} />
-      {task.priority < 4 && (
-        <Typography.Text style={{ color: priorityColor(task.priority, token), fontSize: 13 }}>
-          <FlagOutlined /> P{task.priority}
-        </Typography.Text>
-      )}
-      {task.tags.map((t) => (
-        <TagChip key={t.id} tag={t} />
-      ))}
-      <ChildProgress done={task.child_done_count} total={task.child_count} width={140} />
-    </Flex>
-  );
+  const taskMeta = (t: Task, compact: boolean) => {
+    const fontSize = compact ? 12 : 13;
+    return (
+      <Flex wrap gap={compact ? 8 : 12} align="center" style={{ paddingLeft: compact ? 30 : 36 }}>
+        <DeadlineLabel deadline={t.deadline} hasTime={t.deadline_has_time} completed={t.is_completed} fontSize={fontSize} />
+        {t.priority < 4 && (
+          <Typography.Text style={{ color: priorityColor(t.priority, token), fontSize }}>
+            <FlagOutlined /> P{t.priority}
+          </Typography.Text>
+        )}
+        {t.tags.map((tag) => (
+          <TagChip key={tag.id} tag={tag} />
+        ))}
+        <ChildProgress done={t.child_done_count} total={t.child_count} width={compact ? 100 : 140} />
+      </Flex>
+    );
+  };
   const titleDecoration = task?.is_completed ? 'line-through' : undefined;
 
   // Sticky bar: 12px wider than the card on each side, inner padding (20 + 12) lines its content up with the card's
@@ -349,12 +362,12 @@ export function TaskListPage() {
         <div style={{ position: 'sticky', top: 8, zIndex: 10, height: 0, marginBottom: -16 }}>
           <Flex
             vertical
-            gap={12}
+            gap={stickyCompact ? 4 : 12}
             style={{
               position: 'absolute',
               left: -STICKY_OVERHANG,
               right: -STICKY_OVERHANG,
-              padding: `12px ${20 + STICKY_OVERHANG}px`,
+              padding: `${stickyCompact ? 6 : 12}px ${20 + STICKY_OVERHANG}px`,
               // Halfway between the card (and description) background and the page background
               background: `color-mix(in srgb, ${token.colorBgContainer} 50%, ${token.colorBgLayout})`,
               border: `1px solid ${token.colorBorder}`,
@@ -362,23 +375,34 @@ export function TaskListPage() {
               boxShadow: token.boxShadowSecondary,
             }}
           >
-            {breadcrumbRow}
-            <Flex gap={12} align="flex-start">
-              {taskCheckbox}
-              <Flex align="baseline" gap={10} style={{ flex: 1, minWidth: 0 }}>
+            <Flex align="center" justify="space-between" gap={8}>
+              {breadcrumbRow}
+              <Tooltip title={stickyCompact ? 'Regular header' : 'Compact header'}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={stickyCompact ? <ExpandOutlined /> : <CompressOutlined />}
+                  onClick={toggleStickyCompact}
+                  aria-label={stickyCompact ? 'Regular header' : 'Compact header'}
+                />
+              </Tooltip>
+            </Flex>
+            <Flex gap={stickyCompact ? 8 : 12} align="flex-start">
+              {taskCheckbox(task, stickyCompact)}
+              <Flex align="baseline" gap={stickyCompact ? 6 : 10} style={{ flex: 1, minWidth: 0 }}>
                 <Typography.Title
-                  level={3}
+                  level={stickyCompact ? 5 : 3}
                   ellipsis={{ tooltip: task.title }}
                   onClick={() => titleRow.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                   style={{ margin: 0, cursor: 'pointer', textDecoration: titleDecoration }}
                 >
                   {task.title}
                 </Typography.Title>
-                <TaskId id={task.id} style={{ fontSize: 15 }} />
+                <TaskId id={task.id} style={{ fontSize: stickyCompact ? 12 : 15 }} />
               </Flex>
-              {taskActions}
+              {taskActions(task, stickyCompact)}
             </Flex>
-            {taskMeta}
+            {taskMeta(task, stickyCompact)}
           </Flex>
         </div>
       )}
@@ -389,7 +413,7 @@ export function TaskListPage() {
         <Card styles={{ body: { padding: 20 } }}>
           <Flex vertical gap={12}>
             <Flex ref={setTitleRow} gap={12} align="flex-start">
-              {taskCheckbox}
+              {taskCheckbox(task, false)}
               <div style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
                 <Typography.Title
                   level={3}
@@ -402,9 +426,9 @@ export function TaskListPage() {
                 </Typography.Title>
                 <TaskId id={task.id} style={{ fontSize: 15, marginLeft: 10 }} />
               </div>
-              {taskActions}
+              {taskActions(task, false)}
             </Flex>
-            {taskMeta}
+            {taskMeta(task, false)}
             <div style={{ paddingLeft: 24 }}>
               <MarkdownEditor
                 key={task.id}
@@ -458,6 +482,7 @@ export function TaskListPage() {
             )}
           </Typography.Title>
           <Flex align="center" gap={16} wrap>
+            {canAddChildren && <QuickAddHelp />}
             <Flex align="center" gap={8}>
               <Tooltip title="Shortcut: S">
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
@@ -482,7 +507,6 @@ export function TaskListPage() {
                 onChange={setShowCompleted}
               />
             </Flex>
-            {canAddChildren && <QuickAddHelp />}
           </Flex>
         </Flex>
 
