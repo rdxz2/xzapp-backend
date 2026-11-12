@@ -203,6 +203,16 @@ class FilterViewTests(Base):
         self.make('Call mom')
         self.assertEqual(len(self.client.get('/api/todo/tasks/', {'q': 'liters'}).data), 1)
 
+    def test_search_words_and_limit(self):
+        done = self.make('Buy milk now', description='**2 liters**')
+        self.client.patch(f"/api/todo/tasks/{done['id']}/", {'is_completed': True}, format='json')
+        open_task = self.make('Milk run', description='bring 2 liters')
+        self.make('Milk only')
+        res = self.client.get('/api/todo/tasks/', {'q': 'liters milk'})
+        # Every word must match (title or description); open tasks come first
+        self.assertEqual([t['id'] for t in res.data], [open_task['id'], done['id']])
+        self.assertEqual(len(self.client.get('/api/todo/tasks/', {'q': 'milk', 'limit': 2}).data), 2)
+
 
 class CommentTests(Base):
     MCP = {'HTTP_X_TODO_CLIENT': 'mcp'}

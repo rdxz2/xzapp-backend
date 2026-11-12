@@ -87,7 +87,9 @@ class TaskViewSet(viewsets.ModelViewSet):
     - `project=<id>` and `parent=<id>|root`: direct children of a task, or the top-level tasks of a project
     - `completed=true|false|all` (default all)
     - `deadline_before` / `deadline_after`: ISO datetimes (before is exclusive, after inclusive)
-    - `has_deadline=true|false`, `tag=<id>`, `priority=<1-4>`, `q=<text in title or description>`
+    - `has_deadline=true|false`, `tag=<id>`, `priority=<1-4>`
+    - `q=<words>`: every word must appear in the title or the description (case-insensitive); open tasks come first
+    - `limit=<n>`: at most n tasks
     - `include_archived=true` to include tasks of archived projects in cross-project lists
     Sibling lists are ordered by position; any deadline or cross-project list by deadline, then priority.
     """
@@ -127,12 +129,17 @@ class TaskViewSet(viewsets.ModelViewSet):
         if params.get('priority'):
             qs = qs.filter(priority=params['priority'])
         if params.get('q'):
-            q = params['q'].strip()
-            qs = qs.filter(Q(title__icontains=q) | Q(description__icontains=q))
+            for word in params['q'].split():
+                qs = qs.filter(Q(title__icontains=word) | Q(description__icontains=word))
 
         if parent:
-            return qs.order_by('position', 'id')
-        return qs.order_by(F('deadline').asc(nulls_last=True), 'priority', 'project__position', 'position', 'id')
+            order = ['position', 'id']
+        else:
+            order = [F('deadline').asc(nulls_last=True), 'priority', 'project__position', 'position', 'id']
+        qs = qs.order_by('is_completed', *order) if params.get('q') else qs.order_by(*order)
+        if params.get('limit'):
+            qs = qs[: int(params['limit'])]
+        return qs
 
     def list(self, request, *args, **kwargs):
         tasks = list(self.get_queryset())

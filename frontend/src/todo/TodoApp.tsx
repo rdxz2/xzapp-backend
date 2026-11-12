@@ -7,6 +7,7 @@ import { UpcomingPage } from './pages/UpcomingPage';
 import { TagsPage } from './pages/TagsPage';
 import { TagTasksPage } from './pages/TagTasksPage';
 import { GoToTaskBar } from './components/GoToTaskBar';
+import { TaskSearchBar } from './components/TaskSearchBar';
 
 const { Content } = Layout;
 
@@ -30,6 +31,7 @@ export function TodoApp() {
           <Route path="*" element={<Navigate to="/todo/today" replace />} />
         </Routes>
         <GoToTaskBar />
+        <TaskSearchBar />
       </div>
     </Content>
   );

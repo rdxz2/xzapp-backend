@@ -170,7 +170,7 @@ Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering`
 | POST | `/api/todo/projects/reorder/` | `{"ids": [...]}` |
 | GET/POST | `/api/todo/tags/` | counts: `task_count`, `open_task_count` |
 | GET/PATCH/DELETE | `/api/todo/tags/<id>/` | |
-| GET/POST | `/api/todo/tasks/` | filters: `project`, `parent=<id>|root`, `completed=true|false|all`, `deadline_before` (exclusive), `deadline_after`, `has_deadline`, `tag`, `priority`, `q`, `include_archived`. Sibling lists (`parent`) order by position, others by deadline, priority |
+| GET/POST | `/api/todo/tasks/` | filters: `project`, `parent=<id>|root`, `completed=true|false|all`, `deadline_before` (exclusive), `deadline_after`, `has_deadline`, `tag`, `priority`, `q` (every word must appear in the title or description; open tasks first), `limit`, `include_archived`. Sibling lists (`parent`) order by position, others by deadline, priority |
 | GET/PATCH/DELETE | `/api/todo/tasks/<id>/` | delete cascades to the subtree; PATCH refuses project/parent changes |
 | POST | `/api/todo/tasks/<id>/move/` | `{"parent": <id>}` or `{"parent": null, "project": <id>}` |
 | POST | `/api/todo/tasks/reorder/` | `{"ids": [...]}` sibling ids |

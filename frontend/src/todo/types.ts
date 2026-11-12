@@ -91,6 +91,7 @@ export interface TaskFilters {
   tag?: number;
   priority?: Priority;
   q?: string;
+  limit?: number;
 }
 
 export interface CommentUser {
