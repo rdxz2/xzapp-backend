@@ -9,7 +9,7 @@ import { useLoader } from '../hooks/useLoader';
 import { useLocalStorageFlag } from '../hooks/useLocalStorageFlag';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useProjects } from '../hooks/projectsContext';
-import { QuickAdd } from '../components/QuickAdd';
+import { QuickAdd, QuickAddHelp } from '../components/QuickAdd';
 import { SortableTaskList } from '../components/SortableTaskList';
 import { PriorityCheckbox } from '../components/PriorityCheckbox';
 import { DeadlineLabel } from '../components/DeadlineLabel';
@@ -482,6 +482,7 @@ export function TaskListPage() {
                 onChange={setShowCompleted}
               />
             </Flex>
+            {canAddChildren && <QuickAddHelp />}
           </Flex>
         </Flex>
 

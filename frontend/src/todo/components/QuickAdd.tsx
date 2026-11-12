@@ -27,6 +27,16 @@ const HELP = (
   </div>
 );
 
+/** (?) icon listing the quick add syntax; placed by the page, not inside the input. */
+export function QuickAddHelp() {
+  const { token } = theme.useToken();
+  return (
+    <Tooltip title={HELP}>
+      <QuestionCircleOutlined style={{ color: token.colorTextTertiary }} />
+    </Tooltip>
+  );
+}
+
 /**
  * Todoist-style one-line task input. The <input> text is transparent and sits over a
  * mirror that paints the same text with the recognized tokens highlighted.
@@ -213,9 +223,6 @@ export function QuickAdd({ onSubmit, placeholder = 'Add a task… e.g. Buy milk 
             Detect date again
           </Typography.Link>
         )}
-        <Tooltip title={HELP}>
-          <QuestionCircleOutlined style={{ color: token.colorTextTertiary, marginLeft: 'auto' }} />
-        </Tooltip>
       </Flex>
     </Flex>
   );
