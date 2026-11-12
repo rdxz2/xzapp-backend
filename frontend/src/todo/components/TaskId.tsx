@@ -1,7 +1,7 @@
 import type { CSSProperties, MouseEvent } from 'react';
 import { App, Typography, theme } from 'antd';
 
-/** A task's `#<id>` in secondary text, tinted on hover (`.task-id` in `src/index.css`); clicking it copies the id (digits only) to the clipboard. */
+/** A task's `#<id>` in secondary text, tinted on hover (`.task-id` in `src/index.css`); clicking it copies it, with the `#`, to the clipboard. */
 export function TaskId({ id, style }: { id: number; style?: CSSProperties }) {
   const { message } = App.useApp();
   const { token } = theme.useToken();
@@ -9,8 +9,8 @@ export function TaskId({ id, style }: { id: number; style?: CSSProperties }) {
   const copy = async (e: MouseEvent) => {
     // Keep the click away from the surrounding title (click-to-edit on the task page)
     e.stopPropagation();
-    await navigator.clipboard.writeText(String(id));
-    message.success({ content: `Copied task id ${id}`, key: 'task-id-copy', duration: 1.5 });
+    await navigator.clipboard.writeText(`#${id}`);
+    message.success({ content: `Copied task id #${id}`, key: 'task-id-copy', duration: 1.5 });
   };
 
   return (
