@@ -31,10 +31,13 @@ function snippet(description: string, words: string[]): string {
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
+/** `/` types a slash in these, so it only opens the search elsewhere */
+const TYPING_TARGETS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
 /**
- * Ctrl/Cmd+F opens a floating search over every task (title and description): type, the results
- * list appears 0.5s after typing stops, arrow keys pick one, Enter or a click opens it. Works from
- * text fields too and replaces the browser's own find on Todo pages; Esc closes.
+ * `/` (outside text fields and modals) or Ctrl/Cmd+K (also from text fields) opens a floating search
+ * over every task (title and description): type, the results list appears 0.5s after typing stops,
+ * arrow keys pick one, Enter or a click opens it; Esc closes.
  */
 export function TaskSearchBar() {
   const [open, setOpen] = useState(false);
@@ -42,9 +45,13 @@ export function TaskSearchBar() {
 
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat || e.key.toLowerCase() !== 'f') return;
-      const inModal = e.target instanceof Element ? e.target.closest('.ant-modal') : null;
-      // Another dialog (edit, move, confirm) keeps the keyboard; our own palette just swallows the browser's find
+      if (e.altKey || e.repeat) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const isCtrlK = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k';
+      const isSlash = e.key === '/' && !e.ctrlKey && !e.metaKey && !target?.closest(TYPING_TARGETS);
+      if (!isCtrlK && !isSlash) return;
+      const inModal = target?.closest('.ant-modal');
+      // Another dialog (edit, move, confirm) keeps the keyboard; our own palette just swallows the browser's shortcut
       if (inModal && !inModal.classList.contains('task-search-modal')) return;
       e.preventDefault();
       setOpen(true);
