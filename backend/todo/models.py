@@ -97,7 +97,7 @@ class Comment(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['created_at', 'id']
+        ordering = ['-created_at', '-id']
         indexes = [models.Index(fields=['task', 'created_at'])]
 
     def __str__(self):

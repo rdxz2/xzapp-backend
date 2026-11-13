@@ -164,7 +164,7 @@ function CommentItem({ comment, onSaved, onDelete }: ItemProps) {
   );
 }
 
-/** Comments of a task, oldest first, with a composer (`inline`: no heading and no composer, posting happens on the task page). Comments written through the MCP server carry an "MCP" tag. */
+/** Comments of a task, newest first, under a composer (`inline`: no heading and no composer, posting happens on the task page). Comments written through the MCP server carry an "MCP" tag. */
 export function TaskComments({
   taskId,
   inline = false,
@@ -188,7 +188,7 @@ export function TaskComments({
     setPosting(true);
     try {
       const created = await createComment(taskId, draft);
-      setData((prev) => [...prev, created]);
+      setData((prev) => [created, ...prev]);
       setDraft("");
       setComposerKey((k) => k + 1);
     } catch (err) {
@@ -231,34 +231,6 @@ export function TaskComments({
         </Typography.Title>
       )}
 
-      {loading && !data ? (
-        <Skeleton active paragraph={{ rows: 2 }} />
-      ) : error ? (
-        <Typography.Text type="danger">
-          Could not load the comments. <a onClick={reload}>Retry</a>
-        </Typography.Text>
-      ) : comments.length > 0 ? (
-        <Flex vertical gap={16}>
-          {comments.map((c) => (
-            <CommentItem
-              key={c.id}
-              comment={c}
-              onSaved={(saved) =>
-                setData((prev) =>
-                  prev.map((x) => (x.id === saved.id ? saved : x)),
-                )
-              }
-              onDelete={remove}
-            />
-          ))}
-        </Flex>
-      ) : (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="No comments yet"
-        />
-      )}
-
       {!inline && (
         <Flex
           vertical
@@ -287,6 +259,35 @@ export function TaskComments({
           </Flex>
         </Flex>
       )}
+
+      {loading && !data ? (
+        <Skeleton active paragraph={{ rows: 2 }} />
+      ) : error ? (
+        <Typography.Text type="danger">
+          Could not load the comments. <a onClick={reload}>Retry</a>
+        </Typography.Text>
+      ) : comments.length > 0 ? (
+        <Flex vertical gap={16}>
+          {comments.map((c) => (
+            <CommentItem
+              key={c.id}
+              comment={c}
+              onSaved={(saved) =>
+                setData((prev) =>
+                  prev.map((x) => (x.id === saved.id ? saved : x)),
+                )
+              }
+              onDelete={remove}
+            />
+          ))}
+        </Flex>
+      ) : (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="No comments yet"
+        />
+      )}
+
     </Flex>
   );
 }

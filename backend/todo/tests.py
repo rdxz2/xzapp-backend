@@ -235,7 +235,7 @@ class CommentTests(Base):
         other = self.make('b')
         self.comment(other['id'])
         res = self.client.get('/api/todo/comments/', {'task': task['id']})
-        self.assertEqual([c['id'] for c in res.data], [mine['id'], agent['id'], spoof.data['id']])
+        self.assertEqual([c['id'] for c in res.data], [spoof.data['id'], agent['id'], mine['id']])
         self.assertEqual(self.client.get('/api/todo/comments/').status_code, 400)
         self.assertEqual(self.client.get(f"/api/todo/tasks/{task['id']}/").data['comment_count'], 3)
         listed = {t['id']: t['comment_count'] for t in self.client.get('/api/todo/tasks/').data}

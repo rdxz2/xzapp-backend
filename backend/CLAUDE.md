@@ -174,5 +174,5 @@ Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering`
 | GET/PATCH/DELETE | `/api/todo/tasks/<id>/` | delete cascades to the subtree; PATCH refuses project/parent changes |
 | POST | `/api/todo/tasks/<id>/move/` | `{"parent": <id>}` or `{"parent": null, "project": <id>}` |
 | POST | `/api/todo/tasks/reorder/` | `{"ids": [...]}` sibling ids |
-| GET/POST | `/api/todo/comments/` | `CommentViewSet`. GET needs `?task=<id>` (oldest first, 400 without it); POST `{"task": <id>, "body": "<markdown>"}`; author and `is_mcp` come from the `X-Todo-Client` header |
+| GET/POST | `/api/todo/comments/` | `CommentViewSet`. GET needs `?task=<id>` (newest first, 400 without it); POST `{"task": <id>, "body": "<markdown>"}`; author and `is_mcp` come from the `X-Todo-Client` header |
 | GET/PATCH/DELETE | `/api/todo/comments/<id>/` | PATCH `{"body": ...}` (no PUT; the task cannot change); PATCH/DELETE return 403 for the MCP server on a non-MCP comment |

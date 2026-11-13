@@ -252,7 +252,7 @@ def comment_author(is_mcp: bool):
 
 
 def comment_queryset() -> QuerySet[Comment]:
-    return Comment.objects.select_related('user').order_by('created_at', 'id')
+    return Comment.objects.select_related('user').order_by('-created_at', '-id')
 
 
 def check_comment_writable(comment: Comment, *, by_mcp: bool) -> None:

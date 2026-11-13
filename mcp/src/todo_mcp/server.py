@@ -414,7 +414,7 @@ def upcoming_tasks(days: Annotated[int, Field(ge=1, le=90)] = 7) -> dict:
 
 @mcp.tool()
 def list_comments(task_id: int) -> dict:
-    """All comments of a task, oldest first (author, is_mcp = written through this server, markdown body)."""
+    """All comments of a task, newest first (author, is_mcp = written through this server, markdown body)."""
     comments = request('GET', '/comments/', params={'task': task_id})
     return {'count': len(comments), 'comments': [_comment(c) for c in comments]}
 

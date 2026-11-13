@@ -180,7 +180,7 @@ class TaskViewSet(viewsets.ModelViewSet):
 
 
 class CommentViewSet(viewsets.ModelViewSet):
-    """Task comments. List needs `?task=<id>` (oldest first).
+    """Task comments. List needs `?task=<id>` (newest first).
 
     The author is not sent by the client: requests carrying the `X-Todo-Client: mcp` header (the MCP server)
     write as the MCP user with `is_mcp = true` and may only edit or delete MCP comments; any other request
