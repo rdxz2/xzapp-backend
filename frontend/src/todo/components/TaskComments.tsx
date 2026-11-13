@@ -30,6 +30,7 @@ import type { Comment } from "../types";
 import { useLoader } from "../hooks/useLoader";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownView } from "./MarkdownView";
+import { ShowMore } from "./ShowMore";
 
 dayjs.extend(relativeTime);
 
@@ -154,7 +155,9 @@ function CommentItem({ comment, onSaved, onDelete }: ItemProps) {
             </Flex>
           </Flex>
         ) : (
-          <MarkdownView value={comment.body} />
+          <ShowMore lines={30}>
+            <MarkdownView value={comment.body} />
+          </ShowMore>
         )}
       </Flex>
     </Flex>

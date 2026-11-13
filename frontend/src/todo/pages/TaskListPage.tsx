@@ -16,6 +16,7 @@ import { DeadlineLabel } from '../components/DeadlineLabel';
 import { TagChip } from '../components/TagChip';
 import { ChildProgress } from '../components/ChildProgress';
 import { MarkdownEditor } from '../components/MarkdownEditor';
+import { ShowMore } from '../components/ShowMore';
 import { TaskComments } from '../components/TaskComments';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { TaskId } from '../components/TaskId';
@@ -430,14 +431,15 @@ export function TaskListPage() {
             </Flex>
             {taskMeta(task, false)}
             <div style={{ paddingLeft: 24 }}>
-              <MarkdownEditor
-                key={task.id}
-                value={task.description}
-                onChange={queueDescription}
-                onBlur={(md) => void flushDescription(md)}
-                placeholder="Add a description…"
-                compact
-              />
+              <ShowMore key={task.id} lines={100}>
+                <MarkdownEditor
+                  value={task.description}
+                  onChange={queueDescription}
+                  onBlur={(md) => void flushDescription(md)}
+                  placeholder="Add a description…"
+                  compact
+                />
+              </ShowMore>
             </div>
             <Divider style={{ margin: '4px 0' }} />
             <TaskComments key={task.id} taskId={task.id} />

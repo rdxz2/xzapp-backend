@@ -17,6 +17,7 @@ import { TagChip } from './TagChip';
 import { ChildProgress } from './ChildProgress';
 import { ProjectBadge } from './ProjectBadge';
 import { MarkdownView } from './MarkdownView';
+import { ShowMore } from './ShowMore';
 import { TaskId } from './TaskId';
 import { TaskComments } from './TaskComments';
 
@@ -119,13 +120,15 @@ export function TaskRow({
           <TaskId id={task.id} style={{ fontSize: 12, marginLeft: 6 }} />
         </div>
         {showDescription && task.description.trim() && (
-          <MarkdownView
-            value={task.description}
-            style={{
-              fontSize: 13,
-              color: task.is_completed ? token.colorTextTertiary : token.colorTextSecondary,
-            }}
-          />
+          <ShowMore lines={100}>
+            <MarkdownView
+              value={task.description}
+              style={{
+                fontSize: 13,
+                color: task.is_completed ? token.colorTextTertiary : token.colorTextSecondary,
+              }}
+            />
+          </ShowMore>
         )}
         {hasMeta && (
           <Flex wrap align="center" gap={10} style={{ rowGap: 4 }}>
