@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useState, type DependencyList } from 'react';
+import { useLiveVersion } from './liveContext';
 
 interface LoaderState<T> {
   data: T | null;
@@ -9,12 +10,14 @@ interface LoaderState<T> {
 
 /**
  * Fetch on mount and whenever `deps` change; `reload()` fetches again.
+ * Also refetches silently (no `loading`) when todo data changed in another tab or through the MCP server.
  * Stale responses (deps changed meanwhile) are ignored. `setData` allows optimistic updates.
  */
 export function useLoader<T>(fetcher: () => Promise<T>, deps: DependencyList) {
   const [version, reload] = useReducer((v: number) => v + 1, 0);
   const [state, setState] = useState<LoaderState<T>>({ data: null, error: null, loadedKey: null });
   const key = JSON.stringify(deps);
+  const live = useLiveVersion();
 
   useEffect(() => {
     let ignore = false;
@@ -28,9 +31,9 @@ export function useLoader<T>(fetcher: () => Promise<T>, deps: DependencyList) {
     return () => {
       ignore = true;
     };
-    // `fetcher` is recreated every render; `key` and `version` decide when to fetch
+    // `fetcher` is recreated every render; `key`, `version` and `live` decide when to fetch
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, version]);
+  }, [key, version, live]);
 
   const setData = (update: T | ((prev: T) => T)) =>
     setState((prev) => ({

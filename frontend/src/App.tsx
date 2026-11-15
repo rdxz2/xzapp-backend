@@ -21,6 +21,7 @@ import { AmountModeProvider } from './finance/components/AmountModeProvider';
 import { getTasks } from './todo/api';
 import { TodoApp } from './todo/TodoApp';
 import { ProjectsProvider } from './todo/components/ProjectsProvider';
+import { LiveProvider } from './todo/components/LiveProvider';
 import { useProjects } from './todo/hooks/projectsContext';
 import { BrandMark, Sidebar } from './shell/Sidebar';
 import { NotFound } from './shell/NotFound';
@@ -256,9 +257,11 @@ export function App() {
       >
         <SettingsProvider>
           <AmountModeProvider>
-            <ProjectsProvider>
-              <MainLayout isDarkMode={isDarkMode} onToggleTheme={() => setIsDarkMode((dark) => !dark)} />
-            </ProjectsProvider>
+            <LiveProvider>
+              <ProjectsProvider>
+                <MainLayout isDarkMode={isDarkMode} onToggleTheme={() => setIsDarkMode((dark) => !dark)} />
+              </ProjectsProvider>
+            </LiveProvider>
           </AmountModeProvider>
         </SettingsProvider>
       </AntdApp>

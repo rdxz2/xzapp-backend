@@ -158,6 +158,7 @@ Business rules: root `CLAUDE.md` ("Todo").
 - `todo/services.py`: annotated querysets (project stats, tag counts, task child counts), `ancestors_map` (breadcrumbs, one query per level), `descendant_ids` / `subtree_height`, `place_new_task`, `set_completed`, `move_task`, `reorder_tasks` / `reorder_projects` (subset reorder), `resolve_tags`; comments: `is_mcp_request` (reads the `X-Todo-Client` header, `CLIENT_HEADER`), `comment_author` (get-or-create of the `HUMAN_USERNAME` = `me` / `MCP_USERNAME` = `mcp` users, no usable password), `comment_queryset`, `check_comment_writable` (403 when the MCP server touches a non-MCP comment).
 - `todo/serializers.py`: `ProjectSerializer`, `TagSerializer`, `TaskSerializer` (read: `project_detail`, `tags`, `ancestors`, `child_count`, `child_done_count`, `comment_count`; write: `tag_names`; project/parent only on create), `CommentSerializer` (read: `user` as `{id, username, name}`, `is_mcp`; write: `task` on create only, `body` trimmed and non-empty), `MoveTaskSerializer`, `ReorderSerializer`.
 - `todo/views.py`, `todo/urls.py`: DRF viewsets under `/api/todo/`.
+- `todo/events.py`: live updates. `publish(client)` records a todo write in an in-memory broker (`threading.Condition`, last 100 events); `stream()` is the SSE generator; `publish_changes` is the middleware that publishes every successful non-GET `/api/todo/` request (client = `X-Todo-Client` header). Registered last in `MIDDLEWARE` in `xzapp/settings.py`. The broker is in memory, so run a single backend process.
 - `todo/tests.py`: API tests (run `uv run python manage.py test todo`).
 
 Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering` on GROUP BY queries.
@@ -174,5 +175,6 @@ Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering`
 | GET/PATCH/DELETE | `/api/todo/tasks/<id>/` | delete cascades to the subtree; PATCH refuses project/parent changes |
 | POST | `/api/todo/tasks/<id>/move/` | `{"parent": <id>}` or `{"parent": null, "project": <id>}` |
 | POST | `/api/todo/tasks/reorder/` | `{"ids": [...]}` sibling ids |
+| GET | `/api/todo/events/` | SSE stream (`text/event-stream`): `retry: 2000`, `: ping` every 15 s without events, `data: {"version", "client"}` per successful todo write; `client` = `X-Todo-Client` header of that write (`''` when absent) |
 | GET/POST | `/api/todo/comments/` | `CommentViewSet`. GET needs `?task=<id>` (newest first, 400 without it); POST `{"task": <id>, "body": "<markdown>"}`; author and `is_mcp` come from the `X-Todo-Client` header |
 | GET/PATCH/DELETE | `/api/todo/comments/<id>/` | PATCH `{"body": ...}` (no PUT; the task cannot change); PATCH/DELETE return 403 for the MCP server on a non-MCP comment |

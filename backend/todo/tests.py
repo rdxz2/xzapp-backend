@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from . import events
 from .models import MAX_DEPTH, Comment, Project, Tag, Task
 
 
@@ -271,3 +272,40 @@ class CommentTests(Base):
         self.comment(child['id'])
         self.client.delete(f"/api/todo/tasks/{parent['id']}/")
         self.assertEqual(Comment.objects.count(), 0)
+
+
+class LiveEventsTests(Base):
+    def test_successful_write_publishes_with_client(self):
+        before = events._version
+        res = self.client.post('/api/todo/projects/', {'name': 'Work'}, format='json', HTTP_X_TODO_CLIENT='web-a')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(events._version, before + 1)
+        self.assertEqual(events._recent[-1], (before + 1, 'web-a'))
+
+    def test_mcp_write_records_mcp_client(self):
+        self.client.post('/api/todo/tasks/', {'title': 'a', 'project': self.project.id}, format='json', HTTP_X_TODO_CLIENT='mcp')
+        self.assertEqual(events._recent[-1][1], 'mcp')
+
+    def test_reads_and_refused_writes_do_not_publish(self):
+        before = events._version
+        self.client.get('/api/todo/tasks/')
+        self.assertEqual(events._version, before)
+        res = self.client.post('/api/todo/tasks/', {'project': self.project.id}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(events._version, before)
+
+    def test_stream_yields_retry_then_published_event(self):
+        gen = events.stream()
+        self.assertEqual(next(gen), 'retry: 2000\n\n')
+        events.publish('x')
+        version = events._version
+        self.assertEqual(next(gen), f'data: {{"version": {version}, "client": "x"}}\n\n')
+        gen.close()
+
+    def test_events_endpoint_streams_sse(self):
+        res = self.client.get('/api/todo/events/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res['Content-Type'], 'text/event-stream')
+        self.assertEqual(res['Cache-Control'], 'no-cache')
+        res.close()
+        self.assertEqual(self.client.post('/api/todo/events/').status_code, 405)

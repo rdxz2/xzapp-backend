@@ -1,7 +1,10 @@
 import axios from 'axios';
 import type { Comment, Project, ProjectInput, Tag, Task, TaskFilters, TaskInput } from './types';
 
-const http = axios.create({ baseURL: '/api/todo' });
+// Identifies this tab so live updates skip its own writes (must not be 'mcp', which the MCP server sends)
+export const CLIENT_ID = `web-${Math.random().toString(36).slice(2)}`;
+
+const http = axios.create({ baseURL: '/api/todo', headers: { 'X-Todo-Client': CLIENT_ID } });
 
 // Projects
 export const getProjects = (archived: 'true' | 'false' | 'all' = 'false') =>

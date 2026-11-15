@@ -1,11 +1,14 @@
 from django.db.models import F, Q
+from django.http import StreamingHttpResponse
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.http import require_GET
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from . import events as live_events
 from . import services
 from .models import Task
 from .serializers import (
@@ -210,3 +213,13 @@ class CommentViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         services.check_comment_writable(instance, by_mcp=services.is_mcp_request(self.request))
         instance.delete()
+
+
+@require_GET
+def events(request):
+    """Server-Sent Events stream of todo writes (see `todo/events.py`); browsers reload their views on each event."""
+    return StreamingHttpResponse(
+        live_events.stream(),
+        content_type='text/event-stream',
+        headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
+    )

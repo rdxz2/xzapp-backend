@@ -6,6 +6,7 @@ MCP server (stdio) that lets Claude manage the Todo app through its REST API. Se
 - Env: `TODO_API_URL` (default `http://localhost:8001/api/todo`), `TODO_TZ` (optional IANA timezone; default is the machine's local zone).
 - Deadlines in: `YYYY-MM-DD` (all day) or `YYYY-MM-DDTHH:MM` (local time, or with an offset). Out: the same shape in local time.
 - Every request carries the `X-Todo-Client: mcp` header (`client.py`), which is how the API knows a comment comes from an agent.
+- Changes made through these tools show up live in open UI tabs (the API broadcasts every todo write over SSE).
 - API errors come back as tool errors with the API's message (e.g. the 10-level nesting limit).
 
 ## Tools

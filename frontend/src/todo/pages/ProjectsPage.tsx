@@ -26,6 +26,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { deleteProject, errorMessage, getProjects, reorderProjects, updateProject } from '../api';
 import type { Project } from '../types';
 import { useProjects } from '../hooks/projectsContext';
+import { useLiveVersion } from '../hooks/liveContext';
 import { ProjectModal } from '../components/ProjectModal';
 
 interface CardActions {
@@ -133,6 +134,7 @@ export function ProjectsPage() {
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const { projects, loading, reload, setProjects } = useProjects();
+  const live = useLiveVersion();
   const [archived, setArchived] = useState<Project[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
@@ -149,8 +151,9 @@ export function ProjectsPage() {
 
   useEffect(() => {
     void reload();
-    loadArchived();
-  }, [reload, loadArchived]);
+  }, [reload]);
+
+  useEffect(loadArchived, [loadArchived, live]);
 
   const refresh = () => {
     void reload();
