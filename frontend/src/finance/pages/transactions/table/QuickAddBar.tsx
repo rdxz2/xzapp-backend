@@ -123,13 +123,13 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
           }, 0);
           setText(datePrefix ? `${datePrefix} ${value} ` : `${value} `);
         }}
-        style={{ width: isMobile ? '100%' : 320, flexShrink: 0 }}
+        style={{ width: isMobile ? '100%' : 360, flexShrink: 0 }}
       >
         <Input
           allowClear
           disabled={creating}
           prefix={<ThunderboltOutlined style={{ color: token.colorTextTertiary }} />}
-          placeholder='Quick add: "coffee 25k food"'
+          placeholder='Quick add: "[2026-11-03] coffee 25k food"'
           aria-label="Quick add a transaction"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
