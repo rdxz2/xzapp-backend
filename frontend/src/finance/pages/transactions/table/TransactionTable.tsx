@@ -75,18 +75,18 @@ interface Cell {
 
 const COLUMN_TITLES: Record<ColKey, string> = {
   date: 'Date',
-  category: 'Category',
   name: 'Name',
   amount: 'Amount',
+  category: 'Category',
   note: 'Note',
 };
 
 // Name takes the remaining width
 const COLUMN_WIDTHS: Partial<Record<ColKey, number>> = {
   date: 130,
-  category: 170,
   // Fits the amount and the paid badge
   amount: 210,
+  category: 170,
   note: 240,
 };
 
@@ -516,7 +516,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const openDraft = (initial?: RowValues) => {
     if (!initial && draftRef.current) {
-      select({ row: 'draft', col: draftRef.current.categoryId === null ? 'category' : 'name' }, true);
+      select({ row: 'draft', col: 'name' }, true);
       return;
     }
     // Copying while a complete draft is open saves that draft first
@@ -533,7 +533,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       ...draftBufferRef.current,
     };
     setDraft(next);
-    select({ row: 'draft', col: next.categoryId === null ? 'category' : 'name' }, true);
+    select({ row: 'draft', col: 'name' }, true);
   };
 
   const deleteRow = (row: TableRow) => {

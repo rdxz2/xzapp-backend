@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import type { Category, NameSuggestion } from '../../../types';
 import type { CategoryOption, RowValues, TxType } from './rows';
 
@@ -27,6 +28,13 @@ export const parseAmountToken = (token: string): { amount: number; sign: '+' | '
   const amount = Number(digits.replace(/,/g, '')) * (suffix ? SCALES[suffix.toLowerCase()] : 1);
   if (!Number.isFinite(amount) || amount <= 0) return null;
   return { amount: Math.round(amount * 100) / 100, sign: (sign as '+' | '-' | undefined) ?? null };
+};
+
+/** Leading "YYYY-MM-DD" word of a quick add line (a real calendar day) and the rest of the line */
+export const splitDatePrefix = (text: string): { date: string | null; rest: string } => {
+  const match = /^\s*(\d{4}-\d{2}-\d{2})(?:\s+|$)/.exec(text);
+  if (!match || dayjs(match[1]).format('YYYY-MM-DD') !== match[1]) return { date: null, rest: text };
+  return { date: match[1], rest: text.slice(match[0].length) };
 };
 
 /** The board's suggestion for a name (case-insensitive, trimmed) */
@@ -84,12 +92,13 @@ export interface QuickAddParse {
 }
 
 /**
- * Quick add: one line such as "coffee 25k food" or "salary +8jt income". The last amount word is the amount,
+ * Quick add: one line such as "coffee 25k food" or "2026-11-03 salary +8jt income". A leading "YYYY-MM-DD" word
+ * is the date (else `date`). Of the remaining words, the last amount word is the amount,
  * the last words naming a selectable category (case-insensitive, up to three words, or a "#prefix") the category,
  * and the rest the name. A known name fills in a missing category and amount from its latest row; otherwise the
  * category falls back to `fallbackCategoryId` (the filtered one). Without a sign the amount is an expense in a
  * spending category and income in the income category; "+" makes it an allocation (or income), "-" an expense
- * (or a deduction). The row is paid and dated `date`.
+ * (or a deduction). The row is paid.
  */
 export const parseQuickAdd = (
   text: string,
@@ -100,7 +109,8 @@ export const parseQuickAdd = (
     date: string;
   },
 ): QuickAddParse => {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+  const { date, rest } = splitDatePrefix(text);
+  const words = rest.trim().split(/\s+/).filter(Boolean);
 
   let amount: { amount: number; sign: '+' | '-' | null } | null = null;
   for (let i = words.length - 1; i >= 0; i -= 1) {
@@ -156,7 +166,7 @@ export const parseQuickAdd = (
     values:
       missing.length === 0 && category && positive !== null
         ? {
-            date: options.date,
+            date: date ?? options.date,
             categoryId: category.id,
             name,
             type: effective,

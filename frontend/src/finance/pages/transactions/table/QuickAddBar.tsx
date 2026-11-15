@@ -5,7 +5,7 @@ import type { Category, MobPeriod, NameSuggestion } from '../../../types';
 import { HumanAmount } from '../../../components/HumanAmount';
 import { CategoryLabel } from './CategoryLabel';
 import { NameSuggestionLabel } from './NameSuggestionLabel';
-import { matchSuggestions, parseAmountToken, parseQuickAdd } from './quickAdd';
+import { matchSuggestions, parseAmountToken, parseQuickAdd, splitDatePrefix } from './quickAdd';
 import { defaultDraftDate, type CategoryOption, type RowValues } from './rows';
 
 const { Text } = Typography;
@@ -29,7 +29,7 @@ interface QuickAddBarProps {
 }
 
 /**
- * One-line quick add ("coffee 25k food", Enter): see `parseQuickAdd` for the format. Typing a known name lists
+ * One-line quick add ("coffee 25k food" or "2026-11-03 coffee 25k food", Enter): see `parseQuickAdd` for the format. Typing a known name lists
  * it with its last category and amount; picking it fills them in. A preview shows the row that Enter creates, or
  * what is still missing.
  */
@@ -58,16 +58,18 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
       }),
     [text, categoryOptions, suggestions, fallbackCategoryId, period],
   );
-  // Suggest names only until an amount is typed
+  // Leading date word, kept when a suggested name is picked
+  const { date: datePrefix, rest } = splitDatePrefix(text);
+  // Suggest names (typed after the date) only until an amount is typed
   const options = useMemo(
     () =>
-      text.trim().split(/\s+/).some((word) => parseAmountToken(word))
+      rest.trim().split(/\s+/).some((word) => parseAmountToken(word))
         ? []
-        : matchSuggestions(text, suggestions).map((s) => ({
+        : matchSuggestions(rest, suggestions).map((s) => ({
             value: s.name,
             label: <NameSuggestionLabel suggestion={s} categories={categories} />,
           })),
-    [text, suggestions, categories],
+    [rest, suggestions, categories],
   );
 
   const submit = async () => {
@@ -119,7 +121,7 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
           setTimeout(() => {
             pickedRef.current = false;
           }, 0);
-          setText(`${value} `);
+          setText(datePrefix ? `${datePrefix} ${value} ` : `${value} `);
         }}
         style={{ width: isMobile ? '100%' : 320, flexShrink: 0 }}
       >

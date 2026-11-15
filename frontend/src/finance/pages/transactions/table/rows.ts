@@ -5,7 +5,8 @@ export type TxType = 'income' | 'expense';
 
 /** Table columns, left to right (also the Tab / arrow key order). The amount's sign is the type; its cell holds the paid badge. */
 export type ColKey = 'date' | 'category' | 'name' | 'amount' | 'note';
-export const COLUMN_KEYS: ColKey[] = ['date', 'category', 'name', 'amount', 'note'];
+// Same order as a quick add line (date, name, amount, category), then the note
+export const COLUMN_KEYS: ColKey[] = ['date', 'name', 'amount', 'category', 'note'];
 
 /**
  * Editable values of a row (an existing transaction or the draft). `amount` is positive; its sign is `type`.
