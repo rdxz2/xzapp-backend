@@ -79,7 +79,7 @@ frontend/
                     ├── categorySummary.ts      # summarizePoolOutflow() (rollover and budgeted allocations + flow spending of the month, paid and expected), summarizeCategory(): carry-over, allocated, funds/pool, remaining/unallocated, spent/income, percentages (paid and expected; paid remaining counts paid allocations, income and expenses only), isFlow()
                     ├── TransactionTable.tsx    # Desktop spreadsheet grid: cell selection, row multi-selection, keyboard navigation, draft row, sort/filter, right-click menu (bulk on selected rows)
                     ├── CellEditor.tsx          # In-cell editors (name with autocomplete, note, signed amount, date, category) with Enter/Tab/Esc/blur handling
-                    ├── QuickAddBar.tsx         # One-line quick add (`[2026-11-03] coffee 25k food`, Enter) with name autocomplete and a preview of the row
+                    ├── QuickAddBar.tsx         # One-line quick add (`2026-11-03 coffee 25k food`, Enter) with name autocomplete and a preview of the row
                     ├── quickAdd.ts             # parseQuickAdd() / splitDatePrefix() / parseAmountToken() (k, rb, m, jt, b suffixes), matchSuggestions(), suggestionFill()
                     ├── useNameSuggestions.ts   # Board's names (`/boards/{id}/suggestions/`) fetched per mount; `remember()` adds a created row's name locally
                     ├── NameSuggestionLabel.tsx # Autocomplete entry: name, latest category and amount

@@ -129,7 +129,7 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
           allowClear
           disabled={creating}
           prefix={<ThunderboltOutlined style={{ color: token.colorTextTertiary }} />}
-          placeholder='Quick add: "[2026-11-03] coffee 25k food"'
+          placeholder='Quick add: "2026-11-03 coffee 25k food"'
           aria-label="Quick add a transaction"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
