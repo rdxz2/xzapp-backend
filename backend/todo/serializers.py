@@ -130,11 +130,14 @@ class TaskSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         tag_names = validated_data.pop('tag_names', None)
+        newly_completed = validated_data.get('is_completed') is True and not instance.is_completed
         if 'is_completed' in validated_data:
             services.set_completed(instance, validated_data.pop('is_completed'))
         task = super().update(instance, validated_data)
         if tag_names is not None:
             task.tags.set(services.resolve_tags(tag_names))
+        if newly_completed:
+            services.complete_finished_parents(task)
         return task
 
 

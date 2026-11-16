@@ -150,6 +150,16 @@ def set_completed(task: Task, completed: bool) -> None:
     task.completed_at = timezone.now() if completed else None
 
 
+def complete_finished_parents(task: Task) -> None:
+    """After `task` is completed, complete its open parent once every sibling is done, then repeat
+    one level up (the parent's completion may finish the grandparent)."""
+    parent = task.parent
+    while parent is not None and not parent.is_completed and not parent.children.filter(is_completed=False).exists():
+        set_completed(parent, True)
+        parent.save(update_fields=['is_completed', 'completed_at', 'updated_at'])
+        parent = parent.parent
+
+
 @transaction.atomic
 def move_task(task: Task, *, parent: Task | None, project: Project | None) -> Task:
     """Move a task (and its subtree) under another parent, or to the top level of a project."""

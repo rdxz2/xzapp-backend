@@ -105,6 +105,29 @@ class TaskTreeTests(Base):
         res = self.client.patch(f'/api/todo/tasks/{a["id"]}/', {'is_completed': False}, format='json')
         self.assertIsNone(res.data['completed_at'])
 
+    def test_completing_last_subtask_completes_parents(self):
+        a = self.make('a')
+        b = self.make('b', parent=a['id'])
+        c = self.make('c', parent=b['id'])
+        d = self.make('d', parent=b['id'], is_completed=True)
+        self.client.patch(f'/api/todo/tasks/{c["id"]}/', {'is_completed': True}, format='json')
+        for task in (a, b, d):
+            self.assertTrue(Task.objects.get(id=task['id']).is_completed)
+
+    def test_parent_stays_open_while_a_subtask_is_open(self):
+        a = self.make('a')
+        b = self.make('b', parent=a['id'])
+        self.make('c', parent=a['id'])
+        self.client.patch(f'/api/todo/tasks/{b["id"]}/', {'is_completed': True}, format='json')
+        self.assertFalse(Task.objects.get(id=a['id']).is_completed)
+
+    def test_reopening_subtask_leaves_parent(self):
+        a = self.make('a')
+        b = self.make('b', parent=a['id'])
+        self.client.patch(f'/api/todo/tasks/{b["id"]}/', {'is_completed': True}, format='json')
+        self.client.patch(f'/api/todo/tasks/{b["id"]}/', {'is_completed': False}, format='json')
+        self.assertTrue(Task.objects.get(id=a['id']).is_completed)
+
     def test_delete_cascades_subtree(self):
         a = self.make('a')
         b = self.make('b', parent=a['id'])
