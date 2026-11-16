@@ -32,6 +32,26 @@ class ProjectTests(Base):
         self.assertEqual(res.data['pending_count'], 2)
         self.assertEqual(res.data['overdue_count'], 1)
 
+    def test_stats_count_subtasks_of_completed_task_as_done(self):
+        past = (timezone.now() - timedelta(days=1)).isoformat()
+        a = self.make('a')
+        b = self.make('b', parent=a['id'], deadline=past)
+        self.make('c', parent=b['id'])
+        self.make('d', parent=a['id'], is_completed=True)
+        self.make('e')
+
+        def stats():
+            data = self.client.get(f'/api/todo/projects/{self.project.id}/').data
+            return data['total_count'], data['completed_count'], data['pending_count'], data['overdue_count']
+
+        self.assertEqual(stats(), (5, 1, 4, 1))
+        self.client.patch(f'/api/todo/tasks/{a["id"]}/', {'is_completed': True}, format='json')
+        self.assertEqual(stats(), (5, 4, 1, 0))
+        # The subtasks themselves stay open, and task-level progress is unchanged
+        res = self.client.get(f'/api/todo/tasks/{a["id"]}/')
+        self.assertEqual((res.data['child_count'], res.data['child_done_count']), (2, 1))
+        self.assertFalse(self.client.get(f'/api/todo/tasks/{b["id"]}/').data['is_completed'])
+
     def test_archived_filter_and_reorder(self):
         other = Project.objects.create(name='Work', position=1)
         Project.objects.create(name='Old', is_archived=True, position=2)

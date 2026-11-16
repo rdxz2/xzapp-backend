@@ -14,14 +14,18 @@ from .models import MAX_DEPTH, Comment, Project, Tag, Task, random_color
 # ---------- querysets ----------
 
 def project_queryset() -> QuerySet[Project]:
+    """Project stats count a task as done when it or any ancestor is completed (completion never
+    cascades on the tasks themselves; only these counts see subtasks of a completed task as done)."""
     now = timezone.now()
+    done = Q()
+    for level in range(MAX_DEPTH):  # the task itself, then up to MAX_DEPTH - 1 ancestors
+        done |= Q(**{f'tasks__{"parent__" * level}is_completed': True})
+    late = Q(tasks__deadline__lt=now)
     return Project.objects.annotate(
         total_count=Count('tasks', distinct=True),
-        completed_count=Count('tasks', filter=Q(tasks__is_completed=True), distinct=True),
-        pending_count=Count('tasks', filter=Q(tasks__is_completed=False), distinct=True),
-        overdue_count=Count(
-            'tasks', filter=Q(tasks__is_completed=False, tasks__deadline__lt=now), distinct=True
-        ),
+        completed_count=Count('tasks', filter=done, distinct=True),
+        pending_count=F('total_count') - F('completed_count'),
+        overdue_count=Count('tasks', filter=late, distinct=True) - Count('tasks', filter=late & done, distinct=True),
     ).order_by('position', 'id')  # Meta.ordering is ignored on aggregated querysets
 
 

@@ -166,7 +166,7 @@ Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering`
 ### Endpoints
 | Method | Path | Notes |
 | :--- | :--- | :--- |
-| GET/POST | `/api/todo/projects/` | `?archived=false` (default) / `true` / `all`; stats: total, completed, pending, overdue |
+| GET/POST | `/api/todo/projects/` | `?archived=false` (default) / `true` / `all`; stats: total, completed (task or any ancestor completed), pending, overdue (open only) |
 | GET/PATCH/DELETE | `/api/todo/projects/<id>/` | delete cascades to tasks |
 | POST | `/api/todo/projects/reorder/` | `{"ids": [...]}` |
 | GET/POST | `/api/todo/tags/` | counts: `task_count`, `open_task_count` |
