@@ -275,8 +275,7 @@ const MyComponent = () => {
 
   const handleAction = async () => {
     try {
-      await apiCall();
-      message.success('Item updated successfully');
+      await apiCall(); // success shows no toast: the UI change is the feedback
     } catch {
       message.error('Failed to update item');
     }

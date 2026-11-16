@@ -29,7 +29,6 @@ export function ProjectModal({ open, project, onClose, onSaved }: Props) {
     try {
       const data = { name: values.name, emoji: values.emoji?.trim() ?? '', color: values.color };
       const saved = project ? await updateProject(project.id, data) : await createProject(data);
-      message.success(project ? 'Project saved' : 'Project created');
       onSaved(saved);
     } catch (err) {
       message.error(errorMessage(err, 'Could not save the project'));

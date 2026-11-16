@@ -83,7 +83,6 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
 
   const downloadSampleCsv = () => {
     downloadBlob(new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8;' }), 'sample_transactions.csv');
-    message.success('Sample CSV downloaded');
   };
 
   const handleExport = async () => {
@@ -98,7 +97,6 @@ export const TransactionsToolbar: React.FC<TransactionsToolbarProps> = ({
       const boardName = boards.find((b) => b.id === selectedBoardId)?.name || 'board';
       const boardSlug = boardName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
       downloadBlob(blob, `${boardSlug}_transactions.csv`);
-      message.success('Transactions exported');
     } catch (err: unknown) {
       console.error(err);
       message.error('Failed to export transactions');

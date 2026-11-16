@@ -169,7 +169,6 @@ export function ProjectsPage() {
     onArchive: async (p, value) => {
       try {
         await updateProject(p.id, { is_archived: value });
-        message.success(value ? 'Project archived' : 'Project restored');
         refresh();
       } catch (err) {
         message.error(errorMessage(err));
@@ -184,7 +183,6 @@ export function ProjectsPage() {
         onOk: async () => {
           try {
             await deleteProject(p.id);
-            message.success('Project deleted');
             refresh();
           } catch (err) {
             message.error(errorMessage(err));

@@ -61,7 +61,6 @@ export function MoveTaskModal({ task, onClose, onMoved }: Props) {
     setSaving(true);
     try {
       const moved = await moveTask(task.id, kind === 'p' ? { parent: null, project: id } : { parent: id });
-      message.success('Task moved');
       onMoved(moved);
     } catch (err) {
       message.error(errorMessage(err, 'Could not move the task'));

@@ -86,15 +86,7 @@ export const MonthReviewModal: React.FC<MonthReviewModalProps> = ({ open, boardM
     if (rows.length === 0) return;
     setBusy(action);
     try {
-      const res = await resolveUnpaid(boardMobData.mob_id, rows.map((r) => r.key), action);
-      const what = rowsLabel(res.count);
-      message.success(
-        action === 'pay'
-          ? `${what} marked paid`
-          : action === 'delete'
-            ? `${what} deleted`
-            : `${what} moved to ${monthLabel(res.target_mob ?? nextMob(mob))}`,
-      );
+      await resolveUnpaid(boardMobData.mob_id, rows.map((r) => r.key), action);
       setSelectedIds(null);
       await onChanged();
     } catch (err: unknown) {
@@ -109,7 +101,6 @@ export const MonthReviewModal: React.FC<MonthReviewModalProps> = ({ open, boardM
     setBusy('review');
     try {
       await markMobReviewed(boardMobData.mob_id, reviewed);
-      message.success(reviewed ? `${monthLabel(mob)} marked as reviewed` : `${monthLabel(mob)} reopened`);
       await onChanged();
       if (reviewed) onClose();
     } catch (err: unknown) {

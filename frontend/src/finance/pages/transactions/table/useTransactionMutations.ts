@@ -92,13 +92,12 @@ export function useTransactionMutations(
     return { payload, patch };
   };
 
-  /** Saves the changed fields of a row; `successText` shows a toast (the grid saves silently). */
-  const updateRow = async (row: TableRow, change: Partial<RowValues>, successText?: string) => {
+  /** Saves the changed fields of a row. */
+  const updateRow = async (row: TableRow, change: Partial<RowValues>) => {
     const update = buildUpdate(row, change);
     if (!update) return true;
     setBoardMobData((data) => (data ? patchTransaction(data, row.key, update.patch) : data));
     const saved = await run(() => updateTransaction(row.key, update.payload), 'Failed to update transaction');
-    if (saved && successText) message.success(successText);
     return saved !== null;
   };
 
@@ -138,7 +137,6 @@ export function useTransactionMutations(
     const payload = createPayload(values);
     if (!payload) return null;
     const created = await run(() => createTransaction(payload), 'Failed to add transaction');
-    if (created) message.success('Transaction added');
     return created?.id ?? null;
   };
 
@@ -153,31 +151,22 @@ export function useTransactionMutations(
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
     }, 'Failed to add some transactions');
-    if (ids.length > 0) message.success(`${ids.length} ${ids.length === 1 ? 'transaction' : 'transactions'} added`);
     return ids;
   };
 
   const deleteRow = async (row: TableRow) => {
     setBoardMobData((data) => (data ? removeTransaction(data, row.key) : data));
-    const deleted = await run(async () => {
-      await deleteTransaction(row.key);
-      return true;
-    }, 'Failed to delete transaction');
-    if (deleted) message.success('Transaction deleted');
+    await run(() => deleteTransaction(row.key), 'Failed to delete transaction');
   };
 
   const deleteRows = async (rows: TableRow[]) => {
     if (rows.length === 0) return;
     setBoardMobData((data) => (data ? rows.reduce((d, row) => removeTransaction(d, row.key), data) : data));
-    const deleted: number[] = [];
     await run(async () => {
       const results = await Promise.allSettled(rows.map((row) => deleteTransaction(row.key)));
-      deleted.push(...rows.flatMap((row, i) => (results[i].status === 'fulfilled' ? [row.key] : [])));
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
     }, 'Failed to delete some transactions');
-    const count = deleted.length;
-    if (count > 0) message.success(`${count} ${count === 1 ? 'transaction' : 'transactions'} deleted`);
   };
 
   return { updateRow, updateRows, createRow, createRows, deleteRow, deleteRows };

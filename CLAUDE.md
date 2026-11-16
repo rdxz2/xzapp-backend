@@ -74,6 +74,7 @@ Finance is a tool to **plan and track** personal financial statements: the user 
 - Types mirror across the app's serializers, `frontend/src/<app>/types.ts` and `frontend/src/<app>/api.ts` (todo also: the output shaping in `mcp/src/todo_mcp/server.py`).
 - Adding a field end to end: model -> `makemigrations <app>` -> serializer (+ validation) -> service output if aggregated -> `types.ts` -> `api.ts` -> UI -> MCP tool (todo, if useful) -> tests in `backend/<app>/tests.py`.
 - Backend tests: one file per app (`backend/finance/tests.py`, `backend/todo/tests.py`); run one with `uv run python manage.py test finance.tests.<Class>.<test>`. There is no frontend test runner; `npm run lint` (warnings fail) and `npm run build` (tsc + Vite) are the gate. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
+- Toasts only for errors and refused writes, the task-complete Undo, copy-to-clipboard confirmations and CSV import/export; a successful action shows no toast (the UI change is the feedback).
 - The two apps do not import each other's code (backend or frontend); only the frontend shell (`src/App.tsx`, `src/shell/`) knows both.
 
 ## Documentation maintenance

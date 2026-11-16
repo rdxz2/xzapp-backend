@@ -71,7 +71,6 @@ export function useTaskActions({ onChanged, onDeleted }: Options) {
         onOk: async () => {
           try {
             await deleteTask(task.id);
-            message.success('Task deleted');
             if (onDeleted) {
               onDeleted(task);
               void reloadProjects();

@@ -113,7 +113,7 @@ export const MobileTransactionList: React.FC<MobileTransactionListProps> = ({
           .filter((field) => cleaned[field] !== original[field])
           .map((field) => [field, cleaned[field]]),
       ) as Partial<RowValues>;
-      await mutations.updateRow(drawer.row, change, 'Transaction updated');
+      await mutations.updateRow(drawer.row, change);
     } else {
       const id = await mutations.createRow(cleaned);
       if (id !== null) {

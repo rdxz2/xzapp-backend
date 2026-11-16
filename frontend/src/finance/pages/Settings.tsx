@@ -3,7 +3,6 @@ import { Card, Typography, InputNumber, Space, Form, Spin, theme } from 'antd';
 import type { GlobalToken } from 'antd/es/theme/interface';
 import { useSettings } from '../hooks/useSettings';
 import type { AppSettings } from '../hooks/useSettings';
-import { useFeedback } from '../hooks/useFeedback';
 import { getExpenseShadeColor, getIncomeShadeColor } from '../utils/expenseShade';
 import { amountFormatter, amountParser, formatCurrency, handleAmountKeyDown } from '../utils/formatters';
 
@@ -42,7 +41,6 @@ const previewAmounts = (min: number, max: number): number[] => {
 const ShadingForm: React.FC<{ range: ShadingRange }> = ({ range }) => {
   const { minKey, maxKey } = range;
   const { token } = theme.useToken();
-  const message = useFeedback();
   const { settings, updateSettings } = useSettings();
   const [draftMin, setDraftMin] = useState(settings[minKey]);
   const [draftMax, setDraftMax] = useState(settings[maxKey]);
@@ -57,9 +55,7 @@ const ShadingForm: React.FC<{ range: ShadingRange }> = ({ range }) => {
     if (draftMin === settings[minKey] && draftMax === settings[maxKey]) {
       return;
     }
-    if (await updateSettings(draft)) {
-      message.success('Settings saved');
-    }
+    await updateSettings(draft);
   };
 
   const inputProps = {

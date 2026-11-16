@@ -38,11 +38,8 @@ export function useMobData(selectedBoardId: number | null, selectedMob: string, 
       setData(res);
       // Only months that exist are remembered, so the default month never points at a missing one
       rememberMob(boardId, res.mob);
-      if (res.is_new_mob) {
-        message.info(`Month ${res.mob} initialized!`);
-      }
     },
-    [message]
+    []
   );
 
   const handleLoadError = useCallback(

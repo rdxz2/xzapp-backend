@@ -105,7 +105,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     try {
       setCreateBoardSubmitting(true);
       const newBoard = await createBoard({ name: values.name });
-      message.success(`Board "${newBoard.name}" created!`);
       setIsCreateBoardModalOpen(false);
       await onBoardsChange();
       setSelectedBoardId(newBoard.id);
@@ -123,8 +122,7 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     if (!selectedBoardId) return;
     try {
       setEditBoardSubmitting(true);
-      const updated = await updateBoard(selectedBoardId, { name: values.name });
-      message.success(`Board "${updated.name}" updated!`);
+      await updateBoard(selectedBoardId, { name: values.name });
       setIsEditBoardModalOpen(false);
       await onBoardsChange();
       await reload();
@@ -141,7 +139,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     try {
       setDeleteBoardLoading(true);
       await deleteBoard(selectedBoardId);
-      message.success(`Board "${currentBoard?.name || ''}" deleted!`);
       setIsEditBoardModalOpen(false);
 
       const remainingBoards = boards.filter((b) => b.id !== selectedBoardId);
@@ -172,7 +169,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
         color: values.color,
         budget_mode: values.budget_mode ?? 'flow',
       });
-      message.success(`Category "${name}" created!`);
       setIsCreateCatModalOpen(false);
       await reload();
     } catch (err: unknown) {
@@ -191,7 +187,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
     try {
       setEditCategorySubmitting(true);
       await updateCategory(editingCategory.id, { name, color: values.color, budget_mode: values.budget_mode });
-      message.success('Category updated');
     } catch (err: unknown) {
       console.error(err);
       message.error(firstFieldError(err, ['name', 'budget_mode'], 'Failed to update category'));
@@ -210,7 +205,6 @@ export const MonthlyTransactions: React.FC<MonthlyTransactionsProps> = ({
       setDeleteCategorySubmitting(true);
       await deleteCategory(catId, boardMobData.mob);
       setBoardMobData({ ...boardMobData, categories: boardMobData.categories.filter((c) => c.id !== catId) });
-      message.success('Category deleted');
       setEditingCategory(null);
       await reload();
     } catch (err: unknown) {

@@ -25,7 +25,6 @@ export function TagsPage() {
   const remove = async (tag: Tag) => {
     try {
       await deleteTag(tag.id);
-      message.success(`Deleted @${tag.name}`);
       load();
     } catch (err) {
       message.error(errorMessage(err, 'Could not delete the tag'));

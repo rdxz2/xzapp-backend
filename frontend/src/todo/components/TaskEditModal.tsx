@@ -61,7 +61,6 @@ export function TaskEditModal({ task, onClose, onSaved }: Props) {
         tag_names: values.tags,
         description: values.description,
       });
-      message.success('Task saved');
       onSaved(saved);
     } catch (err) {
       message.error(errorMessage(err, 'Could not save the task'));

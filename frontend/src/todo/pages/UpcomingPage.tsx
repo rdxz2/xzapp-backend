@@ -119,7 +119,6 @@ export function UpcomingPage() {
     setTasks(tasks.map((t) => (t.id === task.id ? { ...t, deadline } : t)).sort((a, b) => (a.deadline ?? '').localeCompare(b.deadline ?? '')));
     try {
       await updateTask(task.id, { deadline });
-      message.success(`Moved to ${day.format('ddd, D MMM')}`);
     } catch (err) {
       message.error(errorMessage(err, 'Could not move the task'));
     }

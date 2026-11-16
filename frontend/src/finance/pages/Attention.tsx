@@ -62,7 +62,6 @@ export const Attention: React.FC<AttentionProps> = ({ onOpenMonth, onChanged }) 
     const results = await Promise.allSettled(ids.map((id) => updateTransaction(id, { is_paid: true })));
     const done = results.filter((r) => r.status === 'fulfilled').length;
     if (done < ids.length) message.error('Failed to mark some rows paid');
-    if (done > 0) message.success(`${done} ${done === 1 ? 'row' : 'rows'} marked paid`);
     setPaying((prev) => prev.filter((id) => !ids.includes(id)));
     refresh();
   };
