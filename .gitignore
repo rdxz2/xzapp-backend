@@ -11,6 +11,8 @@ __pycache__/
 .pytest_cache/
 *.sqlite3
 staticfiles/
+# Uploaded files when GS_BUCKET_NAME is empty (xzapp/files.py)
+media/
 
 # Environment
 .env
@@ -21,3 +23,6 @@ staticfiles/
 
 # Cloud Run env file (docs/deploy.md)
 cloudrun.env.yaml
+
+# gcloud CLI and ADC credentials for this repo (scripts/gcloud-setup.sh)
+.config/

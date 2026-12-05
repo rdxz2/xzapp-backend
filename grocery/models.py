@@ -1,0 +1,197 @@
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.contrib.auth.models import User
+from django.db import models
+from django.db.models.signals import post_delete
+
+from xzapp.files import delete_stored_files
+
+
+def collapse_spaces(text: str) -> str:
+    """Trimmed, inner whitespace collapsed: an Item / Store `display_name`; lowercased, it is their unique `name`."""
+    return ' '.join(text.split())
+
+
+def row_amount(quantity: Decimal, unit_price: Decimal) -> Decimal:
+    """Quantity x unit price rounded half up to 2 decimals: a row's amount before its discount."""
+    return (quantity * unit_price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+class UnitCode(models.TextChoices):
+    """Units the code refers to. Each one is a Unit row (seeded by a migration; a test fails when one is missing)."""
+
+    PCS = 'pcs', 'Pieces'
+    KG = 'kg', 'Kilogram'
+    G = 'g', 'Gram'
+    L = 'L', 'Liter'
+    ML = 'ml', 'Milliliter'
+
+
+class Unit(models.Model):
+    """Global unit list, managed in the Django admin; may hold more units than UnitCode (so `code` has no choices)."""
+
+    code = models.CharField(max_length=20, primary_key=True)
+    name = models.CharField(max_length=50)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['position', 'code']
+
+    def __str__(self):
+        return self.code
+
+
+class NamedByUser(models.Model):
+    """
+    Per-user master row found by a typed name (Item, Store). `display_name` is kept as typed (trimmed, inner spaces
+    collapsed, case kept); `name` is that lowercased, unique per user. Both are set on every save.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='grocery_%(class)ss')
+    name = models.CharField(max_length=200)
+    display_name = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+        ordering = ['name']
+        constraints = [models.UniqueConstraint(fields=['user', 'name'], name='unique_%(class)s_name_per_user')]
+
+    def __str__(self):
+        return self.display_name
+
+    def save(self, *args, **kwargs):
+        self.display_name = collapse_spaces(self.display_name)
+        self.name = self.display_name.lower()
+        super().save(*args, **kwargs)
+
+
+class Item(NamedByUser):
+    """Master item (e.g. "Telur Ayam"): every trip row points to one, so its purchase history follows its id."""
+
+
+class Store(NamedByUser):
+    """Master store, a typed label (e.g. "Superindo Kemang")."""
+
+
+class Trip(models.Model):
+    """One grocery trip, from plan to receipt: planned (the list), running (in the store), done (finished)."""
+
+    class Status(models.TextChoices):
+        PLANNED = 'planned', 'Planned'
+        RUNNING = 'running', 'Running'
+        DONE = 'done', 'Done'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='grocery_trips')
+    status = models.CharField(max_length=7, choices=Status, default=Status.PLANNED)
+    date = models.DateField()
+    store = models.ForeignKey(Store, on_delete=models.RESTRICT, null=True, blank=True, related_name='trips')
+    note = models.TextField(blank=True, default='')
+    tax = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text='Added on top of the rows')
+    discount = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text='Bill discount')
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date', '-id']
+
+    def __str__(self):
+        return f'{self.date} {self.store or ""} ({self.status})'
+
+
+class TripItem(models.Model):
+    """
+    A row of a trip: one item (at most once per trip) with its quantity and unit, plus its price once known.
+    `total` is stored next to quantity and unit price on purpose: a later input mode will take the total and derive
+    the unit price (total / quantity).
+    """
+
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='rows')
+    item = models.ForeignKey(Item, on_delete=models.RESTRICT, related_name='rows')
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT, related_name='rows')
+    position = models.PositiveIntegerField(default=0)
+    quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    unit_price = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
+    discount = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    total = models.DecimalField(
+        max_digits=15, decimal_places=2, null=True, blank=True,
+        help_text='Set on save: quantity x unit price (rounded half up) - discount; empty without a price',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['position', 'id']
+        constraints = [models.UniqueConstraint(fields=['trip', 'item'], name='unique_item_per_trip')]
+
+    def __str__(self):
+        return f'{self.item} {self.quantity} {self.unit_id}'
+
+    def save(self, *args, **kwargs):
+        self.total = None if self.unit_price is None else row_amount(self.quantity, self.unit_price) - self.discount
+        super().save(*args, **kwargs)
+
+
+class TripPhoto(models.Model):
+    """A photo of a whole trip: its receipt, or any other."""
+
+    class Kind(models.TextChoices):
+        RECEIPT = 'receipt', 'Receipt'
+        OTHER = 'other', 'Other'
+
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='photos')
+    kind = models.CharField(max_length=7, choices=Kind, default=Kind.RECEIPT)
+    file = models.FileField(upload_to='grocery/trip-photos/')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    @property
+    def file_path(self) -> str:
+        """Path below /api/ that serves the file."""
+        return f'grocery/trip-photos/{self.id}/file/'
+
+
+class TripItemPhoto(models.Model):
+    """A photo of one trip row (e.g. its price tag)."""
+
+    trip_item = models.ForeignKey(TripItem, on_delete=models.CASCADE, related_name='photos')
+    file = models.FileField(upload_to='grocery/trip-item-photos/')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    @property
+    def file_path(self) -> str:
+        """Path below /api/ that serves the file."""
+        return f'grocery/trip-item-photos/{self.id}/file/'
+
+
+class ItemPhoto(models.Model):
+    """
+    Reference photo of a master item (how it looks in the store), newest first. Soft delete: a set `deleted_at` hides
+    it from the API and keeps its stored file (clear `deleted_at` in the admin to restore it).
+    """
+
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='photos')
+    file = models.FileField(upload_to='grocery/item-photos/')
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    @property
+    def file_path(self) -> str:
+        """Path below /api/ that serves the file."""
+        return f'grocery/item-photos/{self.id}/file/'
+
+
+# A deleted photo row (also through a cascade) deletes its stored file
+for photo_model in (TripPhoto, TripItemPhoto, ItemPhoto):
+    post_delete.connect(delete_stored_files, sender=photo_model)

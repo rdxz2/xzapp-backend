@@ -1,23 +1,26 @@
 # xzapp-backend
 
-Django REST API of the xzapp personal app suite, and the **single source of truth for the Finance business rules**:
+Django REST API of the xzapp personal app suite, and the **single source of truth for the Finance and Grocery business rules**:
 - **Finance**: personal financial ledger: boards, monthly ledgers (MOB), board-level categories with budget modes, planned vs. paid rows, carry-over. Per user.
+- **Grocery**: grocery trips from plan to receipt (planned -> running -> done), master items and stores, rows with quantity, unit and price, each item's last purchase and history, photos (receipts, rows, items). Per user.
 - **Todo**: projects -> tasks -> subtasks, tags, deadlines, priorities, markdown descriptions, task comments, plus an MCP server (`mcp/`) so Claude can manage tasks. Not per user.
 
-Client: the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web) uses Finance and the auth endpoints. It follows the rules below; when a rule changes, it changes here first. Todo has no Flutter client yet (only the MCP server and the API).
+Client: the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web) uses Finance, Grocery and the auth endpoints. It follows the rules below; when a rule changes, it changes here first. Todo has no Flutter client yet (only the MCP server and the API).
 
 All code and docs are in English. Personal project, single owner today: breaking changes to models, rules and data are acceptable, but real data exists, so every model change needs a migration.
 
-Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-auth (Google sign-in), PostgreSQL 17 (SQLite fallback for tests), gunicorn + WhiteNoise in production; MCP via the official `mcp` Python SDK.
+Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-auth (Google sign-in), django-storages (Cloud Storage) + Pillow (uploaded photos), PostgreSQL 17 (SQLite fallback for tests), gunicorn + WhiteNoise in production; MCP via the official `mcp` Python SDK.
 
 ## Layout
 ```
-xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), wsgi.py
+xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), wsgi.py
 accounts/     Google login, me, logout; Token model (knox, named); management command create_token
 finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
+grocery/      models.py, serializers.py, views.py, urls.py, services.py, admin.py, migrations/0002_seed_units.py, tests.py
 mcp/          Todo MCP server (stdio) -> mcp/README.md
 docs/         deploy.md (Cloud Run runbook, run by the owner)
+scripts/      gcloud-setup.sh (one-time gcloud CLI + ADC login into .config/gcloud, run by the owner)
 Dockerfile    production image (gunicorn); docker-compose.yml runs it locally with runserver + Postgres
 .env.example  every env var
 ```
@@ -34,6 +37,14 @@ Dockerfile    production image (gunicorn); docker-compose.yml runs it locally wi
 - Errors: every 4xx body has a user-facing `detail` string (`xzapp/exceptions.py`); the app shows it as is. Validation errors are flattened into one message (one line per error; field errors as `<field>: <message>`, business-rule errors without a prefix) and keep their per-field keys next to `detail`. CSV import errors list every invalid row in `detail` (one per line) and in `errors`.
 - Amounts: every amount in every response (serializers and service dicts) is a decimal string with 2 decimals (`"12.50"`, `"-25000.00"`); requests accept strings or numbers with up to 2 decimals. Service code formats `Decimal`s with `f'{value:.2f}'` (DRF would turn a raw `Decimal` into a float); never use unary minus on a zero `Decimal` (`-0.00`).
 - Admin at `/api/admin/`, static files at `/api/static/` (WhiteNoise): the load balancer only forwards `/api/*`.
+
+## Files (every app)
+Binary files (photos today) follow one standard in every app; the shared code is `xzapp/files.py`.
+- **Storage**: the default storage (`STORAGES` in `xzapp/settings.py`). With `GS_BUCKET_NAME` set: Cloud Storage through django-storages, objects named `<GS_LOCATION>/<upload_to><name>` (`GS_LOCATION` = `dev` locally, `prod` on Cloud Run), ADC credentials (the library default), no object ACL: objects stay private. Without a bucket: the local `media/` folder (gitignored, dockerignored). Tests (`'test' in sys.argv`) use `InMemoryStorage`, so they never touch the bucket the local `.env` names.
+- **Model field**: `models.FileField(upload_to='<app>/<plural-model>/')`, e.g. `grocery/trip-photos/`. The API route prefix is the same path, and the model's `file_path` property returns `'<app>/<plural-model>/{id}/file/'`.
+- **Helpers** (`xzapp/files.py`): `validate_image(file)` (400 without a file; Pillow reads the bytes; JPEG, PNG or WebP only; at most 10 MB; renames the upload to `<uuid4 hex>.<real ext>`), `file_response(field_file)` (`FileResponse`, `Content-Type` from the name, `Cache-Control: private, max-age=31536000, immutable`), `delete_stored_files` (`post_delete` receiver deleting the stored file of every FileField of the row).
+- **Served through the API only**: never a bucket URL, signed URL or public object. An object's JSON carries `"file": "<path below /api/>"`; `GET` on it runs the usual ownership check, then returns `file_response`. A stored file never changes (a new upload is a new row), so clients cache it.
+- **Cleanup**: connect `delete_stored_files` as `post_delete` receiver of every model with a file (cascades fire it too). Soft delete (row hidden, stored file kept) only where a model says so (`grocery.ItemPhoto`).
 
 ## Finance
 
@@ -94,6 +105,62 @@ Request and response shapes: see `README.md` ("API contract").
 | GET, PATCH, DELETE | `transactions/{id}/` | |
 | POST | `transactions/bulk/` | `{"ids": [...], "action": "pay" \| "unpay" \| "recurring" \| "not_recurring" \| "delete" \| "copy"}` -> `{"count": n}` |
 
+## Grocery
+
+### Product direction
+Grocery plans and tracks grocery trips, like a workout logger: plan a trip (date, store, items with quantities, each showing its last purchase), run it in the store (enter actual prices and quantities, add or remove items), finish it (tax, discount, grand total, receipt photo), copy an old trip into a new plan. A plan and its run are the same `Trip`. Online only; a Finance link (expense row on finish), sharing and a Google Maps store picker come later.
+
+### Core business rules (source of truth)
+1. **Ownership**: items, stores and trips belong to one user; rows and photos follow their trip, row or item. Every query is filtered to the request user; another user's ids read as unknown: 404 on their URLs, 400 as `trip` in a row create. Units are global.
+2. **Master items and stores** (`NamedByUser`): `display_name` = the typed name trimmed with inner spaces collapsed, case kept; `name` = that lowercased, unique per user (`save()` sets both). A typed name finds the existing row, which keeps its display name, or creates it (`find_or_create`): a row's `item_name`, a trip's `store_name` (empty = no store), `POST stores/` (201 created, 200 found). A rename (`display_name`) is refused when another row has that name. Deleting one still used is refused (`"<display name> is used in <n> trip(s)."`, from the RESTRICT foreign keys, which still let a user's deletion cascade through their grocery data).
+3. **Units**: global `Unit` rows (`code` primary key, `name`, `position`), managed in the admin; `code` has no choices, so the admin can add any unit. `UnitCode` lists the units code refers to (pcs, kg, g, L, ml); migration `0002_seed_units` seeds them and a test fails when one is missing. Rows reference a unit by code.
+4. **Trip lifecycle**: planned -> running (`start`, sets `started_at`) -> done (`finish`, sets `finished_at`). Finish is refused unless running, without rows, and while a row has no price (`"Enter a price or remove: <display names in row order>."`). Every row of a run is an item actually bought: not bought = delete the row. Done trips stay editable.
+5. **Rows**: an item is at most once in a trip (`"<Item> is already in this trip."`); new rows go last (max position + 1); a row's item and trip never change (PATCH refuses them). Checked on create and on every update, against the row's other values: quantity > 0, price >= 0 when given, discount >= 0, discount <= row amount when priced, price required in a done trip. `total` = quantity x unit price rounded half up to 0.01 (`row_amount`) - discount, null without a price, set in `TripItem.save()`. Quantity, unit price and total are all stored on purpose: a later input mode will take the total and derive the unit price.
+6. **Bill**: trip `tax` (added on top) and `discount`, both >= 0. Subtotal = sum of row totals (priced rows), grand total = subtotal + tax - discount; it may go negative (nothing is hard-blocked).
+7. **Last purchase and history**: from rows of done trips only, latest first by trip date, then finish time, then row id (`LATEST_FIRST`). An item's `last` is its latest one; a row's `last` is the latest from another trip (any date). History = all of them with their row photos. The trip detail's estimate sums `row_amount(quantity, last unit price)` over rows whose `last` has the same unit (`estimated_rows` = how many). No query per item: `items_of()` prefetches each item's two latest done rows (sliced `Prefetch`, a window function) and `last_purchase()` picks from them.
+8. **Copy**: a new planned trip on the given date with the same store and note, and the same items, units, quantities and positions; no prices, discounts, tax, bill discount or photos.
+9. **Reorder**: the listed rows get positions 0..n-1 in that order, the others keep theirs; an id that is not a row of the trip = 400.
+10. **Photos** (Files standard above): `TripPhoto` (`kind` receipt (default) or other), `TripItemPhoto` (a row's), `ItemPhoto` (an item's reference look). Trip and row photos are listed in upload order and deleted with their trip or row (stored files too). `ItemPhoto` delete is a soft delete (`deleted_at`): hidden from every response, its file URL answers 404, the stored file stays (clear `deleted_at` in the admin to restore). An item's `photo` and a row's `item_photo` = the newest visible item photo; item photos are listed newest first. Deleting an (unused) item deletes all its photos and files.
+
+### Models (`grocery/models.py`)
+- `Unit`: `code` (PK), `name`, `position`. `UnitCode`: the code's units.
+- `NamedByUser` (abstract): `user` (`related_name='grocery_<model>s'`), `name`, `display_name`, timestamps; unique `(user, name)`. `Item` and `Store` extend it. `collapse_spaces(text)`.
+- `Trip`: `user` (`grocery_trips`), `status` (`Trip.Status`), `date`, `store` (null, RESTRICT, `trips`), `note`, `tax`, `discount`, `started_at`, `finished_at`, timestamps; ordered newest date first.
+- `TripItem` (a row): `trip` (CASCADE, `rows`), `item` (RESTRICT, `rows`), `unit` (PROTECT), `position`, `quantity` (12,3), `unit_price` (null), `discount`, `total` (null, set on save), timestamps; unique `(trip, item)`; ordered by position, id. `row_amount(quantity, unit_price)`.
+- `TripPhoto` (`trip`, `kind`, `file`), `TripItemPhoto` (`trip_item`, `file`), `ItemPhoto` (`item`, `file`, `deleted_at`); each has `file_path` and the `delete_stored_files` receiver.
+
+### Services (`grocery/services.py`)
+- Querysets read by the serializers: `items_of(user)` (items with `visible_photos` and `latest_rows`), `rows_of(user)` (rows with photos and their item as in `items_of`), `trips_of(user)` (trips with `row_count`, `subtotal`, `grand_total`).
+- `find_or_create(model, user, typed_name)`, `last_purchase(item, exclude_trip_id=None)`, `start_trip`, `finish_trip`, `copy_trip(trip, date)`, `reorder_rows(trip, row_ids)`; `LATEST_FIRST`.
+- Validation lives in `serializers.py` (row rules, trip tax / discount, rename conflicts); business-rule errors are raised from `validate()`, so their `detail` has no field prefix. `RowSerializer.trip` is scoped to the request user in `get_fields`. Views answer every trip write with the trip detail, read again through `trips_of` (fresh totals).
+
+### Endpoints (`/api/grocery/`, `grocery/urls.py`)
+Request and response shapes: see `README.md` ("API contract", "Files", "Grocery").
+
+| Method | Path | Notes |
+| :--- | :--- | :--- |
+| GET | `units/` | global, display order |
+| GET | `items/?q=` | the user's items by name; `q` matches the name |
+| GET, PATCH, DELETE | `items/{id}/` | detail with photos and history; rename (`display_name`); delete refused while used |
+| POST | `items/{id}/photos/` | multipart `file` |
+| DELETE | `item-photos/{id}/` | soft delete |
+| GET | `item-photos/{id}/file/` | bytes |
+| GET, POST | `stores/?q=` | create = find or create (201 / 200) |
+| PATCH, DELETE | `stores/{id}/` | rename; delete refused while used |
+| GET, POST | `trips/?status=` | newest date first; create (`date`, `store_name?`, `note?`) answers the trip detail |
+| GET, PATCH, DELETE | `trips/{id}/` | detail; `date`, `store_name`, `note`, `tax`, `discount`; delete cascades to rows and photos |
+| POST | `trips/{id}/start/`, `trips/{id}/finish/` | status changes |
+| POST | `trips/{id}/copy/` | `{"date"}`; 201 new planned trip |
+| POST | `trips/{id}/reorder/` | `{"row_ids": [...]}` |
+| POST | `trips/{id}/photos/` | multipart `file`, `kind?` |
+| DELETE | `trip-photos/{id}/` | |
+| GET | `trip-photos/{id}/file/` | bytes |
+| POST | `trip-items/` | `trip`, `item_name`, `quantity`, `unit`, `unit_price?`, `discount?` |
+| PATCH, DELETE | `trip-items/{id}/` | `quantity`, `unit`, `unit_price`, `discount`; delete takes its photos |
+| POST | `trip-items/{id}/photos/` | multipart `file` |
+| DELETE | `trip-item-photos/{id}/` | |
+| GET | `trip-item-photos/{id}/file/` | bytes |
+
 ## Todo
 
 ### Core business rules (source of truth)
@@ -135,14 +202,15 @@ Request and response shapes: see `README.md` ("API contract").
 | GET, PATCH, DELETE | `comments/{id}/` | PATCH `{"body"}`; 403 for the MCP server on a non-MCP comment |
 
 ## Environment and deploy
-- Every env var with placeholders: `.env.example` (`SECRET_KEY` required when `DEBUG` is false and `DB_HOST` is set, `DEBUG` default false, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES`, DB vars, `GOOGLE_OAUTH_CLIENT_IDS`, `ALLOWED_EMAILS`; MCP: `TODO_API_URL`, `XZAPP_API_TOKEN`, `TODO_TZ`). Never put real secrets in the repo.
+- Every env var with placeholders: `.env.example` (`SECRET_KEY` required when `DEBUG` is false and `DB_HOST` is set, `DEBUG` default false, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES`, DB vars, `GOOGLE_OAUTH_CLIENT_IDS`, `ALLOWED_EMAILS`, `GS_BUCKET_NAME`, `GS_LOCATION`; MCP: `TODO_API_URL`, `XZAPP_API_TOKEN`, `TODO_TZ`). Never put real secrets in the repo.
+- Google Cloud credentials: ADC only, never a service account key. Local dev uses the owner's personal account from this repo's `.config/gcloud` (gitignored, dockerignored, gcloudignored; created by `scripts/gcloud-setup.sh <project-id>`): `docker-compose.yml` sets `CLOUDSDK_CONFIG=/app/.config/gcloud`, the `Makefile` exports it for its recipes. Cloud Run uses its service account, which has `roles/storage.objectUser` on the bucket (create, read, delete objects; no ACLs).
 - Production: Cloud Run (`us-central1`, 0-1 instance), Postgres 17 on a GCE VM over Direct VPC egress, behind a load balancer that routes `/api/*` here. The image runs `migrate` then gunicorn on `$PORT`. Runbook: `docs/deploy.md`.
 
 ## Conventions
-- Business logic lives in services (`finance/services/`, `todo/services.py`) and serializer validation; views stay thin.
+- Business logic lives in services (`finance/services/`, `todo/services.py`, `grocery/services.py`) and serializer validation; views stay thin.
 - Adding a field end to end: model -> `makemigrations <app>` -> serializer (+ validation) -> service output if aggregated -> tests -> `README.md` API contract (the Flutter client reads it) -> MCP tool (todo, if useful).
-- Tests: one file per app (`accounts/tests.py`, `finance/tests.py`, `todo/tests.py`), authenticated with real knox tokens; run one with `uv run python manage.py test finance.tests.<Class>.<test>`. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
-- Finance and Todo do not import each other's code.
+- Tests: one file per app (`accounts/tests.py`, `finance/tests.py`, `todo/tests.py`, `grocery/tests.py`), authenticated with real knox tokens; run one with `uv run python manage.py test finance.tests.<Class>.<test>`. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
+- Finance, Todo and Grocery do not import each other's code; shared code lives in `xzapp/` (e.g. `xzapp/files.py`).
 
 ## Documentation maintenance
 Update docs in the same change when you alter behavior, only in the file that owns the topic:

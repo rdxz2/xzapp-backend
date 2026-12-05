@@ -1,5 +1,8 @@
 .PHONY: dd ddd up down build logs migrate test mcp-check clean deploy help
 
+# gcloud CLI and ADC credentials of this repo only (scripts/gcloud-setup.sh), never ~/.config/gcloud
+export CLOUDSDK_CONFIG := $(CURDIR)/.config/gcloud
+
 # Cloud Run deploy settings (`make deploy`, run by the owner only; first deploy and one-time setup: docs/deploy.md)
 PROJECT_ID := <gcp-project-id>
 REGION := us-central1

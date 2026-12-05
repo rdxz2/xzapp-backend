@@ -1,0 +1,206 @@
+from django.db.models import Prefetch, RestrictedError
+from django.utils import timezone
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from xzapp.files import file_response, validate_image
+
+from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
+from .serializers import (
+    ItemDetailSerializer,
+    ItemPhotoSerializer,
+    ItemSerializer,
+    RowReorderSerializer,
+    RowSerializer,
+    StoreSerializer,
+    TripCopySerializer,
+    TripDetailSerializer,
+    TripItemPhotoSerializer,
+    TripPhotoSerializer,
+    TripSerializer,
+    UnitSerializer,
+)
+from .services import copy_trip, find_or_create, finish_trip, items_of, reorder_rows, rows_of, start_trip, trips_of
+
+# Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error).
+# Units are global.
+
+METHODS_WITHOUT_PUT = ['get', 'post', 'patch', 'delete', 'head', 'options']  # no PUT
+
+
+def upload_photo(request, serializer_class, **parent):
+    """Saves the multipart `file` (checked by validate_image) as a new photo of `parent`; 201 with the photo."""
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    serializer.save(file=validate_image(request.FILES.get('file')), **parent)
+    return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class UnitViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    queryset = Unit.objects.all()
+    serializer_class = UnitSerializer
+
+
+class NamedViewSet(mixins.ListModelMixin, mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """Items and stores: listed by name, renamed, deleted only while no trip uses them."""
+
+    http_method_names = METHODS_WITHOUT_PUT
+
+    def search(self, queryset):
+        """`?q=`: only the rows whose name contains it (case and extra spaces ignored)."""
+        q = self.request.query_params.get('q')
+        return queryset.filter(name__contains=collapse_spaces(q).lower()) if q else queryset
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except RestrictedError as error:
+            # The restricted objects are the item's rows (one per trip) or the store's trips
+            count = len(error.restricted_objects)
+            raise ValidationError(f'{instance.display_name} is used in {count} trip{"" if count == 1 else "s"}.')
+
+
+class ItemViewSet(mixins.RetrieveModelMixin, NamedViewSet):
+    """Master items are created by rows (`item_name`); here they are listed, read with history, renamed, deleted."""
+
+    def get_queryset(self):
+        return self.search(items_of(self.request.user))
+
+    def get_serializer_class(self):
+        return ItemDetailSerializer if self.action == 'retrieve' else ItemSerializer
+
+    @action(detail=True, methods=['post'])
+    def photos(self, request, pk=None):
+        """Adds a reference photo (multipart `file`)."""
+        return upload_photo(request, ItemPhotoSerializer, item=self.get_object())
+
+
+class StoreViewSet(NamedViewSet):
+    serializer_class = StoreSerializer
+
+    def get_queryset(self):
+        return self.search(Store.objects.filter(user=self.request.user))
+
+    def create(self, request):
+        """Finds the store by its name (201 when created, 200 when it existed)."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        store, created = find_or_create(Store, request.user, serializer.validated_data['display_name'])
+        return Response(StoreSerializer(store).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class TripViewSet(viewsets.ModelViewSet):
+    """Trips (`?status=` filters the list). Every write answers with the trip detail."""
+
+    http_method_names = METHODS_WITHOUT_PUT
+
+    def get_queryset(self):
+        trips = trips_of(self.request.user)
+        if self.action != 'list':
+            return trips.prefetch_related(Prefetch('rows', queryset=rows_of(self.request.user)), 'photos')
+        trip_status = self.request.query_params.get('status')
+        return trips.filter(status=trip_status) if trip_status else trips
+
+    def get_serializer_class(self):
+        return TripSerializer if self.action == 'list' else TripDetailSerializer
+
+    def detail_response(self, trip, status_code=status.HTTP_200_OK):
+        """The trip detail, read again after a change (totals, rows and photos)."""
+        return Response(TripDetailSerializer(self.get_queryset().get(pk=trip.pk)).data, status=status_code)
+
+    def create(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self.detail_response(serializer.save(user=request.user), status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None):
+        serializer = self.get_serializer(self.get_object(), data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return self.detail_response(serializer.save())
+
+    @action(detail=True, methods=['post'])
+    def start(self, request, pk=None):
+        trip = self.get_object()
+        start_trip(trip)
+        return self.detail_response(trip)
+
+    @action(detail=True, methods=['post'])
+    def finish(self, request, pk=None):
+        trip = self.get_object()
+        finish_trip(trip)
+        return self.detail_response(trip)
+
+    @action(detail=True, methods=['post'])
+    def copy(self, request, pk=None):
+        """New planned trip from this one. Body: {"date": "YYYY-MM-DD"}"""
+        serializer = TripCopySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        copy = copy_trip(self.get_object(), serializer.validated_data['date'])
+        return self.detail_response(copy, status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def reorder(self, request, pk=None):
+        """Body: {"row_ids": [3, 1, 2]} (rows of this trip)."""
+        serializer = RowReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reorder_rows(self.get_object(), serializer.validated_data['row_ids'])
+        return Response({'success': True})
+
+    @action(detail=True, methods=['post'])
+    def photos(self, request, pk=None):
+        """Adds a photo (multipart `file`, optional `kind`: receipt (default) or other)."""
+        return upload_photo(request, TripPhotoSerializer, trip=self.get_object())
+
+
+class TripItemViewSet(
+    mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet
+):
+    """Rows are read through their trip (`trips/{id}/`); here they are added, edited and removed."""
+
+    serializer_class = RowSerializer
+    http_method_names = METHODS_WITHOUT_PUT
+
+    def get_queryset(self):
+        return rows_of(self.request.user)
+
+    def create(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        row = self.get_queryset().get(pk=serializer.save().pk)  # read again with its item, photos and last purchase
+        return Response(RowSerializer(row).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def photos(self, request, pk=None):
+        """Adds a photo of the row (multipart `file`)."""
+        return upload_photo(request, TripItemPhotoSerializer, trip_item=self.get_object())
+
+
+class PhotoViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """A photo: deleted with its stored file (models.py), its bytes served at `{id}/file/`."""
+
+    @action(detail=True, methods=['get'])
+    def file(self, request, pk=None):
+        return file_response(self.get_object().file)
+
+
+class TripPhotoViewSet(PhotoViewSet):
+    def get_queryset(self):
+        return TripPhoto.objects.filter(trip__user=self.request.user)
+
+
+class TripItemPhotoViewSet(PhotoViewSet):
+    def get_queryset(self):
+        return TripItemPhoto.objects.filter(trip_item__trip__user=self.request.user)
+
+
+class ItemPhotoViewSet(PhotoViewSet):
+    """Soft delete: a deleted photo is hidden from the API (its file URL too) and keeps its stored file."""
+
+    def get_queryset(self):
+        return ItemPhoto.objects.filter(item__user=self.request.user, deleted_at=None)
+
+    def perform_destroy(self, photo):
+        photo.deleted_at = timezone.now()
+        photo.save()

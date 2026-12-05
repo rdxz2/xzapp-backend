@@ -6,6 +6,8 @@ mcp
 !.env.example
 *.sqlite3
 staticfiles
+media
 __pycache__
 *.py[cod]
 .DS_Store
+.config

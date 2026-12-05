@@ -1,0 +1,7 @@
+# Files `gcloud builds submit` (make deploy) does not upload. Same syntax as .gitignore.
+.gcloudignore
+.git
+.gitignore
+#!include:.gitignore
+# gcloud CLI and ADC credentials (scripts/gcloud-setup.sh): never upload
+.config/

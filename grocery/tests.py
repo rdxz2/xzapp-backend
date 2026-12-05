@@ -1,0 +1,607 @@
+import io
+import re
+
+from django.contrib.auth.models import User
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from PIL import Image
+from rest_framework.test import APIClient
+
+from accounts.models import Token
+from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, UnitCode
+
+API = '/api/grocery/'
+
+
+def token_client(email='owner@example.com') -> APIClient:
+    """API client of a (new) user, authenticated with a knox token like the app."""
+    user = User.objects.create(username=email, email=email)
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f'Token {Token.objects.create(user)[1]}')
+    client.user = user
+    return client
+
+
+def image_file(image_format='PNG', name='photo.png') -> SimpleUploadedFile:
+    """A small real image made with Pillow, in memory."""
+    buffer = io.BytesIO()
+    Image.new('RGB', (4, 4), 'red').save(buffer, image_format)
+    return SimpleUploadedFile(name, buffer.getvalue())
+
+
+class GroceryTestCase(TestCase):
+    def setUp(self):
+        self.client = token_client()
+
+    def get(self, path, client=None):
+        return (client or self.client).get(API + path)
+
+    def post(self, path, data=None, client=None):
+        return (client or self.client).post(API + path, data or {}, format='json')
+
+    def patch(self, path, data, client=None):
+        return (client or self.client).patch(API + path, data, format='json')
+
+    def delete(self, path, client=None):
+        return (client or self.client).delete(API + path)
+
+    def upload(self, path, file, client=None, **fields):
+        return (client or self.client).post(API + path, {'file': file, **fields}, format='multipart')
+
+    def make_trip(self, date='2026-12-01', client=None, **extra):
+        res = self.post('trips/', {'date': date, **extra}, client=client)
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.data
+
+    def add_row(self, trip_id, item_name, quantity='1', unit='pcs', client=None, **extra):
+        return self.post(
+            'trip-items/', {'trip': trip_id, 'item_name': item_name, 'quantity': quantity, 'unit': unit, **extra},
+            client=client,
+        )
+
+    def row(self, trip_id, item_name, quantity='1', unit='pcs', **extra):
+        res = self.add_row(trip_id, item_name, quantity, unit, **extra)
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.data
+
+    def done_trip(self, date, rows, store_name=''):
+        """A finished trip with priced rows: (item_name, quantity, unit, unit_price)."""
+        trip_id = self.make_trip(date, store_name=store_name)['id']
+        for item_name, quantity, unit, unit_price in rows:
+            self.row(trip_id, item_name, quantity, unit, unit_price=unit_price)
+        self.assertEqual(self.post(f'trips/{trip_id}/start/').status_code, 200)
+        res = self.post(f'trips/{trip_id}/finish/')
+        self.assertEqual(res.status_code, 200, res.data)
+        return trip_id
+
+
+class UnitTests(GroceryTestCase):
+    def test_every_unit_code_is_a_unit_row(self):
+        # Drift guard: the seed migration (or the admin) must provide every unit the code refers to
+        self.assertEqual(set(UnitCode.values) - set(Unit.objects.values_list('code', flat=True)), set())
+
+    def test_units_in_display_order(self):
+        res = self.get('units/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([u['code'] for u in res.data], ['pcs', 'kg', 'g', 'L', 'ml'])
+        self.assertEqual(res.data[1], {'code': 'kg', 'name': 'Kilogram'})
+
+
+class ItemAndStoreTests(GroceryTestCase):
+    def test_item_name_is_normalized_and_reused(self):
+        trip_id = self.make_trip()['id']
+        row = self.row(trip_id, '  Telur   Ayam ')
+        item = Item.objects.get()
+        self.assertEqual((item.display_name, item.name, item.user), ('Telur Ayam', 'telur ayam', self.client.user))
+        self.assertEqual(row['item'], {'id': item.id, 'display_name': 'Telur Ayam'})
+
+        # Another spelling finds the same item and keeps its stored display name
+        other_trip = self.make_trip('2026-12-02')['id']
+        self.assertEqual(self.row(other_trip, 'TELUR ayam')['item']['id'], item.id)
+        self.assertEqual(Item.objects.count(), 1)
+        self.assertEqual(self.get(f'items/{item.id}/').data['display_name'], 'Telur Ayam')
+
+        # Blank names are refused
+        self.assertEqual(self.add_row(trip_id, '   ').status_code, 400)
+
+    def test_item_list_search_and_rename(self):
+        trip_id = self.make_trip()['id']
+        self.row(trip_id, 'Telur Ayam')
+        milk_id = self.row(trip_id, 'Milk')['item']['id']
+        res = self.get('items/')
+        self.assertEqual([i['display_name'] for i in res.data], ['Milk', 'Telur Ayam'])
+        self.assertEqual(set(res.data[0]), {'id', 'name', 'display_name', 'last', 'photo', 'created_at', 'updated_at'})
+        self.assertEqual([i['name'] for i in self.get('items/?q=TELUR%20%20AY').data], ['telur ayam'])
+
+        res = self.patch(f'items/{milk_id}/', {'display_name': ' telur  AYAM '})
+        self.assertEqual((res.status_code, res.data['detail']), (400, '"Telur Ayam" already exists.'))
+        res = self.patch(f'items/{milk_id}/', {'display_name': ' Fresh   Milk '})
+        self.assertEqual((res.status_code, res.data['display_name'], res.data['name']), (200, 'Fresh Milk', 'fresh milk'))
+        # A new case of its own name is fine
+        res = self.patch(f'items/{milk_id}/', {'display_name': 'FRESH milk'})
+        self.assertEqual((res.status_code, res.data['display_name']), (200, 'FRESH milk'))
+        self.assertEqual(self.post('items/', {'display_name': 'x'}).status_code, 405)
+
+    def test_item_delete_is_refused_while_used(self):
+        trip_id = self.make_trip()['id']
+        row = self.row(trip_id, 'Telur')
+        self.row(self.make_trip('2026-12-02')['id'], 'telur')
+        item_id = row['item']['id']
+        res = self.delete(f'items/{item_id}/')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Telur is used in 2 trips.'))
+        self.delete(f'trips/{trip_id}/')
+        self.assertEqual(self.delete(f'items/{item_id}/').data['detail'], 'Telur is used in 1 trip.')
+        TripItem.objects.all().delete()
+        self.assertEqual(self.delete(f'items/{item_id}/').status_code, 204)
+        self.assertFalse(Item.objects.exists())
+
+    def test_store_find_or_create_rename_and_delete(self):
+        res = self.post('stores/', {'display_name': ' Superindo   Kemang '})
+        self.assertEqual((res.status_code, res.data['display_name'], res.data['name']), (201, 'Superindo Kemang', 'superindo kemang'))
+        store_id = res.data['id']
+        res = self.post('stores/', {'display_name': 'SUPERINDO kemang'})
+        self.assertEqual((res.status_code, res.data['id'], res.data['display_name']), (200, store_id, 'Superindo Kemang'))
+        self.assertEqual(self.post('stores/', {'display_name': ' '}).status_code, 400)
+
+        # A trip's store_name finds the same store; empty = no store
+        trip = self.make_trip(store_name='superindo  KEMANG')
+        self.assertEqual(trip['store'], {'id': store_id, 'display_name': 'Superindo Kemang'})
+        second = self.make_trip(store_name='Superindo Kemang')
+        self.assertEqual(self.make_trip(store_name='')['store'], None)
+        res = self.patch(f"trips/{trip['id']}/", {'store_name': 'Hero'})
+        self.assertEqual(res.data['store']['display_name'], 'Hero')
+        self.assertEqual(Store.objects.count(), 2)
+
+        self.post('stores/', {'display_name': 'Lotte'})
+        self.assertEqual([s['display_name'] for s in self.get('stores/').data], ['Hero', 'Lotte', 'Superindo Kemang'])
+        self.assertEqual([s['display_name'] for s in self.get('stores/?q=lot').data], ['Lotte'])
+        res = self.patch(f'stores/{store_id}/', {'display_name': 'hero'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, '"Hero" already exists.'))
+
+        res = self.delete(f'stores/{store_id}/')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Superindo Kemang is used in 1 trip.'))
+        self.delete(f"trips/{second['id']}/")
+        self.assertEqual(self.delete(f'stores/{store_id}/').status_code, 204)
+
+
+class RowTests(GroceryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.trip_id = self.make_trip()['id']
+
+    def assert_refused(self, res, message):
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertEqual(res.data['detail'], message)
+
+    def test_row_validation_messages(self):
+        self.assert_refused(self.add_row(self.trip_id, 'Telur', '0'), 'Quantity must be more than 0.')
+        self.assert_refused(self.add_row(self.trip_id, 'Telur', '-1'), 'Quantity must be more than 0.')
+        self.assert_refused(self.add_row(self.trip_id, 'Telur', unit_price='-1'), 'Price cannot be negative.')
+        self.assert_refused(self.add_row(self.trip_id, 'Telur', discount='-1'), 'Discount cannot be negative.')
+        self.assert_refused(
+            self.add_row(self.trip_id, 'Telur', '2', unit_price='10', discount='20.01'),
+            'Discount cannot be more than the row amount.',
+        )
+        self.assertFalse(Item.objects.exists())  # a refused row creates no master item
+        res = self.add_row(self.trip_id, 'Telur', '1.0005')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('quantity', res.data)
+        self.assertEqual(self.add_row(self.trip_id, 'Telur', unit='box').status_code, 400)
+
+        row = self.row(self.trip_id, 'Telur', '2', unit_price='10', discount='20')
+        self.assertEqual(row['total'], '0.00')
+        self.assert_refused(self.add_row(self.trip_id, ' telur '), 'Telur is already in this trip.')
+
+        # Every update is checked against the row's other values
+        path = f"trip-items/{row['id']}/"
+        self.assert_refused(self.patch(path, {'quantity': '0'}), 'Quantity must be more than 0.')
+        self.assert_refused(self.patch(path, {'quantity': '1'}), 'Discount cannot be more than the row amount.')
+        self.assert_refused(self.patch(path, {'unit_price': '-5'}), 'Price cannot be negative.')
+        self.assert_refused(
+            self.patch(path, {'item_name': 'Milk'}), 'The item of a row cannot change: remove the row and add the other item.'
+        )
+        res = self.patch(path, {'quantity': '3', 'unit': 'kg'})
+        self.assertEqual((res.status_code, res.data['quantity'], res.data['unit'], res.data['total']), (200, '3.000', 'kg', '10.00'))
+
+    def test_total_is_rounded_half_up_minus_discount(self):
+        row = self.row(self.trip_id, 'Telur', '0.652', 'kg', unit_price='32500')
+        self.assertEqual((row['quantity'], row['unit_price'], row['discount'], row['total']), ('0.652', '32500.00', '0.00', '21190.00'))
+        self.assertEqual(self.row(self.trip_id, 'Salt', '0.005', 'kg', unit_price='1')['total'], '0.01')
+        self.assertEqual(self.row(self.trip_id, 'Rice', 3, 'kg', unit_price=1000.5, discount='0.5')['total'], '3001.00')
+        unpriced = self.row(self.trip_id, 'Milk', '2', discount='5')
+        self.assertEqual((unpriced['unit_price'], unpriced['total']), (None, None))
+        res = self.patch(f"trip-items/{unpriced['id']}/", {'unit_price': '7.5'})
+        self.assertEqual(res.data['total'], '10.00')
+        res = self.patch(f"trip-items/{unpriced['id']}/", {'unit_price': None})
+        self.assertEqual(res.data['total'], None)
+
+    def test_new_rows_go_last(self):
+        positions = [self.row(self.trip_id, name)['position'] for name in ('A', 'B', 'C')]
+        self.assertEqual(positions, [0, 1, 2])
+        TripItem.objects.filter(position=2).update(position=7)
+        self.assertEqual(self.row(self.trip_id, 'D')['position'], 8)
+
+    def test_finished_trip_requires_a_price(self):
+        trip_id = self.done_trip('2026-11-01', [('Telur', '1', 'kg', '30000')])
+        self.assert_refused(self.add_row(trip_id, 'Milk'), 'Price is required in a finished trip.')
+        self.assertEqual(self.add_row(trip_id, 'Milk', unit_price='15000').status_code, 201)
+        row_id = TripItem.objects.get(trip_id=trip_id, item__name='telur').id
+        self.assert_refused(self.patch(f'trip-items/{row_id}/', {'unit_price': None}), 'Price is required in a finished trip.')
+        self.assertEqual(self.patch(f'trip-items/{row_id}/', {'quantity': '2'}).data['total'], '60000.00')
+
+    def test_delete_row(self):
+        row = self.row(self.trip_id, 'Telur')
+        self.assertEqual(self.delete(f"trip-items/{row['id']}/").status_code, 204)
+        self.assertFalse(TripItem.objects.exists())
+
+
+class TripTests(GroceryTestCase):
+    def test_create_and_totals(self):
+        trip = self.make_trip('2026-12-01', store_name=' Superindo ', note='weekly')
+        self.assertEqual(
+            {k: v for k, v in trip.items() if k not in ('id', 'store', 'created_at', 'updated_at')},
+            {
+                'status': 'planned', 'date': '2026-12-01', 'note': 'weekly', 'tax': '0.00', 'discount': '0.00',
+                'started_at': None, 'finished_at': None, 'row_count': 0, 'subtotal': '0.00', 'grand_total': '0.00',
+                'estimated_total': '0.00', 'estimated_rows': 0, 'rows': [], 'photos': [],
+            },
+        )
+        trip_id = trip['id']
+        self.row(trip_id, 'Telur', '1.5', 'kg', unit_price='32000')
+        self.row(trip_id, 'Milk', '2', unit_price='15000', discount='1000')
+        self.row(trip_id, 'Bread')
+        res = self.patch(f'trips/{trip_id}/', {'tax': '1100', 'discount': 500.5})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            (res.data['row_count'], res.data['subtotal'], res.data['tax'], res.data['discount'], res.data['grand_total']),
+            (3, '77000.00', '1100.00', '500.50', '77599.50'),
+        )
+        # The grand total may go negative
+        res = self.patch(f'trips/{trip_id}/', {'discount': '100000'})
+        self.assertEqual(res.data['grand_total'], '-21900.00')
+        listed = self.get('trips/').data[0]
+        self.assertNotIn('rows', listed)
+        self.assertEqual((listed['row_count'], listed['subtotal'], listed['grand_total']), (3, '77000.00', '-21900.00'))
+
+        res = self.patch(f'trips/{trip_id}/', {'tax': '-1'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Tax cannot be negative.'))
+        res = self.patch(f'trips/{trip_id}/', {'discount': '-0.01'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Discount cannot be negative.'))
+        self.assertEqual(self.post('trips/', {'store_name': 'x'}).status_code, 400)  # date is required
+
+    def test_list_newest_first_and_status_filter(self):
+        old = self.make_trip('2026-11-01')['id']
+        new = self.make_trip('2026-12-01')['id']
+        self.post(f'trips/{old}/start/')
+        self.assertEqual([t['id'] for t in self.get('trips/').data], [new, old])
+        self.assertEqual([t['id'] for t in self.get('trips/?status=running').data], [old])
+        self.assertEqual([t['id'] for t in self.get('trips/?status=planned').data], [new])
+
+    def test_start_and_finish(self):
+        trip_id = self.make_trip()['id']
+        res = self.post(f'trips/{trip_id}/finish/')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Only a running trip can finish.'))
+        res = self.post(f'trips/{trip_id}/start/')
+        self.assertEqual((res.status_code, res.data['status']), (200, 'running'))
+        self.assertIsNotNone(res.data['started_at'])
+        res = self.post(f'trips/{trip_id}/start/')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Only a planned trip can start.'))
+        res = self.post(f'trips/{trip_id}/finish/')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Add at least one item before finishing.'))
+
+        milk = self.row(trip_id, 'Milk')
+        eggs = self.row(trip_id, 'Eggs')
+        self.row(trip_id, 'Bread', unit_price='12000')
+        self.post(f'trips/{trip_id}/reorder/', {'row_ids': [eggs['id'], milk['id']]})
+        res = self.post(f'trips/{trip_id}/finish/')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Enter a price or remove: Eggs, Milk.'))
+        self.delete(f"trip-items/{milk['id']}/")
+        self.patch(f"trip-items/{eggs['id']}/", {'unit_price': '2500'})
+        res = self.post(f'trips/{trip_id}/finish/')
+        self.assertEqual((res.status_code, res.data['status']), (200, 'done'))
+        self.assertIsNotNone(res.data['finished_at'])
+        self.assertEqual(self.post(f'trips/{trip_id}/finish/').data['detail'], 'Only a running trip can finish.')
+
+        # A done trip stays editable
+        res = self.patch(f'trips/{trip_id}/', {'note': 'fixed', 'tax': '500'})
+        self.assertEqual((res.status_code, res.data['note'], res.data['grand_total']), (200, 'fixed', '15000.00'))
+
+    def test_copy(self):
+        trip_id = self.done_trip('2026-11-01', [('Telur', '1.5', 'kg', '30000'), ('Milk', '2', 'L', '15000')], 'Hero')
+        self.patch(f'trips/{trip_id}/', {'note': 'weekly', 'tax': '100'})
+        TripItem.objects.filter(trip_id=trip_id, item__name='milk').update(discount=1000)
+        row_id = TripItem.objects.get(trip_id=trip_id, item__name='milk').id
+        self.upload(f'trip-items/{row_id}/photos/', image_file())
+        self.upload(f'trips/{trip_id}/photos/', image_file())
+
+        res = self.post(f'trips/{trip_id}/copy/', {'date': '2026-12-08'})
+        self.assertEqual(res.status_code, 201, res.data)
+        copy = res.data
+        self.assertNotEqual(copy['id'], trip_id)
+        self.assertEqual(
+            (copy['status'], copy['date'], copy['store']['display_name'], copy['note'], copy['tax'], copy['photos']),
+            ('planned', '2026-12-08', 'Hero', 'weekly', '0.00', []),
+        )
+        self.assertEqual(
+            [(r['item']['display_name'], r['unit'], r['quantity'], r['position'], r['unit_price'], r['discount'],
+              r['total'], r['photos']) for r in copy['rows']],
+            [('Telur', 'kg', '1.500', 0, None, '0.00', None, []), ('Milk', 'L', '2.000', 1, None, '0.00', None, [])],
+        )
+        self.assertEqual(self.post(f'trips/{trip_id}/copy/', {}).status_code, 400)
+
+    def test_reorder(self):
+        trip_id = self.make_trip()['id']
+        a, b, c = (self.row(trip_id, name)['id'] for name in ('A', 'B', 'C'))
+        res = self.post(f'trips/{trip_id}/reorder/', {'row_ids': [c, a, b]})
+        self.assertEqual((res.status_code, res.data), (200, {'success': True}))
+        rows = self.get(f'trips/{trip_id}/').data['rows']
+        self.assertEqual([(r['id'], r['position']) for r in rows], [(c, 0), (a, 1), (b, 2)])
+
+        other_row = self.row(self.make_trip()['id'], 'D')['id']
+        res = self.post(f'trips/{trip_id}/reorder/', {'row_ids': [a, other_row]})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Some rows are not in this trip.'))
+
+    def test_delete_trip_takes_rows_and_photos(self):
+        trip_id = self.make_trip()['id']
+        row_id = self.row(trip_id, 'Telur')['id']
+        row_photo = self.upload(f'trip-items/{row_id}/photos/', image_file()).data['id']
+        trip_photo = self.upload(f'trips/{trip_id}/photos/', image_file()).data['id']
+        names = [TripItemPhoto.objects.get(pk=row_photo).file.name, TripPhoto.objects.get(pk=trip_photo).file.name]
+        self.assertEqual(self.delete(f'trips/{trip_id}/').status_code, 204)
+        self.assertFalse(TripItem.objects.exists() or TripPhoto.objects.exists() or TripItemPhoto.objects.exists())
+        self.assertFalse(any(default_storage.exists(name) for name in names))
+        self.assertTrue(Item.objects.exists())  # master items stay
+
+
+class LastPurchaseTests(GroceryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.first = self.done_trip('2026-11-01', [('Telur', '1', 'kg', '30000'), ('Milk', '1', 'L', '14000')])
+        self.second = self.done_trip('2026-11-15', [('Telur', '2', 'kg', '32000'), ('Milk', '1000', 'ml', '15')], 'Hero')
+        # Prices of unfinished trips are not purchases
+        self.planned = self.make_trip('2026-11-20')['id']
+        self.row(self.planned, 'Telur', '1', 'kg', unit_price='99999')
+
+    def test_item_last_is_its_latest_finished_purchase(self):
+        telur = next(i for i in self.get('items/').data if i['display_name'] == 'Telur')
+        self.assertEqual(telur['last'], {
+            'trip': self.second, 'date': '2026-11-15', 'store': 'Hero', 'quantity': '2.000', 'unit': 'kg',
+            'unit_price': '32000.00', 'discount': '0.00', 'total': '64000.00',
+        })
+
+    def test_same_date_orders_by_finish_time_then_row_id(self):
+        later = self.done_trip('2026-11-15', [('Telur', '3', 'kg', '33000')])
+        telur = Item.objects.get(name='telur')
+        self.assertEqual(self.get(f'items/{telur.id}/').data['last']['trip'], later)
+        # Same finish time: the newer row wins
+        Trip.objects.filter(pk__in=[self.second, later]).update(finished_at=Trip.objects.get(pk=later).finished_at)
+        self.assertEqual(self.get(f'items/{telur.id}/').data['last']['trip'], later)
+        Trip.objects.filter(pk=self.second).update(finished_at=Trip.objects.get(pk=later).finished_at.replace(year=2027))
+        self.assertEqual(self.get(f'items/{telur.id}/').data['last']['trip'], self.second)
+
+    def test_row_last_leaves_out_its_own_trip(self):
+        rows = self.get(f'trips/{self.second}/').data['rows']
+        self.assertEqual([r['last']['trip'] for r in rows], [self.first, self.first])
+        # Any other finished trip counts, also a later one
+        first_rows = self.get(f'trips/{self.first}/').data['rows']
+        self.assertEqual([r['last']['trip'] for r in first_rows], [self.second, self.second])
+        only = self.done_trip('2026-10-01', [('Rice', '5', 'kg', '14000')])
+        self.assertEqual(self.get(f'trips/{only}/').data['rows'][0]['last'], None)
+        planned_row = self.get(f'trips/{self.planned}/').data['rows'][0]
+        self.assertEqual((planned_row['last']['trip'], planned_row['last']['unit_price']), (self.second, '32000.00'))
+
+        # A row's create and update answers carry it too
+        trip_id = self.make_trip('2026-12-01')['id']
+        row = self.row(trip_id, 'telur', '1', 'kg')
+        self.assertEqual(row['last']['trip'], self.second)
+        self.assertEqual(self.patch(f"trip-items/{row['id']}/", {'quantity': '2'}).data['last']['trip'], self.second)
+
+    def test_history_newest_first_finished_only(self):
+        telur = Item.objects.get(name='telur')
+        row_id = TripItem.objects.get(trip_id=self.first, item=telur).id
+        photo_id = self.upload(f'trip-items/{row_id}/photos/', image_file()).data['id']
+        history = self.get(f'items/{telur.id}/').data['history']
+        self.assertEqual([h['trip'] for h in history], [self.second, self.first])
+        self.assertEqual(history[1], {
+            'trip': self.first, 'date': '2026-11-01', 'store': None, 'quantity': '1.000', 'unit': 'kg',
+            'unit_price': '30000.00', 'discount': '0.00', 'total': '30000.00',
+            'photos': [{'id': photo_id, 'file': f'grocery/trip-item-photos/{photo_id}/file/',
+                        'created_at': history[1]['photos'][0]['created_at']}],
+        })
+
+    def test_estimate_uses_last_price_of_the_same_unit(self):
+        trip_id = self.make_trip('2026-12-01')['id']
+        self.row(trip_id, 'Telur', '1.5', 'kg')  # last: 32000 / kg -> 48000
+        self.row(trip_id, 'Milk', '2', 'L')  # last bought in ml: left out
+        self.row(trip_id, 'Bread', '1')  # never bought: left out
+        trip = self.get(f'trips/{trip_id}/').data
+        self.assertEqual((trip['estimated_total'], trip['estimated_rows']), ('48000.00', 1))
+
+    def test_last_is_read_without_a_query_per_item(self):
+        with CaptureQueriesContext(connection) as few:
+            self.get('items/')
+        self.done_trip('2026-11-16', [(f'Item {n}', '1', 'pcs', '1000') for n in range(5)])
+        with CaptureQueriesContext(connection) as many:
+            res = self.get('items/')
+        self.assertEqual(len(res.data), 7)
+        self.assertEqual(len(many), len(few))
+
+        trip_id = self.make_trip('2026-12-01')['id']
+        for n in range(2):
+            self.row(trip_id, f'Item {n}')
+        with CaptureQueriesContext(connection) as few_rows:
+            self.get(f'trips/{trip_id}/')
+        for n in range(2, 5):
+            self.row(trip_id, f'Item {n}')
+        with CaptureQueriesContext(connection) as many_rows:
+            self.get(f'trips/{trip_id}/')
+        self.assertEqual(len(many_rows), len(few_rows))
+
+
+class PhotoTests(GroceryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.trip_id = self.make_trip()['id']
+        self.row_data = self.row(self.trip_id, 'Telur')
+        self.item_id = self.row_data['item']['id']
+
+    def test_trip_photo_upload_and_file(self):
+        content = image_file().read()
+        res = self.upload(f'trips/{self.trip_id}/photos/', SimpleUploadedFile('receipt.png', content))
+        self.assertEqual(res.status_code, 201, res.data)
+        photo_id = res.data['id']
+        self.assertEqual(
+            {k: v for k, v in res.data.items() if k != 'created_at'},
+            {'id': photo_id, 'kind': 'receipt', 'file': f'grocery/trip-photos/{photo_id}/file/'},
+        )
+        stored = TripPhoto.objects.get(pk=photo_id).file.name
+        self.assertRegex(stored, r'^grocery/trip-photos/[0-9a-f]{32}\.png$')
+
+        res = self.client.get('/api/' + f'grocery/trip-photos/{photo_id}/file/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(b''.join(res.streaming_content), content)
+        self.assertEqual(res['Content-Type'], 'image/png')
+        self.assertEqual(res['Cache-Control'], 'private, max-age=31536000, immutable')
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['photos'][0]['file'], f'grocery/trip-photos/{photo_id}/file/')
+
+        res = self.upload(f'trips/{self.trip_id}/photos/', image_file(), kind='other')
+        self.assertEqual(res.data['kind'], 'other')
+        self.assertEqual(self.upload(f'trips/{self.trip_id}/photos/', image_file(), kind='selfie').status_code, 400)
+
+        self.assertEqual(self.delete(f'trip-photos/{photo_id}/').status_code, 204)
+        self.assertFalse(default_storage.exists(stored))
+
+    def test_stored_name_uses_the_real_format(self):
+        res = self.upload(f'trips/{self.trip_id}/photos/', image_file('JPEG', name='photo.png'))
+        stored = TripPhoto.objects.get(pk=res.data['id']).file.name
+        self.assertTrue(re.fullmatch(r'grocery/trip-photos/[0-9a-f]{32}\.jpg', stored), stored)
+        self.assertEqual(self.client.get('/api/' + res.data['file'])['Content-Type'], 'image/jpeg')
+        res = self.upload(f'trips/{self.trip_id}/photos/', image_file('WEBP', name='photo'))
+        self.assertTrue(TripPhoto.objects.get(pk=res.data['id']).file.name.endswith('.webp'))
+
+    def test_refused_uploads(self):
+        path = f'trips/{self.trip_id}/photos/'
+        res = self.upload(path, SimpleUploadedFile('photo.png', b'not an image'))
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'File is not an image.'))
+        res = self.upload(path, image_file('GIF', name='photo.gif'))
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Image must be JPEG, PNG or WebP.'))
+        res = self.upload(path, SimpleUploadedFile('photo.png', b'0' * (10 * 1024 * 1024 + 1)))
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Image is larger than 10 MB.'))
+        res = self.client.post(API + path, {}, format='multipart')
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Upload the image in the "file" field.'))
+        self.assertFalse(TripPhoto.objects.exists())
+
+    def test_row_photos_go_with_their_row(self):
+        row_id = self.row_data['id']
+        res = self.upload(f'trip-items/{row_id}/photos/', image_file())
+        self.assertEqual(res.status_code, 201)
+        photo_id = res.data['id']
+        self.assertEqual(res.data['file'], f'grocery/trip-item-photos/{photo_id}/file/')
+        self.assertEqual(self.client.get('/api/' + res.data['file']).status_code, 200)
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['photos'][0]['id'], photo_id)
+        stored = TripItemPhoto.objects.get(pk=photo_id).file.name
+
+        self.delete(f'trip-items/{row_id}/')
+        self.assertFalse(TripItemPhoto.objects.exists())
+        self.assertFalse(default_storage.exists(stored))
+
+    def test_item_photo_soft_delete(self):
+        first = self.upload(f'items/{self.item_id}/photos/', image_file()).data
+        second = self.upload(f'items/{self.item_id}/photos/', image_file())
+        self.assertEqual(second.status_code, 201)
+        second = second.data
+        self.assertEqual(second['file'], f"grocery/item-photos/{second['id']}/file/")
+
+        # The newest photo is the item's photo, also on its rows
+        self.assertEqual(self.get('items/').data[0]['photo'], second['file'])
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], second['file'])
+        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [second['id'], first['id']])
+
+        stored = ItemPhoto.objects.get(pk=second['id']).file.name
+        self.assertEqual(self.delete(f"item-photos/{second['id']}/").status_code, 204)
+        self.assertIsNotNone(ItemPhoto.objects.get(pk=second['id']).deleted_at)
+        self.assertTrue(default_storage.exists(stored))
+        self.assertEqual(self.client.get('/api/' + second['file']).status_code, 404)
+        self.assertEqual(self.delete(f"item-photos/{second['id']}/").status_code, 404)
+        self.assertEqual(self.get('items/').data[0]['photo'], first['file'])
+        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [first['id']])
+
+        self.delete(f"item-photos/{first['id']}/")
+        self.assertIsNone(self.get('items/').data[0]['photo'])
+        self.assertIsNone(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'])
+
+    def test_deleting_an_item_deletes_its_photo_files(self):
+        photo = self.upload(f'items/{self.item_id}/photos/', image_file()).data
+        stored = ItemPhoto.objects.get(pk=photo['id']).file.name
+        self.delete(f'trip-items/{self.row_data["id"]}/')
+        self.assertEqual(self.delete(f'items/{self.item_id}/').status_code, 204)
+        self.assertFalse(ItemPhoto.objects.exists())
+        self.assertFalse(default_storage.exists(stored))
+
+
+class OwnershipTests(GroceryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.trip_id = self.make_trip(store_name='Hero')['id']
+        self.store_id = Store.objects.get().id
+        row = self.row(self.trip_id, 'Telur')
+        self.row_id, self.item_id = row['id'], row['item']['id']
+        self.trip_photo = self.upload(f'trips/{self.trip_id}/photos/', image_file()).data['id']
+        self.row_photo = self.upload(f'trip-items/{self.row_id}/photos/', image_file()).data['id']
+        self.item_photo = self.upload(f'items/{self.item_id}/photos/', image_file()).data['id']
+        self.other = token_client('other@example.com')
+
+    def test_anonymous_requests_are_refused(self):
+        anonymous = APIClient()
+        for path in ('units/', 'items/', 'stores/', 'trips/', f'trips/{self.trip_id}/', f'trip-photos/{self.trip_photo}/file/'):
+            self.assertEqual(anonymous.get(API + path).status_code, 401, path)
+
+    def test_another_users_data_is_invisible(self):
+        for path in ('items/', 'stores/', 'trips/'):
+            self.assertEqual(self.get(path, client=self.other).data, [], path)
+        self.assertEqual(len(self.get('units/', client=self.other).data), 5)  # units are global
+
+        for path in (
+            f'trips/{self.trip_id}/', f'items/{self.item_id}/', f'trip-photos/{self.trip_photo}/file/',
+            f'trip-item-photos/{self.row_photo}/file/', f'item-photos/{self.item_photo}/file/',
+        ):
+            self.assertEqual(self.get(path, client=self.other).status_code, 404, path)
+        for path in (f'trips/{self.trip_id}/', f'trip-items/{self.row_id}/', f'items/{self.item_id}/', f'stores/{self.store_id}/'):
+            self.assertEqual(self.patch(path, {'note': 'x', 'quantity': '2', 'display_name': 'x'}, client=self.other).status_code, 404, path)
+        for path in (f'trips/{self.trip_id}/start/', f'trips/{self.trip_id}/copy/', f'trips/{self.trip_id}/reorder/'):
+            self.assertEqual(self.post(path, {'date': '2026-12-01', 'row_ids': []}, client=self.other).status_code, 404, path)
+        for path in (f'trips/{self.trip_id}/photos/', f'trip-items/{self.row_id}/photos/', f'items/{self.item_id}/photos/'):
+            self.assertEqual(self.upload(path, image_file(), client=self.other).status_code, 404, path)
+        for path in (
+            f'trip-photos/{self.trip_photo}/', f'trip-item-photos/{self.row_photo}/', f'item-photos/{self.item_photo}/',
+            f'trip-items/{self.row_id}/', f'items/{self.item_id}/', f'stores/{self.store_id}/', f'trips/{self.trip_id}/',
+        ):
+            self.assertEqual(self.delete(path, client=self.other).status_code, 404, path)
+        self.assertEqual((TripPhoto.objects.count(), TripItemPhoto.objects.count(), TripItem.objects.count()), (1, 1, 1))
+        self.assertIsNone(ItemPhoto.objects.get().deleted_at)
+
+    def test_another_users_trip_is_refused_in_a_row(self):
+        res = self.add_row(self.trip_id, 'Milk', client=self.other)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('trip', res.data)
+
+    def test_names_are_per_user(self):
+        # The same names make the other user's own item and store
+        other_trip = self.make_trip(store_name='hero', client=self.other)
+        other_row = self.add_row(other_trip['id'], 'telur', client=self.other).data
+        self.assertNotEqual(other_trip['store']['id'], self.store_id)
+        self.assertNotEqual(other_row['item']['id'], self.item_id)
+        self.assertEqual(other_row['last'], None)
+        self.assertEqual(other_row['item_photo'], None)
+
+
+class UserDeletionTests(GroceryTestCase):
+    def test_deleting_a_user_deletes_their_grocery_data(self):
+        """RESTRICT refuses deleting a used item or store, but not the cascade from their user."""
+        trip = self.make_trip(store_name='Hero')
+        self.row(trip['id'], 'Telur')
+        self.client.user.delete()
+        self.assertEqual((Trip.objects.count(), Item.objects.count(), Store.objects.count()), (0, 0, 0))

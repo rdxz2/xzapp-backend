@@ -38,6 +38,9 @@ services:
       # Placeholders: set real values in a .env file next to this one (see .env.example); compose reads it
       GOOGLE_OAUTH_CLIENT_IDS: "${GOOGLE_OAUTH_CLIENT_IDS:-<web-client-id>.apps.googleusercontent.com}"
       ALLOWED_EMAILS: "${ALLOWED_EMAILS:-<your-gmail>}"
+      # Application Default Credentials from this repo's .config/gcloud (mounted with the code at /app), never the
+      # machine's ~/.config/gcloud: run scripts/gcloud-setup.sh <project-id> once
+      CLOUDSDK_CONFIG: /app/.config/gcloud
     ports:
       - "8001:8000"
     volumes:

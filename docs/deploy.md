@@ -16,8 +16,14 @@ Placeholders used below (replace them everywhere):
 | `<vm>` / `<zone>` / `<vm-internal-ip>` | The Postgres VM |
 | `<domain>` | The public domain the load balancer will serve |
 | `<your-gmail>` | The Google account allowed to log in |
+| `<bucket>` | The Cloud Storage bucket for uploaded files (photos), in `us-central1` |
+
+Every command below uses this repo's own gcloud config (personal account, `.config/gcloud`), never `~/.config/gcloud`.
+Set it up once with `scripts/gcloud-setup.sh <project-id>`, then export it in the shell you run this runbook from
+(the `Makefile` exports it for `make deploy`):
 
 ```bash
+export CLOUDSDK_CONFIG="$PWD/.config/gcloud"
 export PROJECT_ID=<project-id> REGION=us-central1 SERVICE=xzapp-api REPOSITORY=xzapp
 export IMAGE=$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$SERVICE:$(git rev-parse --short HEAD)
 gcloud config set project $PROJECT_ID
@@ -128,9 +134,23 @@ POSTGRES_DB: "xzapp"
 POSTGRES_USER: "xzapp"
 GOOGLE_OAUTH_CLIENT_IDS: "<web-client-id>.apps.googleusercontent.com,<android-client-id>.apps.googleusercontent.com,<ios-client-id>.apps.googleusercontent.com"
 ALLOWED_EMAILS: "<your-gmail>"
+GS_BUCKET_NAME: "<bucket>"
+GS_LOCATION: "prod"
 ```
 
 CORS variables stay unset: behind the load balancer the Flutter web app and the API share one origin.
+
+## 7b. Bucket access for uploaded files
+The service reads and writes photos in `<bucket>` with its service account (ADC, no key). Grant it object access on
+that bucket only (create, read, delete objects; no ACL or IAM changes on objects); objects stay private, the API
+serves them:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://<bucket> --member=serviceAccount:$RUN_SA --role=roles/storage.objectUser
+```
+
+On a service deployed before this step, add `GS_BUCKET_NAME` and `GS_LOCATION` to `cloudrun.env.yaml` and apply it
+with the env var update command under "Later deploys".
 
 ## 8. First deploy
 ```bash

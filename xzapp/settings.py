@@ -1,4 +1,5 @@
 import os
+import sys
 import warnings
 from pathlib import Path
 from dotenv import load_dotenv
@@ -48,6 +49,7 @@ INSTALLED_APPS = [
     'accounts',
     'finance',
     'todo',
+    'grocery',
 ]
 
 MIDDLEWARE = [
@@ -97,7 +99,7 @@ else:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': os.environ.get('SQLITE_PATH', BASE_DIR / 'db.sqlite3'),
+            'NAME': os.environ.get('SQLITE_PATH') or BASE_DIR / 'db.sqlite3',
         }
     }
 
@@ -118,6 +120,28 @@ STATIC_URL = '/api/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 # STATIC_ROOT only exists after collectstatic (the image build); runserver and tests serve from the apps directly
 warnings.filterwarnings('ignore', message='No directory at: ')
+
+# Uploaded files (xzapp/files.py): a private Cloud Storage bucket when GS_BUCKET_NAME is set (ADC credentials, no
+# object ACL: the API serves the bytes), else the local media/ folder. GS_LOCATION prefixes object names (dev, prod).
+# Tests keep files in memory, so they never touch the bucket a local .env names.
+GS_BUCKET_NAME = os.environ.get('GS_BUCKET_NAME', '')
+GS_LOCATION = os.environ.get('GS_LOCATION', '')
+if 'test' in sys.argv:
+    default_storage = {'BACKEND': 'django.core.files.storage.InMemoryStorage'}
+elif GS_BUCKET_NAME:
+    default_storage = {
+        'BACKEND': 'storages.backends.gcloud.GoogleCloudStorage',
+        'OPTIONS': {'bucket_name': GS_BUCKET_NAME, 'location': GS_LOCATION},
+    }
+else:
+    default_storage = {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'OPTIONS': {'location': BASE_DIR / 'media'},
+    }
+STORAGES = {
+    'default': default_storage,
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+}
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
