@@ -1,49 +1,40 @@
 ---
 name: xzapp-manage
-description: Run repetitive management, testing, and development tasks for the xzapp monorepo (Finance + Todo apps: backend migrations, test suites, MCP check, docker management).
+description: Run repetitive management, testing, and development tasks for xzapp-backend (Django API for Finance + Todo, Todo MCP server): tests, migrations, dependencies, docker and deploy commands (owner-run).
 ---
 
-# xzapp Monorepo Management Tasks
-
-When executing tasks or workflows in the xzapp codebase, refer to these standardized instructions:
+# xzapp-backend Management Tasks
 
 ## 1. Running Tests
-Everything (backend tests, MCP tool check, frontend lint and build):
+Everything (backend tests on SQLite + MCP tool check):
 ```bash
 make test
 ```
-Backend only, or one app / one test:
+One app or one test:
 ```bash
-cd backend && uv run python manage.py test
-cd backend && uv run python manage.py test finance          # or: todo
-cd backend && uv run python manage.py test finance.tests.<Class>.<test>
+uv run python manage.py test finance          # or: accounts, todo
+uv run python manage.py test finance.tests.<Class>.<test>
 ```
+Also run `uv run python manage.py check` and `uv run python manage.py makemigrations --check --dry-run`.
 
 ## 2. Managing Migrations
-Create migration files (the user applies them with `make migrate`; never run `migrate` yourself):
+Create migration files (the owner applies them; never run `migrate` yourself):
 ```bash
-cd backend && uv run python manage.py makemigrations finance   # or: todo
+uv run python manage.py makemigrations finance                                  # or: accounts, todo
+uv run python manage.py makemigrations finance --empty --name <what_it_does>   # data migration (RunPython)
 ```
 
-## 3. Adding Backend Dependencies
+## 3. Adding Dependencies
 Always use `uv add` with double quotes for extras:
 ```bash
-cd backend && uv add "<package-name>"
+uv add "<package-name>"
 ```
-Then tell the user to run `make ddd`.
+Then tell the owner to run `make ddd`.
 
-## 4. Building & Typechecking Frontend
+## 4. Docker and Deploy (owner-run only, never by an agent)
 ```bash
-cd frontend && npm run lint && npm run build
-```
-
-## 5. Docker Stack Management (user-run)
-Launch the 3 containers (`frontend`, `backend`, `postgres`):
-```bash
-make dd
-```
-Or in detached mode:
-```bash
-make up
-make logs
+make dd        # postgres + backend (runserver) on http://localhost:8001/api/
+make up / make down / make logs
+make migrate   # after a pg_dump backup (docs/deploy.md step 0)
+make deploy    # Cloud Build + Cloud Run (docs/deploy.md)
 ```

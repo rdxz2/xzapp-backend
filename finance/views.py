@@ -1,0 +1,150 @@
+from django.http import HttpResponse
+from rest_framework import mixins, viewsets, status
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from .models import Board, Category, Transaction
+from .serializers import (
+    BoardSerializer,
+    CategoryReorderSerializer,
+    CategorySerializer,
+    TransactionBulkSerializer,
+    TransactionSerializer,
+)
+from .services import (
+    bulk_update_transactions,
+    get_mob_data,
+    import_board_csv,
+    export_board_csv,
+    ensure_income_category,
+    get_name_suggestions,
+)
+
+# Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error)
+
+
+class BoardViewSet(viewsets.ModelViewSet):
+    serializer_class = BoardSerializer
+
+    def get_queryset(self):
+        return Board.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        board = serializer.save(user=self.request.user)
+        ensure_income_category(board)
+
+    @action(detail=True, methods=['get'])
+    def mob_data(self, request, pk=None):
+        """
+        Everything shown for one month (Month-Of-Book), e.g. ?mob=2026-10; the current month (and any month with
+        `auto_create=true`) is created when missing. Delegates calculation and creation to mob_service.
+        """
+        return Response(get_mob_data(
+            board=self.get_object(),
+            mob=request.query_params.get('mob'),
+            auto_create=request.query_params.get('auto_create') == 'true',
+        ))
+
+    @action(detail=True, methods=['post'])
+    def import_csv(self, request, pk=None):
+        """Imports a CSV file (multipart field `file`) into this board across months and categories."""
+        file_obj = request.FILES.get('file')
+        if not file_obj:
+            raise ValidationError('Upload the CSV file in the "file" field.')
+        count = import_board_csv(board=self.get_object(), file_obj=file_obj)
+        return Response(
+            {'success': True, 'count': count, 'message': f'Imported {count} transactions.'},
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=['get'])
+    def export_csv(self, request, pk=None):
+        """Downloads every transaction of this board as CSV (the columns an import reads)."""
+        csv_content, filename = export_board_csv(self.get_object())
+        response = HttpResponse(csv_content, content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+
+    @action(detail=True, methods=['get'])
+    def suggestions(self, request, pk=None):
+        """Names used on this board with their latest category and amount (autocomplete and quick add)."""
+        return Response(get_name_suggestions(self.get_object()))
+
+
+class CategoryViewSet(viewsets.ModelViewSet):
+    serializer_class = CategorySerializer
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        qs = Category.objects.filter(board__user=self.request.user)
+        board_id = self.request.query_params.get('board')
+        if board_id:
+            qs = qs.filter(board_id=board_id)
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Removes a category from a MOB onward: DELETE /categories/{id}/?mob=YYYY-MM.
+        Its transactions in that MOB and later ones are deleted; the category is archived from
+        that MOB so earlier months keep their history, or deleted outright when nothing is left.
+        The income category cannot be deleted.
+        """
+        category = self.get_object()
+        if category.is_income:
+            raise ValidationError('The income category cannot be deleted.')
+
+        mob_str = request.query_params.get('mob')
+        if mob_str:
+            category.transactions.filter(mob__mob_str__gte=mob_str).delete()
+        if not mob_str or not category.transactions.exists():
+            category.delete()
+        else:
+            category.archived_from = mob_str
+            category.save(update_fields=['archived_from'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=['post'])
+    def reorder(self, request):
+        """
+        Board order of the given categories (shared by all months); others keep their positions.
+        Body: { "category_ids": [3, 1, 2] }
+        """
+        serializer = CategoryReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        category_ids = serializer.validated_data['category_ids']
+        categories = {c.id: c for c in self.get_queryset().filter(id__in=category_ids)}
+        if len(categories) != len(set(category_ids)):
+            raise ValidationError('Some categories do not exist.')
+
+        for idx, cat_id in enumerate(category_ids):
+            categories[cat_id].order = idx
+        Category.objects.bulk_update(categories.values(), ['order'])
+        return Response({'success': True})
+
+
+class TransactionViewSet(
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Rows are listed through `boards/{id}/mob_data/`; here they are created, edited and deleted."""
+
+    serializer_class = TransactionSerializer
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        return Transaction.objects.filter(mob__board__user=self.request.user)
+
+    @action(detail=False, methods=['post'])
+    def bulk(self, request):
+        """
+        One action on many rows (the app's selection mode); ids that are not the user's are ignored.
+        Body: { "ids": [1, 2], "action": "pay" | "unpay" | "recurring" | "not_recurring" | "delete" | "copy" }
+        """
+        serializer = TransactionBulkSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rows = self.get_queryset().filter(id__in=serializer.validated_data['ids'])
+        return Response({'count': bulk_update_transactions(rows, serializer.validated_data['action'])})

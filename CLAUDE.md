@@ -1,87 +1,152 @@
-# xzapp Project Guidelines
+# xzapp-backend
 
-Personal app suite with two apps sharing one backend, one frontend and one database:
-- **Finance**: personal financial ledger: monthly income/expenses across customizable boards ("buckets"), a Monthly Transactions page (spreadsheet-style table of one month), a needs-attention inbox plus an insights dashboard.
-- **Todo**: projects -> tasks -> subtasks, Todoist-style quick add, tags, deadlines, priorities, markdown descriptions, task comments (by the user or by AI agents), plus an MCP server for Claude.
+Django REST API of the xzapp personal app suite, and the **single source of truth for the Finance business rules**:
+- **Finance**: personal financial ledger: boards, monthly ledgers (MOB), board-level categories with budget modes, planned vs. paid rows, carry-over. Per user.
+- **Todo**: projects -> tasks -> subtasks, tags, deadlines, priorities, markdown descriptions, task comments, plus an MCP server (`mcp/`) so Claude can manage tasks. Not per user.
 
-Monorepo: `backend/` (Django API, project package `xzapp`, apps `finance` and `todo`), `frontend/` (one React client, code split per app under `src/finance/` and `src/todo/`, shared shell in `src/App.tsx` + `src/shell/`), `mcp/` (Todo MCP server). All code, UI labels and docs are in English. Personal project: no auth, breaking changes to models, rules and data are acceptable.
+Client: the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web) uses Finance and the auth endpoints. It follows the rules below; when a rule changes, it changes here first. Todo has no Flutter client yet (only the MCP server and the API).
 
-## Where to look
-| Need | Read |
-| :--- | :--- |
-| Models, endpoints, services, backend rules | `backend/CLAUDE.md` |
-| Routes, menu, components, UI-to-file map, state, mobile behavior | `frontend/CLAUDE.md` |
-| Todo MCP tools and setup (registered at Claude Code user scope, usable from any folder) | `mcp/README.md`, root `README.md` |
-| Setup / feature overview | `README.md` (root, `backend/`, `frontend/`) |
-| Repetitive tasks (tests, UI patterns) | `.skills/xzapp-manage`, `.skills/dev-frontend` |
+All code and docs are in English. Personal project, single owner today: breaking changes to models, rules and data are acceptable, but real data exists, so every model change needs a migration.
 
-Stack: Python 3.14 + `uv`, Django 6 + DRF, PostgreSQL 17 (SQLite fallback for tests); React 19 + TypeScript + Vite, Ant Design v6 (design tokens via `theme.useToken()`, no custom CSS beyond `src/index.css`, dark mode via `darkAlgorithm`), react-router, `@ant-design/plots` (finance), dnd-kit, TipTap + chrono-node (todo), dayjs; MCP via the official `mcp` Python SDK. Three containers (`postgres`, `backend`, `frontend`) in `docker-compose.yml` on host ports 5432 / 8001 / 5174 (containers listen on 8000 / 5173).
+Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-auth (Google sign-in), PostgreSQL 17 (SQLite fallback for tests), gunicorn + WhiteNoise in production; MCP via the official `mcp` Python SDK.
 
-## URLs
-- API: `/api/finance/...` (`backend/finance/urls.py`) and `/api/todo/...` (`backend/todo/urls.py`), mounted in `backend/xzapp/urls.py`.
-- UI: `/finance/...` and `/todo/...`, `/settings`; `/` opens `/finance/transactions` (see `frontend/CLAUDE.md`).
+## Layout
+```
+xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), wsgi.py
+accounts/     Google login, me, logout; Token model (knox, named); management command create_token
+finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
+todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
+mcp/          Todo MCP server (stdio) -> mcp/README.md
+docs/         deploy.md (Cloud Run runbook, run by the owner)
+Dockerfile    production image (gunicorn); docker-compose.yml runs it locally with runserver + Postgres
+.env.example  every env var
+```
 
 ## Execution rules (IMPORTANT)
-- Edit code directly, then run fast checks only: `npm run lint` and `npm run build` in `frontend/`, `uv run python manage.py check` (and `uv run python manage.py test`) in `backend/`.
-- Do **not** run `migrate`, `docker compose exec`, container restarts or manual container validation. You may create migration files with `makemigrations`; the user applies them (`make migrate`).
-- Commands: `make dd` (build + run all), `make ddd` (same, plus fresh `node_modules` / `.venv` volumes; tell the user to run it after adding a dependency), `make up` / `make down`, `make test` (backend tests + MCP tool check + frontend lint + build).
+- Edit code directly, then run fast checks only: `uv run python manage.py check`, `uv run python manage.py makemigrations --check --dry-run`, `uv run python manage.py test` (SQLite), and the MCP tool check (`make test` runs tests + MCP check).
+- Do **not** run `migrate`, `docker compose` (`exec`, `up`, `run`), container restarts, `gcloud` commands or `make deploy`. You may create migration files with `makemigrations` (data migrations: `makemigrations <app> --empty --name <name>`); the owner applies them (`make migrate` locally after a backup, the container on deploy).
+- Dependencies: `uv add "<package>"`; tell the owner to run `make ddd`.
+- Commands (owner): `make dd` (build + run postgres and backend, API on http://localhost:8001/api/), `make ddd` (same, fresh `.venv` volume), `make up` / `make down` / `make logs`, `make migrate`, `make test`, `make mcp-check`, `make clean`, `make deploy`.
+
+## Auth and API conventions
+- Every endpoint needs `Authorization: Token <token>` (knox, `DEFAULT_AUTHENTICATION_CLASSES` = knox only, `DEFAULT_PERMISSION_CLASSES` = IsAuthenticated), except `POST /api/auth/google/`. Missing or bad token = 401. Todo too, including the SSE stream.
+- Login: the client sends a Google ID token; it must be issued for one of `GOOGLE_OAUTH_CLIENT_IDS` (web, Android, iOS client ids) to a verified email in `ALLOWED_EMAILS` (case-insensitive; empty = nobody). The user (`auth.User`, username = email) is created on first login. Each login creates a new token (one per device); tokens never expire (`TOKEN_TTL: None`); logout deletes the current token only. `manage.py create_token <email> [--name mcp]` prints a token for the MCP server. Tokens are `accounts.Token` (knox `AbstractAuthToken` + `name`: `google` or the `--name`), listed and revocable in the admin.
+- Errors: every 4xx body has a user-facing `detail` string (`xzapp/exceptions.py`); the app shows it as is. Validation errors are flattened into one message (one line per error; field errors as `<field>: <message>`, business-rule errors without a prefix) and keep their per-field keys next to `detail`. CSV import errors list every invalid row in `detail` (one per line) and in `errors`.
+- Amounts: every amount in every response (serializers and service dicts) is a decimal string with 2 decimals (`"12.50"`, `"-25000.00"`); requests accept strings or numbers with up to 2 decimals. Service code formats `Decimal`s with `f'{value:.2f}'` (DRF would turn a raw `Decimal` into a float); never use unary minus on a zero `Decimal` (`-0.00`).
+- Admin at `/api/admin/`, static files at `/api/static/` (WhiteNoise): the load balancer only forwards `/api/*`.
 
 ## Finance
 
 ### Product direction
-Finance is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened. It is a personal project today and is intended to be released commercially later; until it serves customers, breaking changes to models, rules and data are acceptable.
+Finance is a tool to **plan and track** personal financial statements: the user plans where money should go (planned rows, `is_paid = false`) and tracks what actually happened (paid rows), month by month. The app informs rather than enforces: it shows plan vs. actual, over-spending and carry-over, but does not block the user from recording what really happened.
 
 ### Core business rules (source of truth)
-1. **Hierarchy**: `Board` -> `MOB` and `Board` -> `Category`; each `Transaction` belongs to one category and one MOB of the same board. Categories are board-level (shared by every month, stable ids), so carry-over follows a category by id across renames. There is no Template model and no budget field anywhere: all plan values are transactions.
-2. **MOB** = calendar Month-Of-Book (`YYYY-MM`). Any transaction date is allowed within a MOB.
-3. **Categories**: names are unique per board, case-insensitive and trimmed (DB constraint + serializer validation). Every board has exactly one income category (`is_income`, created as "Income" with the board); it can be renamed but never deleted, with or without rows (refused by the API and by a `pre_delete` guard on the model), and only disappears when its board is deleted. Spending categories are only created by the user (or by CSV import); none are added automatically. Every category has a color (`#rrggbb`): chosen in the UI when created or edited, or a random pick from a fixed 20-color pool when created without one (the board's Income category, CSV import). Deleting another category from MOB `m` deletes its rows from `m` onward and archives it (`archived_from = m`), so earlier months keep it; with no rows left it is deleted outright. Re-creating an archived name restores it. A category is shown in a MOB when not archived there or when it has rows in that MOB.
-4. **Income pool, budget modes & allocations** (meaning of a row = its category + sign, see `Transaction.kind`):
+1. **Ownership**: every board belongs to one user (`Board.user`; nullable in the DB only for data from before accounts, given to a user with `manage.py claim_data <email>`). Every finance query is filtered to the request user (boards by `user`, categories / months / rows via `board__user`); another user's ids read as unknown: 404 on their URLs, refused (400) as `board` / `category` / `mob` / reorder ids, ignored in bulk actions.
+2. **Hierarchy**: `Board` -> `MOB` and `Board` -> `Category`; each `Transaction` belongs to one category and one MOB of the same board. Categories are board-level (shared by every month, stable ids), so carry-over follows a category by id across renames. There is no budget field anywhere: all plan values are transactions.
+3. **MOB** = calendar Month-Of-Book (`YYYY-MM`). Any transaction date is allowed within a MOB.
+4. **Categories**: names are unique per board, case-insensitive and trimmed (DB constraint + serializer validation). Every board has exactly one income category (`is_income`, created as "Income" with the board): renamable, never deletable (API and a `pre_delete` guard), gone only with its board. Its color is always `INCOME_CATEGORY_COLOR` (`#52c41a`): a color sent for it is ignored, and no other category may take that green (refused); it is not in `CATEGORY_COLOR_POOL` (19 colors, identical to the Flutter app's `categoryColorPool`). Spending categories are only created by the user (or CSV import), last in board order, with the given color or a random pool color. Deleting another category from MOB `m` deletes its rows from `m` onward and archives it (`archived_from = m`), so earlier months keep it; with no rows left it is deleted outright. Re-creating an archived name restores it (same id, history and board position; name, and color / budget mode when given, updated; restoring as flow follows rule 5's switch check). A category is shown in a MOB when not archived there or when it has rows in that MOB.
+5. **Income pool, budget modes & allocations** (meaning of a row = its category + sign, see `Transaction.kind`):
    - Income category rows are real income (a negative row is a deduction). Their sum is the month's income.
-   - Every spending category has a **budget mode** (`budget_mode`, board-level, applies to the category's whole history; new categories default to flow):
-     - **rollover**: a funded category whose balance rolls over. A positive row is an **allocation** from the income pool (not new money), a negative row an **expense**; what is left (or overspent) carries over.
-     - **budgeted**: a funded category that resets every month (a plain monthly budget). Allocations and expenses work as in a rollover category within the month, but it carries nothing over: its leftover or overspend goes back to the pool, so only its expenses leave the pool for good.
-     - **flow**: an unbudgeted category (spending varies month to month). Its expenses come straight out of the income pool and it carries nothing over. It takes no allocations: positive rows are refused (API, CSV import; record a refund as income).
-   - **Every positive row of a spending category is an allocation** (shown with a blue amount and an "Allocation" tag), never income.
-   - **Switching the budget mode** applies to the category's whole history and recalculates earlier months (its balance moves to or from the pool; the ledger stays consistent). Switching to flow is refused while the category has allocation rows: delete or move them first.
-   - A category can take any share of total income; allocations are not tied to an income source.
-   - Unallocated = income pool carry-over + this month's income rows - this month's allocations (rollover and budgeted) - this month's flow expenses. It may go negative (over-allocated or over-spent).
-   - Nothing is hard-blocked: over-allocating or overspending is allowed and shown, not prevented (see "Product direction").
-5. **Transactions**: `Decimal`, never float. `is_paid` (default `True`): paid rows are actual, unpaid rows are the plan; all rows feed the "Expected" figures. Ordered by `date` asc, then `created_at` asc.
-6. **Carry-over** (cumulative, paid and unpaid rows, can be negative): rollover category = sum of its rows in all earlier MOBs (allocations - expenses); budgeted and flow categories = 0; income category = sum of its rows in earlier MOBs - all earlier rollover allocations - all earlier budgeted and flow expenses (the unallocated pool).
-7. **Ledger chaining**: real money = income-category rows + expenses of every spending category (allocations cancel out). MOB starting balance = real money of earlier MOBs, paid rows only; the expected starting balance counts all rows and equals the sum of all category carry-overs.
-8. **MOB creation**: the UI auto-creates the MOB containing today and prompts before creating any other period. A new MOB copies the previous MOB's plan as unpaid rows on the same day of month (clamped to the month length), skipping archived categories: income rows, rollover and budgeted allocations, and every row marked **recurring** (`is_recurring`, e.g. installments, subscriptions, insurance; the copy stays recurring). Other expenses are not copied. MOBs created by CSV import do not copy the plan.
-9. **Month-end review**: a MOB can be marked reviewed (`reviewed_at`) and reopened. Reviewing settles its unpaid rows: mark them paid, delete them, or move them into the next MOB (created with the plan copied forward when missing; same day of month, clamped, still unpaid). The UI only moves one-off rows (not recurring, income or allocations), since the next month's plan already has those. Reviewing never blocks editing.
-10. **Needs attention** (read only, across boards, never creates a MOB): unpaid rows dated before today (overdue), unpaid rows due in the next 7 days, funded categories with a negative remaining balance (paid and unpaid rows) in the current MOB, a negative unallocated pool in the current MOB, and the previous month when it exists and is not reviewed. Everything but the due-soon rows counts toward the sidebar badge.
+   - Every spending category has a **budget mode** (board-level, applies to the category's whole history; default flow):
+     - **rollover**: funded by allocations (positive rows, from the pool, not new money); negative rows are expenses; what is left (or overspent) carries over.
+     - **budgeted**: funded like rollover within the month, but resets every month: its leftover or overspend goes back to the pool; only its expenses leave the pool for good.
+     - **flow**: unbudgeted; its expenses come straight out of the pool; carries nothing over; takes no allocations (positive rows refused by the API and CSV import; record a refund as income).
+   - Switching the budget mode recalculates earlier months (its balance moves to or from the pool). Switching to flow is refused while the category has allocation rows. The income category ignores budget modes.
+   - Unallocated = income pool carry-over + this month's income rows - this month's allocations (rollover and budgeted) - this month's flow expenses. It may go negative.
+   - Nothing is hard-blocked: over-allocating or overspending is allowed and shown.
+6. **Transactions**: `Decimal(15, 2)`, never float. A row needs a name (trimmed) and a non-zero amount (`Amount is required.`; CSV import accepts 0). The flow rule and the zero rule are checked when a row is created or when its category or amount changes, so rows saved before a rule applied stay editable with the same values. `is_paid` (default true): paid rows are actual, unpaid rows the plan; all rows feed the "expected" figures. Ordered by `date`, then `created_at`.
+7. **Carry-over** (cumulative, paid and unpaid rows, can be negative): rollover category = sum of its rows in all earlier MOBs; budgeted and flow = 0; income category = its rows in earlier MOBs - all earlier rollover allocations - all earlier budgeted and flow expenses (the unallocated pool).
+8. **Ledger chaining**: real money = income-category rows + expenses of every spending category (allocations cancel out). Starting balance = real money of earlier MOBs, paid rows only; the expected starting balance counts all rows and equals the sum of all carry-overs.
+9. **MOB creation**: `mob_data` creates the current month on access and any other month with `auto_create=true` (the app asks first). A new MOB copies the previous MOB's plan as unpaid rows on the same day of month (clamped to the month length), skipping categories archived in it: income rows, rollover and budgeted allocations, and every row marked **recurring** (`is_recurring`; the copy stays recurring). Other expenses are not copied. MOBs created by CSV import do not copy the plan.
+10. **Bulk actions** (the app's selection mode): pay, unpay, recurring, not recurring, delete, copy. Copy adds rows in the same month with the same category, date, amount, paid flag and note, named `<name> (Copy)`, not recurring.
+11. **Suggestions**: one per transaction name used on the board (case-insensitive, trimmed): its latest row's spelling, category and signed amount, use count and last date; most used first, then most recent; up to 300.
+12. **CSV** (board level): columns `mob_date` (optional, `YYYY-MM` or a day; `/` read as `-`), `trx_date` (`YYYY-MM-DD`, a real day), `category`, `name`, `amount` (up to 2 decimals; `,` and `$` ignored), `note`, `is_paid` (optional; empty / true / 1 / yes / y / paid, or false / 0 / no / n / unpaid); header aliases in `csv_service.COLUMN_ALIASES`, any order; UTF-8, BOM allowed. Import is all or nothing: every invalid row is reported at once (`Row <n>: ...`, n = record number, header = 1), then positive rows for existing flow categories; a refused file creates nothing. Each row goes to its `mob_date` month, else the month of its `trx_date`; categories matched case-insensitively, created when missing (rollover when the file has positive rows for them, else flow; random pool color; last in order). Export writes every row of the board in the same columns, date order, `\n` line ends, amounts without separators (`-25000`, `-25000.50`), `is_paid` as `true` / `false`; an export imports back unchanged.
+
+### Models (`finance/models.py`)
+- `Board`: `user` (FK `auth.User`, nullable, `related_name='boards'`), `name`, `created_at`, `updated_at`; `get_period_for_mob(mob_str)`, `get_mob_for_date(date)`.
+- `MOB`: `board`, `mob_str` (`YYYY-MM`), `start_date`, `end_date`, `created_at`, `updated_at`; unique `(board, mob_str)`.
+- `Category`: `board`, `name` (unique per board on `Lower('name')`), `order`, `color` (`#rrggbb`, default `random_category_color()`), `is_income` (one per board, partial unique constraint), `budget_mode` (`rollover` / `budgeted` / `flow`, `FUNDED_MODES` = rollover + budgeted), `archived_from`, `created_at`; `is_funded`, `is_flow`, `is_visible_in(mob_str)`. `protect_income_category` (`pre_delete`) refuses deleting the income category unless its board is deleted. `INCOME_CATEGORY_COLOR`, `CATEGORY_COLOR_POOL`.
+- `Transaction`: `category`, `mob`, `date`, `name`, `amount` (signed), `is_paid`, `is_recurring`, `note`, `created_at`, `updated_at`; `kind` = `income` / `allocation` / `expense`.
+
+### Services (`finance/services/`)
+- `mob_service.py`: `ensure_income_category`, `copy_plan_forward`, `get_or_create_mob(board, mob_str, copy_plan=True)`, `get_category_carryovers`, `get_pool_plan` (allocated, flow spent, unallocated), `get_mob_data` (the `mob_data` payload; raises a 400 for a malformed month). Row filters (`EXPENSES`, `FLOW_EXPENSES`, `ALLOCATIONS`, `ROLLOVER_ALLOCATIONS`, `REAL_MONEY`, `NO_CARRYOVER`) are module constants.
+- `csv_service.py`: `import_board_csv` (returns the count, raises a 400 listing every invalid row), `export_board_csv`.
+- `suggestion_service.py`: `get_name_suggestions`.
+- `transaction_service.py`: `bulk_update_transactions(rows, action)`.
+- Validation lives in `serializers.py`: category name / color / income color / board / flow switch / restore, transaction board match, zero and flow rules, sign from `type`; related fields (`board`, `category`, `mob`) are scoped to the request user in `get_fields` (empty queryset without a request).
+
+### Endpoints (`/api/finance/`, `finance/urls.py`)
+Request and response shapes: see `README.md` ("API contract").
+
+| Method | Path | Notes |
+| :--- | :--- | :--- |
+| GET, POST | `boards/` | the user's boards; create adds its Income category |
+| GET, PATCH, DELETE | `boards/{id}/` | rename, delete (cascades) |
+| GET | `boards/{id}/mob_data/?mob=YYYY-MM[&auto_create=true]` | one month: categories with carry-over and rows, stats |
+| GET | `boards/{id}/suggestions/` | name suggestions |
+| POST | `boards/{id}/import_csv/` | multipart field `file`; 201 `{success, count, message}` |
+| GET | `boards/{id}/export_csv/` | CSV file (`Content-Disposition` filename, exposed to CORS) |
+| GET, POST | `categories/?board={id}` | list (board order), create (`board`, `name`, `color?`, `budget_mode?`; archived name = restore) |
+| GET, PATCH | `categories/{id}/` | `name`, `color`, `budget_mode` |
+| DELETE | `categories/{id}/?mob=YYYY-MM` | delete rows from that month on and archive (without `mob`: delete with all rows); 400 for income |
+| POST | `categories/reorder/` | `{"category_ids": [...]}`; unknown ids = 400 |
+| POST | `transactions/` | create (`type` income/expense sets the sign; without it the amount keeps its sign) |
+| GET, PATCH, DELETE | `transactions/{id}/` | |
+| POST | `transactions/bulk/` | `{"ids": [...], "action": "pay" \| "unpay" \| "recurring" \| "not_recurring" \| "delete" \| "copy"}` -> `{"count": n}` |
 
 ## Todo
 
 ### Core business rules (source of truth)
 1. **Hierarchy**: `Project` -> `Task`; a task has an optional `parent` task in the same project. Depth 1 = top-level task, max depth 10 (`MAX_DEPTH`). Creating or moving a task beyond depth 10 is refused.
-2. **Ids** are plain auto-increment integers (no UUIDs). URLs carry them: `/todo/projects/<id>`, `/todo/tasks/<id>`.
-3. **Completion** never cascades down: completing a parent leaves its children alone. It cascades up: completing a task whose open siblings are all done completes its parent too, and so on up the tree (reopening a subtask leaves the parent alone). The parent's progress bar shows `direct children completed / direct children`. Project-level stats (pending / done / overdue counts, project progress, sidebar badge) count a task as done when it or any ancestor is completed, so completing a parent drops its open subtasks from the project's pending count while they stay open in task lists.
-4. **Delete** cascades: deleting a task deletes its whole subtree; deleting a project deletes all its tasks. The UI always confirms first.
-5. **Deadline**: one optional, editable datetime (`deadline`). `deadline_has_time = false` means all day, stored as 23:59:59 local time of that day and shown without a time. Overdue = open task with a deadline before now.
-6. **Priority**: 1 (p1, highest, red) to 4 (p4, none, default).
-7. **Tags** are global, unique case-insensitively, each with a color. Tasks set tags by name (`tag_names`); unknown names are created with a random color from the shared pool.
-8. **Order**: siblings (same project + parent) and projects have a manual `position`. New tasks and projects go last. Reordering a subset (e.g. only open tasks) keeps the other siblings in their slots.
-9. **Move** changes the parent or project of a task and its whole subtree (project and depth updated); a task cannot move under itself or its descendants.
-10. **Cross-project views** (Today, Upcoming, tag lists) skip archived projects. Today = open tasks with a deadline before tomorrow; Upcoming = open tasks before today + N days, grouped by day, overdue first. Time windows are computed by the client and sent as ISO datetimes, so the backend has no timezone logic.
-11. **Comments**: a task has any number of comments (`Comment`: markdown `body`, `user`, `is_mcp`), listed newest first and deleted with their task. The app has no login, so the author is decided by the backend, never by the request body: a request carrying the `X-Todo-Client: mcp` header (sent by the MCP server) writes as the `mcp` user with `is_mcp = true`, any other request as the `me` user; both `auth.User` rows are created on first use. The MCP server may only edit or delete `is_mcp` comments; the UI deletes any comment and edits only the user's own. Commenting never changes the task (no auto-complete).
-12. **Live updates**: every successful todo write is broadcast over Server-Sent Events (`/api/todo/events/`), and every open UI tab reloads its todo views without a loading state, except the tab that made the write. Each browser tab sends its own `X-Todo-Client: web-<id>` (a random id per page load) header; the MCP server sends `mcp`. The broker is in memory, so it needs a single backend process.
+2. **Ids** are plain auto-increment integers.
+3. **Completion** never cascades down: completing a parent leaves its children alone. It cascades up: completing a task whose open siblings are all done completes its parent too, and so on up the tree (reopening a subtask leaves the parent alone). Task progress = direct children completed / direct children. Project-level stats (pending / done / overdue counts) count a task as done when it or any ancestor is completed.
+4. **Delete** cascades: deleting a task deletes its whole subtree; deleting a project deletes all its tasks.
+5. **Deadline**: one optional datetime (`deadline`). `deadline_has_time = false` means all day, stored as 23:59:59 local time of that day. Overdue = open task with a deadline before now.
+6. **Priority**: 1 (p1, highest) to 4 (p4, none, default).
+7. **Tags** are global, unique case-insensitively, each with a color. Tasks set tags by name (`tag_names`); unknown names are created with a random color from the pool.
+8. **Order**: siblings (same project + parent) and projects have a manual `position`. New tasks and projects go last. Reordering a subset keeps the other siblings in their slots.
+9. **Move** changes the parent or project of a task and its whole subtree; a task cannot move under itself or its descendants.
+10. **Cross-project views** skip archived projects. Time windows (today, upcoming) are computed by the client and sent as ISO datetimes, so the backend has no timezone logic.
+11. **Not per user**: any authenticated user sees and edits all Todo data.
+12. **Comments**: a task has any number of comments (`Comment`: markdown `body`, `user`, `is_mcp`), newest first, deleted with their task. The author is decided by the backend, never by the body: a request with the `X-Todo-Client: mcp` header (the MCP server) writes as the `mcp` user with `is_mcp = true`, any other as the `me` user; both `auth.User` rows are created on first use. The MCP server may only edit or delete `is_mcp` comments. Commenting never changes the task.
+13. **Live updates**: every successful todo write is broadcast over Server-Sent Events (`/api/todo/events/`, token required) with the writer's `X-Todo-Client` header value. The broker is in memory, so it needs a single backend process (gunicorn runs 1 worker with threads).
+
+### Files
+- `todo/models.py`: `Project`, `Tag`, `Task`, `Comment`; `MAX_DEPTH`, `COLOR_POOL`.
+- `todo/services.py`: annotated querysets, tree helpers, `place_new_task`, `set_completed`, `complete_finished_parents`, `move_task`, `reorder_tasks` / `reorder_projects`, `resolve_tags`, comment author helpers (`is_mcp_request`, `comment_author`, `check_comment_writable`).
+- `todo/serializers.py`, `todo/views.py`, `todo/urls.py`: DRF viewsets under `/api/todo/`; `events` is a DRF function view with an `text/event-stream` renderer so it goes through token auth.
+- `todo/events.py`: in-memory broker (`publish`, `stream`) and the `publish_changes` middleware (last in `MIDDLEWARE`).
+- Aggregated querysets need an explicit `order_by`: Django ignores `Meta.ordering` on GROUP BY queries.
+
+### Endpoints (`/api/todo/`)
+| Method | Path | Notes |
+| :--- | :--- | :--- |
+| GET, POST | `projects/` | `?archived=false` (default) / `true` / `all`; stats: total, completed, pending, overdue |
+| GET, PATCH, DELETE | `projects/{id}/` | delete cascades to tasks |
+| POST | `projects/reorder/` | `{"ids": [...]}` |
+| GET, POST | `tags/` | counts: `task_count`, `open_task_count` |
+| GET, PATCH, DELETE | `tags/{id}/` | |
+| GET, POST | `tasks/` | filters: `project`, `parent=<id>\|root`, `completed`, `deadline_before` (exclusive), `deadline_after`, `has_deadline`, `tag`, `priority`, `q`, `limit`, `include_archived` |
+| GET, PATCH, DELETE | `tasks/{id}/` | delete cascades to the subtree; PATCH refuses project/parent changes |
+| POST | `tasks/{id}/move/` | `{"parent": <id>}` or `{"parent": null, "project": <id>}` |
+| POST | `tasks/reorder/` | `{"ids": [...]}` sibling ids |
+| GET | `events/` | SSE: `retry: 2000`, `: ping` every 15 s, `data: {"version", "client"}` per write |
+| GET, POST | `comments/` | GET needs `?task=<id>`; POST `{"task", "body"}` |
+| GET, PATCH, DELETE | `comments/{id}/` | PATCH `{"body"}`; 403 for the MCP server on a non-MCP comment |
+
+## Environment and deploy
+- Every env var with placeholders: `.env.example` (`SECRET_KEY` required when `DEBUG` is false and `DB_HOST` is set, `DEBUG` default false, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES`, DB vars, `GOOGLE_OAUTH_CLIENT_IDS`, `ALLOWED_EMAILS`; MCP: `TODO_API_URL`, `XZAPP_API_TOKEN`, `TODO_TZ`). Never put real secrets in the repo.
+- Production: Cloud Run (`us-central1`, 0-1 instance), Postgres 17 on a GCE VM over Direct VPC egress, behind a load balancer that routes `/api/*` here. The image runs `migrate` then gunicorn on `$PORT`. Runbook: `docs/deploy.md`.
 
 ## Conventions
-- Business logic lives in services: `backend/finance/services/` and `backend/todo/services.py`; views stay thin.
-- Types mirror across the app's serializers, `frontend/src/<app>/types.ts` and `frontend/src/<app>/api.ts` (todo also: the output shaping in `mcp/src/todo_mcp/server.py`).
-- Adding a field end to end: model -> `makemigrations <app>` -> serializer (+ validation) -> service output if aggregated -> `types.ts` -> `api.ts` -> UI -> MCP tool (todo, if useful) -> tests in `backend/<app>/tests.py`.
-- Backend tests: one file per app (`backend/finance/tests.py`, `backend/todo/tests.py`); run one with `uv run python manage.py test finance.tests.<Class>.<test>`. There is no frontend test runner; `npm run lint` (warnings fail) and `npm run build` (tsc + Vite) are the gate. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
-- Toasts only for errors and refused writes, the task-complete Undo, copy-to-clipboard confirmations and CSV import/export; a successful action shows no toast (the UI change is the feedback).
-- The two apps do not import each other's code (backend or frontend); only the frontend shell (`src/App.tsx`, `src/shell/`) knows both.
+- Business logic lives in services (`finance/services/`, `todo/services.py`) and serializer validation; views stay thin.
+- Adding a field end to end: model -> `makemigrations <app>` -> serializer (+ validation) -> service output if aggregated -> tests -> `README.md` API contract (the Flutter client reads it) -> MCP tool (todo, if useful).
+- Tests: one file per app (`accounts/tests.py`, `finance/tests.py`, `todo/tests.py`), authenticated with real knox tokens; run one with `uv run python manage.py test finance.tests.<Class>.<test>`. Tests run on SQLite, so avoid Postgres-only behavior in code under test.
+- Finance and Todo do not import each other's code.
 
 ## Documentation maintenance
-Update docs in the same change when you alter behavior, but only the file that owns the topic (do not duplicate content across files):
-- Business rules / cross-cutting conventions -> this file.
-- Models, endpoints, services -> `backend/CLAUDE.md`.
-- Components, routing, menu, UI mapping -> `frontend/CLAUDE.md`.
-- MCP tools -> `mcp/README.md`.
-- Feature list / setup commands -> the relevant `README.md`.
-Keep docs factual: describe what exists, cite file paths (not line numbers or pasted code), and delete outdated statements rather than annotating them.
+Update docs in the same change when you alter behavior, only in the file that owns the topic:
+- Business rules, models, endpoints, services, conventions -> this file.
+- API request/response shapes, setup, feature list -> `README.md`.
+- MCP tools -> `mcp/README.md`. Deploy steps -> `docs/deploy.md`.
+Keep docs factual: describe what exists, cite file paths, and delete outdated statements rather than annotating them.

@@ -1,4 +1,4 @@
-"""Thin HTTP client for the Todo REST API (backend/todo/views.py)."""
+"""Thin HTTP client for the Todo REST API (todo/views.py in the xzapp-backend repo)."""
 
 import os
 from typing import Any
@@ -7,9 +7,15 @@ import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
 API_URL = os.environ.get('TODO_API_URL', 'http://localhost:8001/api/todo').rstrip('/')
+# Knox token of the owner's account (`manage.py create_token <email> --name mcp`); every endpoint needs one
+API_TOKEN = os.environ.get('XZAPP_API_TOKEN', '')
 
-# The header tells the API these requests come from the MCP server (comments are then flagged is_mcp)
-_client = httpx.Client(base_url=API_URL, timeout=15.0, headers={'X-Todo-Client': 'mcp'})
+# X-Todo-Client tells the API these requests come from the MCP server (comments are then flagged is_mcp)
+_client = httpx.Client(
+    base_url=API_URL,
+    timeout=15.0,
+    headers={'Authorization': f'Token {API_TOKEN}', 'X-Todo-Client': 'mcp'},
+)
 
 
 def _first_message(data: Any) -> str | None:
@@ -33,8 +39,13 @@ def request(method: str, path: str, *, params: dict | None = None, json: Any = N
     except httpx.TransportError as exc:
         raise ToolError(
             f'Cannot reach the Todo API at {API_URL} ({exc.__class__.__name__}). '
-            'Start it with `make up` in the todo repo.'
+            'Start it with `make up` in the xzapp-backend repo.'
         ) from exc
+    if response.status_code == 401:
+        raise ToolError(
+            f'The Todo API at {API_URL} refused the token: set XZAPP_API_TOKEN to a token from '
+            '`manage.py create_token <email> --name mcp`.'
+        )
     if response.status_code >= 400:
         try:
             message = _first_message(response.json())

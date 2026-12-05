@@ -12,16 +12,12 @@ __pycache__/
 *.sqlite3
 staticfiles/
 
-# Node & Frontend
-node_modules/
-dist/
-dist-ssr/
-*.local
-.npm/
-
 # Environment
 .env
 .env.local
 
 # Docker
 .docker/
+
+# Cloud Run env file (docs/deploy.md)
+cloudrun.env.yaml

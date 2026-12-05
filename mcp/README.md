@@ -3,10 +3,10 @@
 MCP server (stdio) that lets Claude manage the Todo app through its REST API. Setup is in the root `README.md`.
 
 - Entry point: `todo-mcp` (`src/todo_mcp/__init__.py:main`), tools in `src/todo_mcp/server.py`, HTTP client in `src/todo_mcp/client.py`.
-- Env: `TODO_API_URL` (default `http://localhost:8001/api/todo`), `TODO_TZ` (optional IANA timezone; default is the machine's local zone).
+- Env: `TODO_API_URL` (default `http://localhost:8001/api/todo`), `XZAPP_API_TOKEN` (required: an API token of your account, from `manage.py create_token <email> --name mcp`), `TODO_TZ` (optional IANA timezone; default is the machine's local zone).
 - Deadlines in: `YYYY-MM-DD` (all day) or `YYYY-MM-DDTHH:MM` (local time, or with an offset). Out: the same shape in local time.
-- Every request carries the `X-Todo-Client: mcp` header (`client.py`), which is how the API knows a comment comes from an agent.
-- Changes made through these tools show up live in open UI tabs (the API broadcasts every todo write over SSE).
+- Every request carries `Authorization: Token <XZAPP_API_TOKEN>` and the `X-Todo-Client: mcp` header (`client.py`); the header is how the API knows a comment comes from an agent. A refused token becomes a tool error telling you to set `XZAPP_API_TOKEN`.
+- The API broadcasts every todo write over SSE (`/api/todo/events/`), so live clients see changes made through these tools.
 - API errors come back as tool errors with the API's message (e.g. the 10-level nesting limit).
 
 ## Tools

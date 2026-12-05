@@ -1,3 +1,6 @@
+# Pinned so the postgres_data volume (xzapp_postgres_data) survives the folder rename to xzapp-backend
+name: xzapp
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -17,10 +20,12 @@ services:
 
   backend:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
+    # Local dev: autoreload server, no automatic migrate (apply migrations with `make migrate`)
+    command: python manage.py runserver 0.0.0.0:8000
     environment:
-      DEBUG: "True"
+      DEBUG: "true"
       SECRET_KEY: "xzapp-secret-key-for-local-dev"
       ALLOWED_HOSTS: "*"
       DB_HOST: postgres
@@ -28,28 +33,20 @@ services:
       POSTGRES_DB: xzapp
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
+      # Flutter web dev server (`flutter run -d chrome`) on any localhost port
+      CORS_ALLOWED_ORIGIN_REGEXES: "^http://localhost:\\d+$$,^http://127\\.0\\.0\\.1:\\d+$$"
+      # Placeholders: set real values in a .env file next to this one (see .env.example); compose reads it
+      GOOGLE_OAUTH_CLIENT_IDS: "${GOOGLE_OAUTH_CLIENT_IDS:-<web-client-id>.apps.googleusercontent.com}"
+      ALLOWED_EMAILS: "${ALLOWED_EMAILS:-<your-gmail>}"
     ports:
       - "8001:8000"
     volumes:
-      - ./backend:/app
+      - .:/app
       - /app/.venv
     depends_on:
       postgres:
         condition: service_healthy
 
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    environment:
-      VITE_BACKEND_URL: "http://backend:8000"
-    ports:
-      - "5174:5173"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    depends_on:
-      - backend
 
 volumes:
   postgres_data:
