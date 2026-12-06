@@ -281,6 +281,10 @@ class RowReorderSerializer(serializers.Serializer):
     row_ids = serializers.ListField(child=serializers.IntegerField())
 
 
+class PhotoReorderSerializer(serializers.Serializer):
+    photo_ids = serializers.ListField(child=serializers.IntegerField())
+
+
 class PlaceSearchSerializer(serializers.Serializer):
     """Query of `GET places/`: the arguments of places.search_places."""
 

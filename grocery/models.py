@@ -192,17 +192,21 @@ class TripItemPhoto(models.Model):
 
 class ItemPhoto(models.Model):
     """
-    Reference photo of a master item (how it looks in the store), newest first. Soft delete: a set `deleted_at` hides
-    it from the API and keeps its stored file (clear `deleted_at` in the admin to restore it).
+    Reference photo of a master item (how it looks in the store), at most MAX_PER_ITEM visible ones, in the user's
+    order (`position`; the first is the item's photo in lists). Soft delete: a set `deleted_at` hides it from the API
+    and keeps its stored file (clear `deleted_at` in the admin to restore it).
     """
+
+    MAX_PER_ITEM = 5
 
     item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='photos')
     file = models.FileField(upload_to='grocery/item-photos/')
+    position = models.PositiveIntegerField(default=0)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['-created_at', '-id']
+        ordering = ['position', 'id']
 
     @property
     def file_path(self) -> str:

@@ -54,7 +54,7 @@ def purchases():
 
 def items_of(user):
     """
-    The user's items, by name, each with `visible_photos` (newest first, soft-deleted ones left out) and `latest_rows`
+    The user's items, by name, each with `visible_photos` (in their order, soft-deleted ones left out) and `latest_rows`
     (its two latest purchases, one query for all items; read them through last_purchase).
     """
     done_rows = purchases().select_related('trip__store')
@@ -130,11 +130,14 @@ def copy_trip(trip: Trip, date) -> Trip:
     return copy
 
 
-def reorder_rows(trip: Trip, row_ids: list[int]) -> None:
-    """The listed rows of the trip get positions 0..n-1 in that order; the other rows keep theirs."""
-    rows = {row.id: row for row in trip.rows.filter(id__in=row_ids)}
-    if len(rows) != len(set(row_ids)):
-        raise ValidationError('Some rows are not in this trip.')
-    for position, row_id in enumerate(row_ids):
-        rows[row_id].position = position
-    TripItem.objects.bulk_update(rows.values(), ['position'])
+def reorder(queryset, ids: list[int], error: str) -> None:
+    """
+    The listed objects of `queryset` (trip rows, item photos) get `position` 0..n-1 in that order; the others keep
+    theirs. Raises a 400 with `error` when an id is not in `queryset`.
+    """
+    objects = {obj.id: obj for obj in queryset.filter(id__in=ids)}
+    if len(objects) != len(set(ids)):
+        raise ValidationError(error)
+    for position, obj_id in enumerate(ids):
+        objects[obj_id].position = position
+    queryset.model.objects.bulk_update(objects.values(), ['position'])

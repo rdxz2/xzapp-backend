@@ -129,7 +129,7 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 
 **Unit** object: `{"code": "kg", "name": "Kilogram"}`. Rows reference a unit by `code`.
 
-**Item** object (master item): `{"id": int, "name": "telur ayam", "display_name": "Telur Ayam", "last": Last | null, "photo": str | null, "created_at": str, "updated_at": str}`. `name` = `display_name` trimmed, inner spaces collapsed, lowercased (unique per user). `photo` = `file` path of its newest reference photo.
+**Item** object (master item): `{"id": int, "name": "telur ayam", "display_name": "Telur Ayam", "last": Last | null, "photo": str | null, "created_at": str, "updated_at": str}`. `name` = `display_name` trimmed, inner spaces collapsed, lowercased (unique per user). `photo` = `file` path of its first reference photo (the user's order).
 
 **Store** object: `{"id": int, "name": "superindo kemang", "display_name": "Superindo Kemang", "google_place_id": str ("" = not linked to a Google Maps place), "created_at": str, "updated_at": str}`.
 
@@ -141,13 +141,13 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 
 **Photo** objects: trip photo `{"id": int, "kind": "receipt" | "other", "file": "grocery/trip-photos/{id}/file/", "created_at": str}`; row photo `{"id": int, "file": "grocery/trip-item-photos/{id}/file/", "created_at": str}`; item photo `{"id": int, "file": "grocery/item-photos/{id}/file/", "created_at": str}`.
 
-**Row** object (an item in a trip): `{"id": int, "trip": int, "item": {"id": int, "display_name": str}, "unit": "kg", "position": int, "quantity": "1.500", "unit_price": "32000.00" | null, "discount": "0.00", "checked": bool, "total": "48000.00" | null, "last": Last | null, "item_photo": str | null, "photos": [row photo], "created_at": str, "updated_at": str}`. `total` = quantity x unit price (rounded half up to 2 decimals) - discount, null while there is no price. `checked` = in the cart (bought); a checked row needs a price. `last` excludes this trip. `item_photo` = the item's newest reference photo path.
+**Row** object (an item in a trip): `{"id": int, "trip": int, "item": {"id": int, "display_name": str}, "unit": "kg", "position": int, "quantity": "1.500", "unit_price": "32000.00" | null, "discount": "0.00", "checked": bool, "total": "48000.00" | null, "last": Last | null, "item_photo": str | null, "photos": [row photo], "created_at": str, "updated_at": str}`. `total` = quantity x unit price (rounded half up to 2 decimals) - discount, null while there is no price. `checked` = in the cart (bought); a checked row needs a price. `last` excludes this trip. `item_photo` = the item's first reference photo path (photos are in the user's order).
 
 **Trip** object (one plan, run and finished trip are the same object): `{"id": int, "status": "planned" | "running" | "done", "date": "YYYY-MM-DD", "store": {"id": int, "display_name": str, "google_place_id": str} | null, "note": str, "tax": "0.00", "discount": "0.00", "started_at": str | null, "finished_at": str | null, "row_count": int, "checked_count": int, "subtotal": "0.00", "grand_total": "0.00", "created_at": str, "updated_at": str}`. `subtotal` = sum of the checked rows' totals (`checked_count` = how many), `grand_total` = subtotal + tax - discount.
 
 **Trip detail** = Trip + `{"estimated_total": "125000.00", "estimated_rows": int, "rows": [Row], "photos": [trip photo]}`. `estimated_total` = sum over rows whose `last` has the same unit of last unit price x quantity; `estimated_rows` = how many rows that covers.
 
-**Item detail** = Item + `{"photos": [item photo] (newest first), "history": [History] (newest first)}`; History = `{"trip": int, "date": str, "store": str | null, "quantity": str, "unit": str, "unit_price": str, "discount": str, "total": str, "photos": [row photo]}` for every purchase of the item (checked row of a finished trip).
+**Item detail** = Item + `{"photos": [item photo] (the user's order: uploads go last, `reorder-photos` changes it; the first is the item's `photo`), "history": [History] (newest first)}`; History = `{"trip": int, "date": str, "store": str | null, "quantity": str, "unit": str, "unit_price": str, "discount": str, "total": str, "photos": [row photo]}` for every purchase of the item (checked row of a finished trip).
 
 | Method, path | Request | Response |
 | :--- | :--- | :--- |
@@ -156,7 +156,8 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 | `GET items/{id}/` | | 200 Item detail |
 | `PATCH items/{id}/` | `{"display_name": str}` | 200 Item; 400 when another item has that name |
 | `DELETE items/{id}/` | | 204; 400 while rows use it |
-| `POST items/{id}/photos/` | multipart `file` | 201 item photo |
+| `POST items/{id}/photos/` | multipart `file` | 201 item photo, placed last; 400 `"An item has at most 5 photos. Delete one first."` when the item has 5 |
+| `POST items/{id}/reorder-photos/` | `{"photo_ids": [int, ...]}` | 200 `{"success": true}`; listed photos get that order (the first is the item's `photo`); 400 `"Some photos are not of this item."` when an id is not a visible photo of this item |
 | `DELETE item-photos/{id}/` | | 204 (soft delete: hidden from the API, file kept) |
 | `GET item-photos/{id}/file/` | | 200 bytes |
 | `GET stores/?q=` | | 200 `[Store]` by name |
@@ -183,7 +184,7 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 | `DELETE trip-item-photos/{id}/` | | 204 |
 | `GET trip-item-photos/{id}/file/` | | 200 bytes |
 
-Business-rule messages: `"Quantity must be more than 0."`, `"Price cannot be negative."`, `"Discount cannot be negative."`, `"Discount cannot be more than the row amount."`, `"Enter a price to check this item."`, `"<Item> is already in this trip."`, `"Only a planned trip can start."`, `"Only a running trip can finish."`, `"<Item> is used in <n> trips."` / `"... in 1 trip."`, `"<Store> is used in <n> trips."`, `"Tax cannot be negative."`, `"<Name>" already exists.` (rename), `"Some rows are not in this trip."` (reorder), `"Upload the image in the \"file\" field."`, `"The item of a row cannot change: remove the row and add the other item."`.
+Business-rule messages: `"Quantity must be more than 0."`, `"Price cannot be negative."`, `"Discount cannot be negative."`, `"Discount cannot be more than the row amount."`, `"Enter a price to check this item."`, `"<Item> is already in this trip."`, `"Only a planned trip can start."`, `"Only a running trip can finish."`, `"<Item> is used in <n> trips."` / `"... in 1 trip."`, `"<Store> is used in <n> trips."`, `"Tax cannot be negative."`, `"<Name>" already exists.` (rename), `"Some rows are not in this trip."` (reorder), `"Some photos are not of this item."` (photo reorder), `"An item has at most 5 photos. Delete one first."`, `"Upload the image in the \"file\" field."`, `"The item of a row cannot change: remove the row and add the other item."`.
 
 ### Todo (`todo/`)
 Projects, tags, tasks, comments and the SSE stream: see `CLAUDE.md` ("Todo" endpoints). Same token header.

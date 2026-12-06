@@ -1,4 +1,4 @@
-from django.db.models import Prefetch, RestrictedError
+from django.db.models import Max, Prefetch, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -13,6 +13,7 @@ from .serializers import (
     ItemDetailSerializer,
     ItemPhotoSerializer,
     ItemSerializer,
+    PhotoReorderSerializer,
     PlaceSearchSerializer,
     RowReorderSerializer,
     RowSerializer,
@@ -29,7 +30,7 @@ from .services import (
     find_or_create_store,
     finish_trip,
     items_of,
-    reorder_rows,
+    reorder,
     rows_of,
     start_trip,
     trips_of,
@@ -84,8 +85,22 @@ class ItemViewSet(mixins.RetrieveModelMixin, NamedViewSet):
 
     @action(detail=True, methods=['post'])
     def photos(self, request, pk=None):
-        """Adds a reference photo (multipart `file`)."""
-        return upload_photo(request, ItemPhotoSerializer, item=self.get_object())
+        """Adds a reference photo (multipart `file`) after the others; refused once the item has MAX_PER_ITEM."""
+        item = self.get_object()
+        photos = item.photos.filter(deleted_at=None)
+        if photos.count() >= ItemPhoto.MAX_PER_ITEM:
+            raise ValidationError(f'An item has at most {ItemPhoto.MAX_PER_ITEM} photos. Delete one first.')
+        last = photos.aggregate(last=Max('position'))['last']
+        return upload_photo(request, ItemPhotoSerializer, item=item, position=0 if last is None else last + 1)
+
+    @action(detail=True, methods=['post'], url_path='reorder-photos')
+    def reorder_photos(self, request, pk=None):
+        """Body: {"photo_ids": [3, 1, 2]} (photos of this item); the first is the item's photo."""
+        serializer = PhotoReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        photos = self.get_object().photos.filter(deleted_at=None)
+        reorder(photos, serializer.validated_data['photo_ids'], 'Some photos are not of this item.')
+        return Response({'success': True})
 
 
 class StoreViewSet(NamedViewSet):
@@ -166,7 +181,7 @@ class TripViewSet(viewsets.ModelViewSet):
         """Body: {"row_ids": [3, 1, 2]} (rows of this trip)."""
         serializer = RowReorderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        reorder_rows(self.get_object(), serializer.validated_data['row_ids'])
+        reorder(self.get_object().rows.all(), serializer.validated_data['row_ids'], 'Some rows are not in this trip.')
         return Response({'success': True})
 
     @action(detail=True, methods=['post'])

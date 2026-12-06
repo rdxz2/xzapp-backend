@@ -718,23 +718,47 @@ class PhotoTests(GroceryTestCase):
         second = second.data
         self.assertEqual(second['file'], f"grocery/item-photos/{second['id']}/file/")
 
-        # The newest photo is the item's photo, also on its rows
-        self.assertEqual(self.get('items/').data[0]['photo'], second['file'])
-        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], second['file'])
-        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [second['id'], first['id']])
-
-        stored = ItemPhoto.objects.get(pk=second['id']).file.name
-        self.assertEqual(self.delete(f"item-photos/{second['id']}/").status_code, 204)
-        self.assertIsNotNone(ItemPhoto.objects.get(pk=second['id']).deleted_at)
-        self.assertTrue(default_storage.exists(stored))
-        self.assertEqual(self.client.get('/api/' + second['file']).status_code, 404)
-        self.assertEqual(self.delete(f"item-photos/{second['id']}/").status_code, 404)
+        # The first uploaded photo is the item's photo, also on its rows; photos are listed in upload order
         self.assertEqual(self.get('items/').data[0]['photo'], first['file'])
-        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [first['id']])
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], first['file'])
+        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [first['id'], second['id']])
 
-        self.delete(f"item-photos/{first['id']}/")
+        stored = ItemPhoto.objects.get(pk=first['id']).file.name
+        self.assertEqual(self.delete(f"item-photos/{first['id']}/").status_code, 204)
+        self.assertIsNotNone(ItemPhoto.objects.get(pk=first['id']).deleted_at)
+        self.assertTrue(default_storage.exists(stored))
+        self.assertEqual(self.client.get('/api/' + first['file']).status_code, 404)
+        self.assertEqual(self.delete(f"item-photos/{first['id']}/").status_code, 404)
+        self.assertEqual(self.get('items/').data[0]['photo'], second['file'])
+        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [second['id']])
+
+        self.delete(f"item-photos/{second['id']}/")
         self.assertIsNone(self.get('items/').data[0]['photo'])
         self.assertIsNone(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'])
+
+    def test_item_photo_order(self):
+        a, b, c = (self.upload(f'items/{self.item_id}/photos/', image_file()).data['id'] for _ in range(3))
+        res = self.post(f'items/{self.item_id}/reorder-photos/', {'photo_ids': [c, a, b]})
+        self.assertEqual((res.status_code, res.data), (200, {'success': True}))
+        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [c, a, b])
+        self.assertEqual(self.get('items/').data[0]['photo'], f'grocery/item-photos/{c}/file/')
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], f'grocery/item-photos/{c}/file/')
+
+        # A new photo goes last; a deleted photo cannot be reordered
+        d = self.upload(f'items/{self.item_id}/photos/', image_file()).data['id']
+        self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [c, a, b, d])
+        self.delete(f'item-photos/{a}/')
+        res = self.post(f'items/{self.item_id}/reorder-photos/', {'photo_ids': [a, c]})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Some photos are not of this item.'))
+
+    def test_item_photo_limit(self):
+        photos = [self.upload(f'items/{self.item_id}/photos/', image_file()).data['id'] for _ in range(5)]
+        res = self.upload(f'items/{self.item_id}/photos/', image_file())
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'An item has at most 5 photos. Delete one first.'))
+
+        # A deleted photo frees its place
+        self.delete(f'item-photos/{photos[0]}/')
+        self.assertEqual(self.upload(f'items/{self.item_id}/photos/', image_file()).status_code, 201)
 
     def test_deleting_an_item_deletes_its_photo_files(self):
         photo = self.upload(f'items/{self.item_id}/photos/', image_file()).data
