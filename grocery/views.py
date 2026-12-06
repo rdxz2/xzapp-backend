@@ -8,10 +8,12 @@ from rest_framework.response import Response
 from xzapp.files import file_response, validate_image
 
 from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
+from .places import search_places
 from .serializers import (
     ItemDetailSerializer,
     ItemPhotoSerializer,
     ItemSerializer,
+    PlaceSearchSerializer,
     RowReorderSerializer,
     RowSerializer,
     StoreSerializer,
@@ -22,7 +24,16 @@ from .serializers import (
     TripSerializer,
     UnitSerializer,
 )
-from .services import copy_trip, find_or_create, finish_trip, items_of, reorder_rows, rows_of, start_trip, trips_of
+from .services import (
+    copy_trip,
+    find_or_create_store,
+    finish_trip,
+    items_of,
+    reorder_rows,
+    rows_of,
+    start_trip,
+    trips_of,
+)
 
 # Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error).
 # Units are global.
@@ -84,11 +95,21 @@ class StoreViewSet(NamedViewSet):
         return self.search(Store.objects.filter(user=self.request.user))
 
     def create(self, request):
-        """Finds the store by its name (201 when created, 200 when it existed)."""
+        """Store linking by name and optional Google Maps place (201 when created, 200 when found)."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        store, created = find_or_create(Store, request.user, serializer.validated_data['display_name'])
+        data = serializer.validated_data
+        store, created = find_or_create_store(request.user, data['display_name'], data.get('google_place_id', ''))
         return Response(StoreSerializer(store).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class PlaceViewSet(viewsets.ViewSet):
+    """Google Maps store search (`?q=&session=&lat=&lng=`); nothing from Google is stored (places.py)."""
+
+    def list(self, request):
+        serializer = PlaceSearchSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(search_places(**serializer.validated_data))
 
 
 class TripViewSet(viewsets.ModelViewSet):

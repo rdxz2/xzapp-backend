@@ -3,7 +3,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
 from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, collapse_spaces, row_amount
-from .services import LATEST_FIRST, find_or_create, last_purchase
+from .services import LATEST_FIRST, find_or_create, find_or_create_store, last_purchase, purchases
 
 # Business-rule errors are raised from validate() (not per field), so their `detail` has no field prefix
 
@@ -15,10 +15,16 @@ class UnitSerializer(serializers.ModelSerializer):
 
 
 class RefSerializer(serializers.Serializer):
-    """`{"id", "display_name"}` of the item of a row or the store of a trip."""
+    """`{"id", "display_name"}` of the item of a row."""
 
     id = serializers.IntegerField(read_only=True)
     display_name = serializers.CharField(read_only=True)
+
+
+class StoreRefSerializer(RefSerializer):
+    """`{"id", "display_name", "google_place_id"}` of the store of a trip."""
+
+    google_place_id = serializers.CharField(read_only=True)
 
 
 class TripPhotoSerializer(serializers.ModelSerializer):
@@ -46,7 +52,7 @@ class ItemPhotoSerializer(serializers.ModelSerializer):
 
 
 class PurchaseSerializer(serializers.ModelSerializer):
-    """A row of a finished trip, as an item's `last` purchase."""
+    """A purchase (checked row of a finished trip), as an item's `last` purchase."""
 
     date = serializers.DateField(source='trip.date', read_only=True)
     store = serializers.CharField(source='trip.store.display_name', read_only=True, allow_null=True)
@@ -88,8 +94,15 @@ class NamedSerializer(serializers.ModelSerializer):
 
 
 class StoreSerializer(NamedSerializer):
+    """`google_place_id` is written on create only (store linking, in the view); a rename keeps the link."""
+
     class Meta(NamedSerializer.Meta):
         model = Store
+        fields = ['id', 'name', 'display_name', 'google_place_id', 'created_at', 'updated_at']
+
+    def update(self, instance, validated_data):
+        validated_data.pop('google_place_id', None)
+        return super().update(instance, validated_data)
 
 
 class ItemSerializer(NamedSerializer):
@@ -119,7 +132,8 @@ class ItemDetailSerializer(ItemSerializer):
 
     def get_history(self, item):
         rows = (
-            item.rows.filter(trip__status=Trip.Status.DONE)
+            purchases()
+            .filter(item=item)
             .select_related('trip__store')
             .prefetch_related('photos')
             .order_by(*LATEST_FIRST)
@@ -143,8 +157,8 @@ class RowSerializer(serializers.ModelSerializer):
     class Meta:
         model = TripItem
         fields = [
-            'id', 'trip', 'item', 'item_name', 'unit', 'position', 'quantity', 'unit_price', 'discount', 'total',
-            'last', 'item_photo', 'photos', 'created_at', 'updated_at',
+            'id', 'trip', 'item', 'item_name', 'unit', 'position', 'quantity', 'unit_price', 'discount', 'checked',
+            'total', 'last', 'item_photo', 'photos', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'position', 'total', 'created_at', 'updated_at']
 
@@ -166,8 +180,8 @@ class RowSerializer(serializers.ModelSerializer):
         if row and ('trip' in data or 'item_name' in data):
             raise serializers.ValidationError('The item of a row cannot change: remove the row and add the other item.')
         trip = row.trip if row else data['trip']
-        current = {'unit_price': None, 'discount': 0} if row is None else {
-            'quantity': row.quantity, 'unit_price': row.unit_price, 'discount': row.discount,
+        current = {'unit_price': None, 'discount': 0, 'checked': False} if row is None else {
+            'quantity': row.quantity, 'unit_price': row.unit_price, 'discount': row.discount, 'checked': row.checked,
         }
         values = {**current, **data}
         quantity, unit_price, discount = values['quantity'], values['unit_price'], values['discount']
@@ -180,8 +194,8 @@ class RowSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Discount cannot be negative.')
         if unit_price is not None and discount > row_amount(quantity, unit_price):
             raise serializers.ValidationError('Discount cannot be more than the row amount.')
-        if trip.status == Trip.Status.DONE and unit_price is None:
-            raise serializers.ValidationError('Price is required in a finished trip.')
+        if values['checked'] and unit_price is None:
+            raise serializers.ValidationError('Enter a price to check this item.')
 
         if row is None:
             item, _ = find_or_create(Item, self.context['request'].user, data.pop('item_name'))
@@ -199,21 +213,24 @@ class RowSerializer(serializers.ModelSerializer):
 
 class TripSerializer(serializers.ModelSerializer):
     """
-    A trip (list item). Written with `date`, `note`, `tax`, `discount` and `store_name` (finds or creates the store;
-    empty = no store). Reads a trip of trips_of() (row_count, subtotal and grand_total annotated).
+    A trip (list item). Written with `date`, `note`, `tax`, `discount`, and `store_name` + `google_place_id?` (store
+    linking: find_or_create_store; an empty `store_name` without a place = no store). Reads a trip of trips_of()
+    (row_count, subtotal and grand_total annotated).
     """
 
-    store = RefSerializer(read_only=True)
+    store = StoreRefSerializer(read_only=True)
     store_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=200)
+    google_place_id = serializers.CharField(write_only=True, required=False, allow_blank=True)
     row_count = serializers.IntegerField(read_only=True)
+    checked_count = serializers.IntegerField(read_only=True)
     subtotal = serializers.DecimalField(max_digits=None, decimal_places=2, read_only=True)
     grand_total = serializers.DecimalField(max_digits=None, decimal_places=2, read_only=True)
 
     class Meta:
         model = Trip
         fields = [
-            'id', 'status', 'date', 'store', 'store_name', 'note', 'tax', 'discount', 'started_at', 'finished_at',
-            'row_count', 'subtotal', 'grand_total', 'created_at', 'updated_at',
+            'id', 'status', 'date', 'store', 'store_name', 'google_place_id', 'note', 'tax', 'discount', 'started_at',
+            'finished_at', 'row_count', 'checked_count', 'subtotal', 'grand_total', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'status', 'started_at', 'finished_at', 'created_at', 'updated_at']
 
@@ -225,9 +242,12 @@ class TripSerializer(serializers.ModelSerializer):
         return data
 
     def save(self, **kwargs):
-        if 'store_name' in self.validated_data:
-            store_name = self.validated_data.pop('store_name')
-            kwargs['store'] = find_or_create(Store, self.context['request'].user, store_name)[0] if store_name else None
+        store_name = self.validated_data.pop('store_name', None)
+        google_place_id = self.validated_data.pop('google_place_id', '')
+        if store_name or google_place_id:
+            kwargs['store'] = find_or_create_store(self.context['request'].user, store_name or '', google_place_id)[0]
+        elif store_name == '':
+            kwargs['store'] = None
         return super().save(**kwargs)
 
 
@@ -259,3 +279,17 @@ class TripCopySerializer(serializers.Serializer):
 
 class RowReorderSerializer(serializers.Serializer):
     row_ids = serializers.ListField(child=serializers.IntegerField())
+
+
+class PlaceSearchSerializer(serializers.Serializer):
+    """Query of `GET places/`: the arguments of places.search_places."""
+
+    q = serializers.CharField(required=False, allow_blank=True)
+    session = serializers.CharField(required=False, allow_blank=True)
+    lat = serializers.FloatField(required=False, min_value=-90, max_value=90)
+    lng = serializers.FloatField(required=False, min_value=-180, max_value=180)
+
+    def validate(self, data):
+        if ('lat' in data) != ('lng' in data):
+            raise serializers.ValidationError('Send both lat and lng, or neither.')
+        return data

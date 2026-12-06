@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     ItemPhotoViewSet,
     ItemViewSet,
+    PlaceViewSet,
     StoreViewSet,
     TripItemPhotoViewSet,
     TripItemViewSet,
@@ -18,6 +19,7 @@ router.register(r'units', UnitViewSet, basename='unit')
 router.register(r'items', ItemViewSet, basename='item')
 router.register(r'item-photos', ItemPhotoViewSet, basename='item-photo')
 router.register(r'stores', StoreViewSet, basename='store')
+router.register(r'places', PlaceViewSet, basename='place')
 router.register(r'trips', TripViewSet, basename='trip')
 router.register(r'trip-photos', TripPhotoViewSet, basename='trip-photo')
 router.register(r'trip-items', TripItemViewSet, basename='trip-item')

@@ -1,10 +1,13 @@
 import io
+import json
 import re
+from unittest.mock import MagicMock, patch
 
+import requests
 from django.contrib.auth.models import User
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from PIL import Image
@@ -12,6 +15,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Token
 from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, UnitCode
+from .places import google_session
 
 API = '/api/grocery/'
 
@@ -68,10 +72,10 @@ class GroceryTestCase(TestCase):
         return res.data
 
     def done_trip(self, date, rows, store_name=''):
-        """A finished trip with priced rows: (item_name, quantity, unit, unit_price)."""
+        """A finished trip with checked rows: (item_name, quantity, unit, unit_price)."""
         trip_id = self.make_trip(date, store_name=store_name)['id']
         for item_name, quantity, unit, unit_price in rows:
-            self.row(trip_id, item_name, quantity, unit, unit_price=unit_price)
+            self.row(trip_id, item_name, quantity, unit, unit_price=unit_price, checked=True)
         self.assertEqual(self.post(f'trips/{trip_id}/start/').status_code, 200)
         res = self.post(f'trips/{trip_id}/finish/')
         self.assertEqual(res.status_code, 200, res.data)
@@ -148,7 +152,7 @@ class ItemAndStoreTests(GroceryTestCase):
 
         # A trip's store_name finds the same store; empty = no store
         trip = self.make_trip(store_name='superindo  KEMANG')
-        self.assertEqual(trip['store'], {'id': store_id, 'display_name': 'Superindo Kemang'})
+        self.assertEqual(trip['store'], {'id': store_id, 'display_name': 'Superindo Kemang', 'google_place_id': ''})
         second = self.make_trip(store_name='Superindo Kemang')
         self.assertEqual(self.make_trip(store_name='')['store'], None)
         res = self.patch(f"trips/{trip['id']}/", {'store_name': 'Hero'})
@@ -165,6 +169,186 @@ class ItemAndStoreTests(GroceryTestCase):
         self.assertEqual((res.status_code, res.data['detail']), (400, 'Superindo Kemang is used in 1 trip.'))
         self.delete(f"trips/{second['id']}/")
         self.assertEqual(self.delete(f'stores/{store_id}/').status_code, 204)
+
+
+class StoreLinkingTests(GroceryTestCase):
+    """A store linked to a Google Maps place (trip `store_name` + `google_place_id`, `POST stores/`)."""
+
+    def test_new_store_with_a_place(self):
+        trip = self.make_trip(store_name=' Superindo  Kemang ', google_place_id='P1')
+        store = Store.objects.get()
+        self.assertEqual(trip['store'], {'id': store.id, 'display_name': 'Superindo Kemang', 'google_place_id': 'P1'})
+        self.assertEqual(store.google_place_id, 'P1')
+
+    def test_a_linked_store_is_found_by_its_place_and_keeps_its_name(self):
+        store_id = self.make_trip(store_name='Superindo Kemang', google_place_id='P1')['store']['id']
+        trip = self.make_trip('2026-12-02', store_name='Superindo', google_place_id='P1')
+        self.assertEqual(trip['store'], {'id': store_id, 'display_name': 'Superindo Kemang', 'google_place_id': 'P1'})
+        self.assertEqual(Store.objects.count(), 1)
+
+    def test_the_store_found_by_name_gets_the_place(self):
+        store_id = self.post('stores/', {'display_name': 'Hero'}).data['id']
+        trip = self.make_trip(store_name='hero', google_place_id='P2')
+        self.assertEqual(trip['store'], {'id': store_id, 'display_name': 'Hero', 'google_place_id': 'P2'})
+
+        # Its name with another place is refused; without a place the name finds it as before
+        res = self.post('trips/', {'date': '2026-12-02', 'store_name': 'HERO', 'google_place_id': 'P3'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, '"Hero" is already another place: change the name.'))
+        self.assertEqual(self.make_trip('2026-12-03', store_name='hero')['store']['google_place_id'], 'P2')
+        self.assertEqual((Store.objects.count(), Trip.objects.count()), (1, 2))
+
+    def test_a_place_needs_a_store_name(self):
+        for data in ({'google_place_id': 'P1'}, {'store_name': ' ', 'google_place_id': 'P1'}):
+            res = self.post('trips/', {'date': '2026-12-01', **data})
+            self.assertEqual((res.status_code, res.data['detail']), (400, 'A store name is required with a Google Maps place.'))
+        trip_id = self.make_trip(store_name='Hero')['id']
+        res = self.patch(f'trips/{trip_id}/', {'google_place_id': 'P1'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'A store name is required with a Google Maps place.'))
+        self.assertEqual((Trip.objects.count(), Store.objects.get().google_place_id), (1, ''))
+
+    def test_patch_trip_with_a_place(self):
+        trip_id = self.make_trip(store_name='Hero')['id']
+        res = self.patch(f'trips/{trip_id}/', {'store_name': 'Lotte Mart', 'google_place_id': 'P4'})
+        store = res.data['store']
+        self.assertEqual((store['display_name'], store['google_place_id']), ('Lotte Mart', 'P4'))
+        # Other fields (and an empty place id alone) leave the store; an empty store_name removes it
+        self.assertEqual(self.patch(f'trips/{trip_id}/', {'note': 'x', 'google_place_id': ''}).data['store'], store)
+        self.assertEqual(self.patch(f'trips/{trip_id}/', {'store_name': ''}).data['store'], None)
+
+    def test_post_stores_with_a_place(self):
+        res = self.post('stores/', {'display_name': 'Superindo Kemang', 'google_place_id': 'P1'})
+        self.assertEqual((res.status_code, res.data['google_place_id']), (201, 'P1'))
+        self.assertEqual(set(res.data), {'id', 'name', 'display_name', 'google_place_id', 'created_at', 'updated_at'})
+        store_id = res.data['id']
+        res = self.post('stores/', {'display_name': 'Superindo', 'google_place_id': 'P1'})
+        self.assertEqual((res.status_code, res.data['id'], res.data['display_name']), (200, store_id, 'Superindo Kemang'))
+
+        hero = self.post('stores/', {'display_name': 'Hero'}).data
+        self.assertEqual(hero['google_place_id'], '')
+        res = self.post('stores/', {'display_name': 'hero', 'google_place_id': 'P2'})
+        self.assertEqual((res.status_code, res.data['id'], res.data['google_place_id']), (200, hero['id'], 'P2'))
+        res = self.post('stores/', {'display_name': 'Hero', 'google_place_id': 'P3'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, '"Hero" is already another place: change the name.'))
+
+        # A rename keeps the link, which PATCH does not change
+        res = self.patch(f'stores/{store_id}/', {'display_name': 'Superindo Raya', 'google_place_id': 'P9'})
+        self.assertEqual((res.status_code, res.data['display_name'], res.data['google_place_id']), (200, 'Superindo Raya', 'P1'))
+
+    def test_a_place_is_linked_once_per_user(self):
+        mine = self.post('stores/', {'display_name': 'Hero', 'google_place_id': 'P1'}).data
+        theirs = self.post('stores/', {'display_name': 'Hero', 'google_place_id': 'P1'}, client=token_client('other@example.com'))
+        self.assertEqual(theirs.status_code, 201)
+        self.assertNotEqual(theirs.data['id'], mine['id'])
+
+        # The database refuses a second store of the user on the same place; unlinked stores are not limited
+        user = self.client.user
+        Store.objects.bulk_create([Store(user=user, name='lotte', display_name='Lotte'), Store(user=user, name='alfa', display_name='Alfa')])
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Store.objects.create(user=user, display_name='Hero Kemang', google_place_id='P1')
+
+
+def google_response(status_code=200, body=None, text=None) -> requests.Response:
+    """A real requests Response from Google with this status and JSON body (or raw text)."""
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = (json.dumps(body or {}) if text is None else text).encode()
+    return response
+
+
+class PlaceSearchTests(GroceryTestCase):
+    """`GET places/`, with Google's HTTP call mocked: tests never reach the network."""
+
+    def search(self, query, response=google_response(body={'suggestions': []})):
+        """GET places/ with this query; returns (API response, the mocked Google `post`)."""
+        session = MagicMock()
+        session.post.return_value = response
+        with patch('grocery.places.google_session', return_value=session):
+            res = self.client.get(API + 'places/', query)
+        return res, session.post
+
+    def test_request_body(self):
+        res, post = self.search({'q': 'superindo', 'session': 'tok-1'})
+        self.assertEqual((res.status_code, res.data), (200, []))
+        post.assert_called_once_with(
+            'https://places.googleapis.com/v1/places:autocomplete',
+            json={
+                'input': 'superindo',
+                'includedPrimaryTypes': ['grocery_store', 'supermarket', 'convenience_store', 'market', 'hypermarket'],
+                'includedRegionCodes': ['id'],
+                'sessionToken': 'tok-1',
+            },
+            timeout=10,
+        )
+        # No session token without a session
+        _, post = self.search({'q': 'superindo'})
+        self.assertNotIn('sessionToken', post.call_args.kwargs['json'])
+
+    def test_location_adds_bias_and_origin(self):
+        _, post = self.search({'q': 'hero', 'session': 'tok-1', 'lat': '-6.26', 'lng': '106.81'})
+        body = post.call_args.kwargs['json']
+        point = {'latitude': -6.26, 'longitude': 106.81}
+        self.assertEqual(body['locationBias'], {'circle': {'center': point, 'radius': 10000.0}})
+        self.assertEqual(body['origin'], point)
+
+    def test_suggestions_are_mapped_to_places(self):
+        body = {'suggestions': [
+            {'placePrediction': {
+                'placeId': 'P1', 'distanceMeters': 850, 'text': {'text': 'Superindo Kemang, Jakarta'},
+                'structuredFormat': {'mainText': {'text': 'Superindo Kemang'}, 'secondaryText': {'text': 'Jakarta'}},
+            }},
+            {'queryPrediction': {'text': {'text': 'superindo near me'}}},
+            {'placePrediction': {'placeId': 'P2', 'structuredFormat': {'mainText': {'text': 'Pasar Santa'}}}},
+        ]}
+        res, _ = self.search({'q': 'super', 'lat': '-6.26', 'lng': '106.81'}, google_response(body=body))
+        self.assertEqual(res.data, [
+            {'place_id': 'P1', 'name': 'Superindo Kemang', 'address': 'Jakarta', 'distance_meters': 850},
+            {'place_id': 'P2', 'name': 'Pasar Santa', 'address': '', 'distance_meters': None},
+        ])
+        self.assertFalse(Store.objects.exists())  # nothing is stored
+
+    def test_blank_q_does_not_call_google(self):
+        for query in ({}, {'q': ''}, {'q': '   ', 'session': 'tok-1'}):
+            res, post = self.search(query)
+            self.assertEqual((res.status_code, res.data), (200, []), query)
+            post.assert_not_called()
+
+    def test_google_error_is_a_400_with_its_reason(self):
+        error = {'error': {'code': 403, 'message': 'Places API (New) has not been used in project 123.', 'status': 'PERMISSION_DENIED'}}
+        res, _ = self.search({'q': 'hero'}, google_response(403, error))
+        self.assertEqual(
+            (res.status_code, res.data['detail']), (400, 'Google Maps search failed: Places API (New) has not been used in project 123.')
+        )
+        res, _ = self.search({'q': 'hero'}, google_response(502, text='<html>Bad Gateway</html>'))
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Google Maps search failed: HTTP 502'))
+
+    def test_no_answer_from_google_is_a_400(self):
+        session = MagicMock()
+        session.post.side_effect = requests.Timeout()
+        with patch('grocery.places.google_session', return_value=session):
+            res = self.client.get(API + 'places/', {'q': 'hero'})
+        self.assertEqual(
+            (res.status_code, res.data['detail']), (400, 'Google Maps search failed: no answer from Google, try again.')
+        )
+
+    def test_bad_location_is_refused(self):
+        for query, field in (({'lat': 'abc', 'lng': '106.8'}, 'lat'), ({'lat': '-6.2', 'lng': '181'}, 'lng')):
+            res, post = self.search({'q': 'hero', **query})
+            self.assertEqual(res.status_code, 400, query)
+            self.assertIn(field, res.data)
+            post.assert_not_called()
+        res, _ = self.search({'q': 'hero', 'lat': '-6.2'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'Send both lat and lng, or neither.'))
+
+    def test_the_google_session_uses_adc_and_is_created_once(self):
+        google_session.cache_clear()
+        self.addCleanup(google_session.cache_clear)
+        with (
+            patch('google.auth.default', return_value=('credentials', 'quota-project')) as default,
+            patch('grocery.places.AuthorizedSession') as session_class,
+        ):
+            self.assertIs(google_session(), google_session())
+        default.assert_called_once_with(scopes=['https://www.googleapis.com/auth/cloud-platform'])
+        session_class.assert_called_once_with('credentials')
 
 
 class RowTests(GroceryTestCase):
@@ -224,13 +408,21 @@ class RowTests(GroceryTestCase):
         TripItem.objects.filter(position=2).update(position=7)
         self.assertEqual(self.row(self.trip_id, 'D')['position'], 8)
 
-    def test_finished_trip_requires_a_price(self):
+    def test_a_checked_row_requires_a_price(self):
+        self.assert_refused(self.add_row(self.trip_id, 'Milk', checked=True), 'Enter a price to check this item.')
+        milk = self.row(self.trip_id, 'Milk')
+        self.assertFalse(milk['checked'])
+        path = f"trip-items/{milk['id']}/"
+        self.assert_refused(self.patch(path, {'checked': True}), 'Enter a price to check this item.')
+        res = self.patch(path, {'unit_price': '15000', 'checked': True})
+        self.assertEqual((res.status_code, res.data['checked']), (200, True))
+        self.assert_refused(self.patch(path, {'unit_price': None}), 'Enter a price to check this item.')
+        self.assertEqual(self.patch(path, {'quantity': '2'}).data['total'], '30000.00')
+        # Unchecking keeps the price; a finished trip may hold unchecked and unpriced rows
+        res = self.patch(path, {'checked': False})
+        self.assertEqual((res.data['checked'], res.data['unit_price']), (False, '15000.00'))
         trip_id = self.done_trip('2026-11-01', [('Telur', '1', 'kg', '30000')])
-        self.assert_refused(self.add_row(trip_id, 'Milk'), 'Price is required in a finished trip.')
-        self.assertEqual(self.add_row(trip_id, 'Milk', unit_price='15000').status_code, 201)
-        row_id = TripItem.objects.get(trip_id=trip_id, item__name='telur').id
-        self.assert_refused(self.patch(f'trip-items/{row_id}/', {'unit_price': None}), 'Price is required in a finished trip.')
-        self.assertEqual(self.patch(f'trip-items/{row_id}/', {'quantity': '2'}).data['total'], '60000.00')
+        self.assertEqual(self.add_row(trip_id, 'Bread').status_code, 201)
 
     def test_delete_row(self):
         row = self.row(self.trip_id, 'Telur')
@@ -245,26 +437,33 @@ class TripTests(GroceryTestCase):
             {k: v for k, v in trip.items() if k not in ('id', 'store', 'created_at', 'updated_at')},
             {
                 'status': 'planned', 'date': '2026-12-01', 'note': 'weekly', 'tax': '0.00', 'discount': '0.00',
-                'started_at': None, 'finished_at': None, 'row_count': 0, 'subtotal': '0.00', 'grand_total': '0.00',
+                'started_at': None, 'finished_at': None, 'row_count': 0, 'checked_count': 0, 'subtotal': '0.00',
+                'grand_total': '0.00',
                 'estimated_total': '0.00', 'estimated_rows': 0, 'rows': [], 'photos': [],
             },
         )
         trip_id = trip['id']
-        self.row(trip_id, 'Telur', '1.5', 'kg', unit_price='32000')
-        self.row(trip_id, 'Milk', '2', unit_price='15000', discount='1000')
+        # Only checked rows count in the subtotal
+        self.row(trip_id, 'Telur', '1.5', 'kg', unit_price='32000', checked=True)
+        self.row(trip_id, 'Milk', '2', unit_price='15000', discount='1000', checked=True)
+        self.row(trip_id, 'Rice', '1', unit_price='99000')
         self.row(trip_id, 'Bread')
         res = self.patch(f'trips/{trip_id}/', {'tax': '1100', 'discount': 500.5})
         self.assertEqual(res.status_code, 200)
         self.assertEqual(
-            (res.data['row_count'], res.data['subtotal'], res.data['tax'], res.data['discount'], res.data['grand_total']),
-            (3, '77000.00', '1100.00', '500.50', '77599.50'),
+            (res.data['row_count'], res.data['checked_count'], res.data['subtotal'], res.data['tax'],
+             res.data['discount'], res.data['grand_total']),
+            (4, 2, '77000.00', '1100.00', '500.50', '77599.50'),
         )
         # The grand total may go negative
         res = self.patch(f'trips/{trip_id}/', {'discount': '100000'})
         self.assertEqual(res.data['grand_total'], '-21900.00')
         listed = self.get('trips/').data[0]
         self.assertNotIn('rows', listed)
-        self.assertEqual((listed['row_count'], listed['subtotal'], listed['grand_total']), (3, '77000.00', '-21900.00'))
+        self.assertEqual(
+            (listed['row_count'], listed['checked_count'], listed['subtotal'], listed['grand_total']),
+            (4, 2, '77000.00', '-21900.00'),
+        )
 
         res = self.patch(f'trips/{trip_id}/', {'tax': '-1'})
         self.assertEqual((res.status_code, res.data['detail']), (400, 'Tax cannot be negative.'))
@@ -289,25 +488,25 @@ class TripTests(GroceryTestCase):
         self.assertIsNotNone(res.data['started_at'])
         res = self.post(f'trips/{trip_id}/start/')
         self.assertEqual((res.status_code, res.data['detail']), (400, 'Only a planned trip can start.'))
-        res = self.post(f'trips/{trip_id}/finish/')
-        self.assertEqual((res.status_code, res.data['detail']), (400, 'Add at least one item before finishing.'))
 
-        milk = self.row(trip_id, 'Milk')
-        eggs = self.row(trip_id, 'Eggs')
-        self.row(trip_id, 'Bread', unit_price='12000')
-        self.post(f'trips/{trip_id}/reorder/', {'row_ids': [eggs['id'], milk['id']]})
-        res = self.post(f'trips/{trip_id}/finish/')
-        self.assertEqual((res.status_code, res.data['detail']), (400, 'Enter a price or remove: Eggs, Milk.'))
-        self.delete(f"trip-items/{milk['id']}/")
-        self.patch(f"trip-items/{eggs['id']}/", {'unit_price': '2500'})
+        # Finishing checks nothing: unchecked (also unpriced) rows stay as not bought
+        self.row(trip_id, 'Milk')
+        self.row(trip_id, 'Eggs', unit_price='2500')
+        self.row(trip_id, 'Bread', unit_price='12000', checked=True)
         res = self.post(f'trips/{trip_id}/finish/')
         self.assertEqual((res.status_code, res.data['status']), (200, 'done'))
         self.assertIsNotNone(res.data['finished_at'])
+        self.assertEqual((res.data['row_count'], res.data['checked_count'], res.data['subtotal']), (3, 1, '12000.00'))
         self.assertEqual(self.post(f'trips/{trip_id}/finish/').data['detail'], 'Only a running trip can finish.')
 
         # A done trip stays editable
         res = self.patch(f'trips/{trip_id}/', {'note': 'fixed', 'tax': '500'})
-        self.assertEqual((res.status_code, res.data['note'], res.data['grand_total']), (200, 'fixed', '15000.00'))
+        self.assertEqual((res.status_code, res.data['note'], res.data['grand_total']), (200, 'fixed', '12500.00'))
+
+        # An empty run finishes too
+        empty = self.make_trip()['id']
+        self.post(f'trips/{empty}/start/')
+        self.assertEqual(self.post(f'trips/{empty}/finish/').status_code, 200)
 
     def test_copy(self):
         trip_id = self.done_trip('2026-11-01', [('Telur', '1.5', 'kg', '30000'), ('Milk', '2', 'L', '15000')], 'Hero')
@@ -327,8 +526,9 @@ class TripTests(GroceryTestCase):
         )
         self.assertEqual(
             [(r['item']['display_name'], r['unit'], r['quantity'], r['position'], r['unit_price'], r['discount'],
-              r['total'], r['photos']) for r in copy['rows']],
-            [('Telur', 'kg', '1.500', 0, None, '0.00', None, []), ('Milk', 'L', '2.000', 1, None, '0.00', None, [])],
+              r['checked'], r['total'], r['photos']) for r in copy['rows']],
+            [('Telur', 'kg', '1.500', 0, None, '0.00', False, None, []),
+             ('Milk', 'L', '2.000', 1, None, '0.00', False, None, [])],
         )
         self.assertEqual(self.post(f'trips/{trip_id}/copy/', {}).status_code, 400)
 
@@ -363,7 +563,10 @@ class LastPurchaseTests(GroceryTestCase):
         self.second = self.done_trip('2026-11-15', [('Telur', '2', 'kg', '32000'), ('Milk', '1000', 'ml', '15')], 'Hero')
         # Prices of unfinished trips are not purchases
         self.planned = self.make_trip('2026-11-20')['id']
-        self.row(self.planned, 'Telur', '1', 'kg', unit_price='99999')
+        self.row(self.planned, 'Telur', '1', 'kg', unit_price='99999', checked=True)
+        # Neither are unchecked rows of a finished trip (not bought)
+        self.not_bought = self.done_trip('2026-11-25', [])
+        self.row(self.not_bought, 'Telur', '1', 'kg', unit_price='88888')
 
     def test_item_last_is_its_latest_finished_purchase(self):
         telur = next(i for i in self.get('items/').data if i['display_name'] == 'Telur')
@@ -556,7 +759,10 @@ class OwnershipTests(GroceryTestCase):
 
     def test_anonymous_requests_are_refused(self):
         anonymous = APIClient()
-        for path in ('units/', 'items/', 'stores/', 'trips/', f'trips/{self.trip_id}/', f'trip-photos/{self.trip_photo}/file/'):
+        for path in (
+            'units/', 'items/', 'stores/', 'places/?q=hero', 'trips/', f'trips/{self.trip_id}/',
+            f'trip-photos/{self.trip_photo}/file/',
+        ):
             self.assertEqual(anonymous.get(API + path).status_code, 401, path)
 
     def test_another_users_data_is_invisible(self):

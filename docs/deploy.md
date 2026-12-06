@@ -152,6 +152,24 @@ gcloud storage buckets add-iam-policy-binding gs://<bucket> --member=serviceAcco
 On a service deployed before this step, add `GS_BUCKET_NAME` and `GS_LOCATION` to `cloudrun.env.yaml` and apply it
 with the env var update command under "Later deploys".
 
+## 7c. Google Maps store search (Places API)
+`GET /api/grocery/places/` calls Places API (New) Autocomplete with the service account (ADC, no API key). The project
+needs billing linked and the API enabled:
+
+```bash
+gcloud services enable places.googleapis.com
+```
+
+Only if searches fail with a serviceusage permission error, let the service account use the project's APIs:
+
+```bash
+gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUN_SA \
+  --role=roles/serviceusage.serviceUsageConsumer
+```
+
+Recommended: a budget alert and a daily quota cap on Autocomplete requests (10,000 free calls a month, pricing since
+March 2025, far above one user's use). Locally the owner's ADC bills its quota project (`scripts/gcloud-setup.sh`).
+
 ## 8. First deploy
 ```bash
 gcloud run deploy $SERVICE --image $IMAGE --region $REGION \

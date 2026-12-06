@@ -25,7 +25,7 @@ echo "Pick your PERSONAL Google account in both browser sign-ins."
 gcloud auth login
 gcloud config set project "$PROJECT_ID"
 
-# 2. ADC for the backend (Cloud Storage, later the Places API). The quota project is the project billed for API calls
+# 2. ADC for the backend (Cloud Storage, the Places API). The quota project is the project billed for API calls
 #    made with your user credentials.
 gcloud auth application-default login
 gcloud auth application-default set-quota-project "$PROJECT_ID"

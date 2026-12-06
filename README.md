@@ -15,7 +15,7 @@ contributor/agent guidelines: [CLAUDE.md](CLAUDE.md). Deploy runbook: [docs/depl
 
 **Grocery** (per user)
 - Grocery trips from plan to receipt: plan (date, store, items with quantity and unit), run in the store (actual prices, add or remove items), finish (tax, discount, grand total), copy into a new plan.
-- Master items and stores found by typed name, each item's last purchase, history and an estimated trip total; photos of receipts, rows and items (stored privately in Cloud Storage, served through the API).
+- Master items and stores found by typed name, stores optionally linked to a Google Maps place (store search through the API, only the place id is stored), each item's last purchase, history and an estimated trip total; photos of receipts, rows and items (stored privately in Cloud Storage, served through the API).
 
 **Todo** (shared by every logged-in user)
 - Projects -> tasks -> subtasks (up to 10 levels), tags, deadlines, priorities, markdown descriptions, comments (by the user or by AI agents).
@@ -131,19 +131,23 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 
 **Item** object (master item): `{"id": int, "name": "telur ayam", "display_name": "Telur Ayam", "last": Last | null, "photo": str | null, "created_at": str, "updated_at": str}`. `name` = `display_name` trimmed, inner spaces collapsed, lowercased (unique per user). `photo` = `file` path of its newest reference photo.
 
-**Store** object: `{"id": int, "name": "superindo kemang", "display_name": "Superindo Kemang", "created_at": str, "updated_at": str}`.
+**Store** object: `{"id": int, "name": "superindo kemang", "display_name": "Superindo Kemang", "google_place_id": str ("" = not linked to a Google Maps place), "created_at": str, "updated_at": str}`.
 
-**Last** (the item's latest purchase, from finished trips only): `{"trip": int, "date": "YYYY-MM-DD", "store": str | null (display name), "quantity": "1.500", "unit": "kg", "unit_price": "32000.00", "discount": "0.00", "total": "48000.00"}`.
+**Place** (a Google Maps search result, never stored by the server except its id): `{"place_id": str, "name": str, "address": str, "distance_meters": int | null}`. `distance_meters` only when `lat`/`lng` were sent.
+
+**Store linking** (trip `store_name` + `google_place_id`, or `POST stores/` `display_name` + `google_place_id`): a store of the user already linked to that place is used as is (its name unchanged); otherwise the store found by name gets the place id (400 `"<Name>" is already another place: change the name.` when it is linked to a different place), or a new store is created with both. `google_place_id` needs a name (400 `"A store name is required with a Google Maps place."`).
+
+**Last** (the item's latest purchase: purchases = checked rows of finished trips): `{"trip": int, "date": "YYYY-MM-DD", "store": str | null (display name), "quantity": "1.500", "unit": "kg", "unit_price": "32000.00", "discount": "0.00", "total": "48000.00"}`.
 
 **Photo** objects: trip photo `{"id": int, "kind": "receipt" | "other", "file": "grocery/trip-photos/{id}/file/", "created_at": str}`; row photo `{"id": int, "file": "grocery/trip-item-photos/{id}/file/", "created_at": str}`; item photo `{"id": int, "file": "grocery/item-photos/{id}/file/", "created_at": str}`.
 
-**Row** object (an item in a trip): `{"id": int, "trip": int, "item": {"id": int, "display_name": str}, "unit": "kg", "position": int, "quantity": "1.500", "unit_price": "32000.00" | null, "discount": "0.00", "total": "48000.00" | null, "last": Last | null, "item_photo": str | null, "photos": [row photo], "created_at": str, "updated_at": str}`. `total` = quantity x unit price (rounded half up to 2 decimals) - discount, null while there is no price. `last` excludes this trip. `item_photo` = the item's newest reference photo path.
+**Row** object (an item in a trip): `{"id": int, "trip": int, "item": {"id": int, "display_name": str}, "unit": "kg", "position": int, "quantity": "1.500", "unit_price": "32000.00" | null, "discount": "0.00", "checked": bool, "total": "48000.00" | null, "last": Last | null, "item_photo": str | null, "photos": [row photo], "created_at": str, "updated_at": str}`. `total` = quantity x unit price (rounded half up to 2 decimals) - discount, null while there is no price. `checked` = in the cart (bought); a checked row needs a price. `last` excludes this trip. `item_photo` = the item's newest reference photo path.
 
-**Trip** object (one plan, run and finished trip are the same object): `{"id": int, "status": "planned" | "running" | "done", "date": "YYYY-MM-DD", "store": {"id": int, "display_name": str} | null, "note": str, "tax": "0.00", "discount": "0.00", "started_at": str | null, "finished_at": str | null, "row_count": int, "subtotal": "0.00", "grand_total": "0.00", "created_at": str, "updated_at": str}`. `subtotal` = sum of row totals (priced rows), `grand_total` = subtotal + tax - discount.
+**Trip** object (one plan, run and finished trip are the same object): `{"id": int, "status": "planned" | "running" | "done", "date": "YYYY-MM-DD", "store": {"id": int, "display_name": str, "google_place_id": str} | null, "note": str, "tax": "0.00", "discount": "0.00", "started_at": str | null, "finished_at": str | null, "row_count": int, "checked_count": int, "subtotal": "0.00", "grand_total": "0.00", "created_at": str, "updated_at": str}`. `subtotal` = sum of the checked rows' totals (`checked_count` = how many), `grand_total` = subtotal + tax - discount.
 
 **Trip detail** = Trip + `{"estimated_total": "125000.00", "estimated_rows": int, "rows": [Row], "photos": [trip photo]}`. `estimated_total` = sum over rows whose `last` has the same unit of last unit price x quantity; `estimated_rows` = how many rows that covers.
 
-**Item detail** = Item + `{"photos": [item photo] (newest first), "history": [History] (newest first)}`; History = `{"trip": int, "date": str, "store": str | null, "quantity": str, "unit": str, "unit_price": str, "discount": str, "total": str, "photos": [row photo]}` for every row of the item in a finished trip.
+**Item detail** = Item + `{"photos": [item photo] (newest first), "history": [History] (newest first)}`; History = `{"trip": int, "date": str, "store": str | null, "quantity": str, "unit": str, "unit_price": str, "discount": str, "total": str, "photos": [row photo]}` for every purchase of the item (checked row of a finished trip).
 
 | Method, path | Request | Response |
 | :--- | :--- | :--- |
@@ -156,29 +160,30 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 | `DELETE item-photos/{id}/` | | 204 (soft delete: hidden from the API, file kept) |
 | `GET item-photos/{id}/file/` | | 200 bytes |
 | `GET stores/?q=` | | 200 `[Store]` by name |
-| `POST stores/` | `{"display_name": str}` | 201 Store (the existing one, 200, when the name exists) |
+| `POST stores/` | `{"display_name": str, "google_place_id"?: str}` | 201 Store (the existing one, 200, when found; see store linking) |
+| `GET places/?q=&session=[&lat=&lng=]` | `q` text typed so far; `session` one token per picker opening (URL-safe, at most 36 characters); `lat`/`lng` optional (nearby first) | 200 `[Place]` (Google's suggestions, Indonesia, grocery-type places; empty `q` = `[]`); 400 `{"detail": "Google Maps search failed: <reason>"}` when Google refuses (4xx so the app shows the reason) |
 | `PATCH stores/{id}/` | `{"display_name": str}` | 200 Store; 400 when another store has that name |
 | `DELETE stores/{id}/` | | 204; 400 while trips use it |
 | `GET trips/?status=` | `status` optional | 200 `[Trip]`, newest date first |
-| `POST trips/` | `{"date": str, "store_name"?: str, "note"?: str}` | 201 Trip detail (planned). `store_name` finds or creates the store; empty = no store |
+| `POST trips/` | `{"date": str, "store_name"?: str, "google_place_id"?: str, "note"?: str}` | 201 Trip detail (planned). `store_name` finds or creates the store (see store linking); empty = no store |
 | `GET trips/{id}/` | | 200 Trip detail |
-| `PATCH trips/{id}/` | any of `{"date", "store_name", "note", "tax", "discount"}` | 200 Trip detail |
+| `PATCH trips/{id}/` | any of `{"date", "store_name", "google_place_id", "note", "tax", "discount"}` | 200 Trip detail (`store_name` `""` = no store) |
 | `DELETE trips/{id}/` | | 204 (rows and photos go with it) |
 | `POST trips/{id}/start/` | | 200 Trip detail (running); 400 unless planned |
-| `POST trips/{id}/finish/` | | 200 Trip detail (done); 400 unless running, without rows, or while a row has no price (`"Enter a price or remove: Eggs, Milk."`) |
-| `POST trips/{id}/copy/` | `{"date": str}` | 201 Trip detail: new planned trip, same store and note, same items, units, quantities and order; no prices, discounts or photos |
+| `POST trips/{id}/finish/` | | 200 Trip detail (done); 400 unless running. Nothing else is checked: unchecked rows stay as not bought |
+| `POST trips/{id}/copy/` | `{"date": str}` | 201 Trip detail: new planned trip, same store and note, same items, units, quantities and order; no prices, discounts, checks or photos |
 | `POST trips/{id}/reorder/` | `{"row_ids": [int, ...]}` | 200 `{"success": true}`; listed rows get positions in that order; 400 when an id is not a row of this trip |
 | `POST trips/{id}/photos/` | multipart `file`, `kind`? (`receipt` default) | 201 trip photo |
 | `DELETE trip-photos/{id}/` | | 204 |
 | `GET trip-photos/{id}/file/` | | 200 bytes |
-| `POST trip-items/` | `{"trip": int, "item_name": str, "quantity": str \| number, "unit": "kg", "unit_price"?: str \| number \| null, "discount"?: str \| number}` | 201 Row. `item_name` finds or creates the master item; 400 when the trip already has it |
-| `PATCH trip-items/{id}/` | any of `{"quantity", "unit", "unit_price", "discount"}` | 200 Row (the item cannot change) |
+| `POST trip-items/` | `{"trip": int, "item_name": str, "quantity": str \| number, "unit": "kg", "unit_price"?: str \| number \| null, "discount"?: str \| number, "checked"?: bool}` | 201 Row. `item_name` finds or creates the master item; 400 when the trip already has it |
+| `PATCH trip-items/{id}/` | any of `{"quantity", "unit", "unit_price", "discount", "checked"}` | 200 Row (the item cannot change) |
 | `DELETE trip-items/{id}/` | | 204 (its photos go with it) |
 | `POST trip-items/{id}/photos/` | multipart `file` | 201 row photo |
 | `DELETE trip-item-photos/{id}/` | | 204 |
 | `GET trip-item-photos/{id}/file/` | | 200 bytes |
 
-Business-rule messages: `"Quantity must be more than 0."`, `"Price cannot be negative."`, `"Discount cannot be negative."`, `"Discount cannot be more than the row amount."`, `"Price is required in a finished trip."`, `"<Item> is already in this trip."`, `"Only a planned trip can start."`, `"Only a running trip can finish."`, `"Add at least one item before finishing."`, `"Enter a price or remove: <names>."`, `"<Item> is used in <n> trips."` / `"... in 1 trip."`, `"<Store> is used in <n> trips."`, `"Tax cannot be negative."`, `"<Name>" already exists.` (rename), `"Some rows are not in this trip."` (reorder), `"Upload the image in the \"file\" field."`, `"The item of a row cannot change: remove the row and add the other item."`.
+Business-rule messages: `"Quantity must be more than 0."`, `"Price cannot be negative."`, `"Discount cannot be negative."`, `"Discount cannot be more than the row amount."`, `"Enter a price to check this item."`, `"<Item> is already in this trip."`, `"Only a planned trip can start."`, `"Only a running trip can finish."`, `"<Item> is used in <n> trips."` / `"... in 1 trip."`, `"<Store> is used in <n> trips."`, `"Tax cannot be negative."`, `"<Name>" already exists.` (rename), `"Some rows are not in this trip."` (reorder), `"Upload the image in the \"file\" field."`, `"The item of a row cannot change: remove the row and add the other item."`.
 
 ### Todo (`todo/`)
 Projects, tags, tasks, comments and the SSE stream: see `CLAUDE.md` ("Todo" endpoints). Same token header.

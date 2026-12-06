@@ -2,6 +2,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib.auth.models import User
 from django.db import models
+from django.db.models import Q
 from django.db.models.signals import post_delete
 
 from xzapp.files import delete_stored_files
@@ -72,7 +73,21 @@ class Item(NamedByUser):
 
 
 class Store(NamedByUser):
-    """Master store, a typed label (e.g. "Superindo Kemang")."""
+    """
+    Master store: the user's own label (e.g. "Superindo Kemang"), optionally linked to a Google Maps place. Only the
+    place id is stored, never Google's name or address (Google Maps terms, see places.py).
+    """
+
+    # Google gives place ids no fixed length
+    google_place_id = models.TextField(blank=True, default='', help_text='Google Maps place id; empty = not linked')
+
+    class Meta(NamedByUser.Meta):
+        constraints = [
+            *NamedByUser.Meta.constraints,
+            models.UniqueConstraint(
+                fields=['user', 'google_place_id'], condition=~Q(google_place_id=''), name='unique_store_place_per_user'
+            ),
+        ]
 
 
 class Trip(models.Model):
@@ -105,6 +120,8 @@ class Trip(models.Model):
 class TripItem(models.Model):
     """
     A row of a trip: one item (at most once per trip) with its quantity and unit, plus its price once known.
+    `checked` = in the cart (bought): only checked rows count in the trip's subtotal and as purchases (last price,
+    history); a checked row needs a price.
     `total` is stored next to quantity and unit price on purpose: a later input mode will take the total and derive
     the unit price (total / quantity).
     """
@@ -116,6 +133,7 @@ class TripItem(models.Model):
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     unit_price = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
     discount = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    checked = models.BooleanField(default=False, help_text='In the cart: counts in the subtotal and as a purchase')
     total = models.DecimalField(
         max_digits=15, decimal_places=2, null=True, blank=True,
         help_text='Set on save: quantity x unit price (rounded half up) - discount; empty without a price',
