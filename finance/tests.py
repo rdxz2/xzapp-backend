@@ -962,6 +962,22 @@ class PhotoTests(FinanceTestCase):
         self.assertFalse(default_storage.exists(stored))
         self.assertEqual([[p["id"] for p in photos] for photos in self.photos_in_month("2026-10")], [[second_id]])
 
+    def test_reorder_photos_first_is_the_thumbnail(self):
+        a, b, c = (self.upload(self.tx_id).data["id"] for _ in range(3))
+        path = f"/api/finance/transactions/{self.tx_id}/reorder-photos/"
+        res = self.client.post(path, {"photo_ids": [c, a]}, format="json")
+        self.assertEqual((res.status_code, res.data), (200, {"success": True}))
+        # The listed ones get positions 0..n-1, the others keep theirs; an upload goes last
+        d = self.upload(self.tx_id).data["id"]
+        self.assertEqual([[p["id"] for p in photos] for photos in self.photos_in_month("2026-10")], [[c, a, b, d]])
+
+        other_tx = self.post_tx(self.food_id, self.mob_id, "2026-10-06", "Lunch", "50", "expense").data["id"]
+        other_photo = self.upload(other_tx).data["id"]
+        res = self.client.post(path, {"photo_ids": [a, other_photo]}, format="json")
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "Some photos are not of this transaction."))
+        other = token_client("other@example.com")
+        self.assertEqual(other.post(path, {"photo_ids": [a]}, format="json").status_code, 404)
+
     def test_refused_upload(self):
         res = self.upload(self.tx_id, SimpleUploadedFile("photo.png", b"not an image"))
         self.assertEqual((res.status_code, res.data["detail"]), (400, "File is not an image."))

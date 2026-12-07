@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from xzapp.files import PhotoViewSet, upload_photo
+from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
 
 from .models import Board, Category, Transaction, TransactionPhoto
 from .serializers import (
@@ -154,8 +154,14 @@ class TransactionViewSet(
 
     @action(detail=True, methods=['post'])
     def photos(self, request, pk=None):
-        """Adds a photo of the transaction (multipart `file`)."""
-        return upload_photo(request, TransactionPhotoSerializer, transaction=self.get_object())
+        """Adds a photo of the transaction (multipart `file`) after the others."""
+        transaction = self.get_object()
+        return upload_photo(request, TransactionPhotoSerializer, after=transaction.photos.all(), transaction=transaction)
+
+    @action(detail=True, methods=['post'], url_path='reorder-photos')
+    def reorder_photos(self, request, pk=None):
+        """Body: {"photo_ids": [3, 1, 2]} (photos of this transaction); the first is its thumbnail in lists."""
+        return reorder_photos(request, self.get_object().photos.all(), 'Some photos are not of this transaction.')
 
 
 class TransactionPhotoViewSet(PhotoViewSet):

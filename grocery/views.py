@@ -1,11 +1,12 @@
-from django.db.models import Max, Prefetch, RestrictedError
+from django.db.models import Prefetch, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from xzapp.files import PhotoViewSet, upload_photo
+from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
+from xzapp.ordering import reorder
 
 from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
 from .places import search_places
@@ -13,7 +14,6 @@ from .serializers import (
     ItemDetailSerializer,
     ItemPhotoSerializer,
     ItemSerializer,
-    PhotoReorderSerializer,
     PlaceSearchSerializer,
     RowReorderSerializer,
     RowSerializer,
@@ -30,7 +30,6 @@ from .services import (
     find_or_create_store,
     finish_trip,
     items_of,
-    reorder,
     rows_of,
     start_trip,
     trips_of,
@@ -82,17 +81,13 @@ class ItemViewSet(mixins.RetrieveModelMixin, NamedViewSet):
         photos = item.photos.filter(deleted_at=None)
         if photos.count() >= ItemPhoto.MAX_PER_ITEM:
             raise ValidationError(f'An item has at most {ItemPhoto.MAX_PER_ITEM} photos. Delete one first.')
-        last = photos.aggregate(last=Max('position'))['last']
-        return upload_photo(request, ItemPhotoSerializer, item=item, position=0 if last is None else last + 1)
+        return upload_photo(request, ItemPhotoSerializer, after=photos, item=item)
 
     @action(detail=True, methods=['post'], url_path='reorder-photos')
     def reorder_photos(self, request, pk=None):
         """Body: {"photo_ids": [3, 1, 2]} (photos of this item); the first is the item's photo."""
-        serializer = PhotoReorderSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
         photos = self.get_object().photos.filter(deleted_at=None)
-        reorder(photos, serializer.validated_data['photo_ids'], 'Some photos are not of this item.')
-        return Response({'success': True})
+        return reorder_photos(request, photos, 'Some photos are not of this item.')
 
 
 class StoreViewSet(NamedViewSet):

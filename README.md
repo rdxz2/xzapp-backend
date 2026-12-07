@@ -61,7 +61,7 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 
 **Category** object: `{"id": int, "board": int, "name": str, "order": int, "color": "#rrggbb", "is_income": bool, "budget_mode": "rollover" | "budgeted" | "flow", "archived_from": "YYYY-MM" | null, "created_at": str}`
 
-**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "created_at": str}` in upload order (Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
+**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "created_at": str}` in the user's order (an upload goes last, `reorder-photos` changes it; the first is the row's thumbnail; Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
 
 | Method, path | Request | Response |
 | :--- | :--- | :--- |
@@ -82,7 +82,8 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 | `PATCH transactions/{id}/` | any create field | 200 Transaction |
 | `DELETE transactions/{id}/` | | 204 |
 | `POST transactions/bulk/` | `{"ids": [int, ...], "action": "pay" \| "unpay" \| "recurring" \| "not_recurring" \| "delete" \| "copy"}` | 200 `{"count": int}` (rows touched; others' ids ignored) |
-| `POST transactions/{id}/photos/` | multipart `file` | 201 Photo |
+| `POST transactions/{id}/photos/` | multipart `file` | 201 Photo (goes last) |
+| `POST transactions/{id}/reorder-photos/` | `{"photo_ids": [int, ...]}` (photos of this row; listed ones get positions 0..n-1, others keep theirs) | 200 `{"success": true}`; 400 `"Some photos are not of this transaction."` |
 | `DELETE transaction-photos/{id}/` | | 204 (stored file deleted too) |
 | `GET transaction-photos/{id}/file/` | | 200 bytes |
 
@@ -224,7 +225,7 @@ Use the absolute path to `uv` (`which uv`): Claude Desktop does not load your sh
 
 ## Layout
 ```
-xzapp/       settings, root URLs (/api/...), error handler, uploaded file helpers (files.py)
+xzapp/       settings, root URLs (/api/...), error handler, uploaded file helpers (files.py), reorder (ordering.py)
 accounts/    Google login, tokens, create_token command
 finance/     Finance app (models, serializers, views, services, claim_data command, tests)
 todo/        Todo app

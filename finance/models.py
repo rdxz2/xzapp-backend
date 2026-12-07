@@ -208,16 +208,18 @@ class Transaction(models.Model):
 
 class TransactionPhoto(models.Model):
     """
-    A photo of one transaction (receipt, proof of transfer), listed in upload order. Deleted with its transaction;
-    copies of a transaction (bulk copy, next month's plan) never take its photos.
+    A photo of one transaction (receipt, proof of transfer), in the user's order (`position`; an upload goes last, the
+    first is the row's thumbnail in lists). Deleted with its transaction; copies of a transaction (bulk copy, next
+    month's plan) never take its photos.
     """
 
     transaction = models.ForeignKey(Transaction, on_delete=models.CASCADE, related_name='photos')
     file = models.FileField(upload_to='finance/transaction-photos/')
+    position = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['created_at', 'id']
+        ordering = ['position', 'id']
 
     @property
     def file_path(self) -> str:

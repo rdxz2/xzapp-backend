@@ -7,6 +7,8 @@ Uploaded files of every app (photos today), one way for all of them:
   name is random, so a stored file never changes (a new upload is a new row).
 - Download: the API serves the bytes after its usual ownership check: a `file/` action on the object's endpoint
   returns `file_response(obj.file)` (`PhotoViewSet`), and the object's JSON carries that path below `/api/`.
+- Order: photos the user orders have a `position` (uploads go last: `upload_photo(after=...)`); the parent's
+  `reorder-photos/` action calls `reorder_photos`; the first one is the parent's photo in lists.
 - Cleanup: connect `delete_stored_files` as a `post_delete` receiver of the model (cascades fire it too). Soft delete
   (stored file kept) only where a model says so.
 """
@@ -14,12 +16,15 @@ Uploaded files of every app (photos today), one way for all of them:
 import uuid
 
 from django.db import models
+from django.db.models import Max
 from django.http import FileResponse
 from PIL import Image
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+
+from .ordering import reorder
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # Pillow format -> extension of the stored name
@@ -64,12 +69,30 @@ def delete_stored_files(sender, instance, **kwargs):
             getattr(instance, field.name).delete(save=False)
 
 
-def upload_photo(request, serializer_class, **parent):
-    """Saves the multipart `file` (checked by validate_image) as a new photo of `parent`; 201 with the photo."""
+def upload_photo(request, serializer_class, after=None, **parent):
+    """
+    Saves the multipart `file` (checked by validate_image) as a new photo of `parent`; 201 with the photo. `after` =
+    the parent's photos when the user orders them (`position`): the new one goes last.
+    """
+    if after is not None:
+        last = after.aggregate(last=Max('position'))['last']
+        parent['position'] = 0 if last is None else last + 1
     serializer = serializer_class(data=request.data)
     serializer.is_valid(raise_exception=True)
     serializer.save(file=validate_image(request.FILES.get('file')), **parent)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class PhotoReorderSerializer(serializers.Serializer):
+    photo_ids = serializers.ListField(child=serializers.IntegerField())
+
+
+def reorder_photos(request, photos, error: str):
+    """Body: {"photo_ids": [3, 1, 2]} (some of `photos`, the parent's); the first is the parent's photo in lists."""
+    serializer = PhotoReorderSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    reorder(photos, serializer.validated_data['photo_ids'], error)
+    return Response({'success': True})
 
 
 class PhotoViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
