@@ -943,13 +943,16 @@ class PhotoTests(FinanceTestCase):
         self.assertEqual(res.status_code, 201, res.data)
         photo_id = res.data["id"]
         path = f"finance/transaction-photos/{photo_id}/file/"
-        self.assertEqual({k: v for k, v in res.data.items() if k != "created_at"}, {"id": photo_id, "file": path})
+        self.assertEqual(
+            {k: v for k, v in res.data.items() if k != "created_at"},
+            {"id": photo_id, "file": path, "thumb": f"finance/transaction-photos/{photo_id}/thumb/"},
+        )
         stored = TransactionPhoto.objects.get(pk=photo_id).file.name
         self.assertRegex(stored, r"^finance/transaction-photos/[0-9a-f]{32}\.png$")
 
         res = self.client.get("/api/" + path)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(b"".join(res.streaming_content), content)
+        self.assertEqual(res.content, content)
         self.assertEqual(res["Cache-Control"], "private, max-age=31536000, immutable")
 
         # Listed with the row, in upload order, in the month and after an edit
@@ -1007,6 +1010,7 @@ class PhotoTests(FinanceTestCase):
         photo_id = self.upload(self.tx_id).data["id"]
         self.assertEqual(self.upload(self.tx_id, client=other).status_code, 404)
         self.assertEqual(other.get(f"/api/finance/transaction-photos/{photo_id}/file/").status_code, 404)
+        self.assertEqual(other.get(f"/api/finance/transaction-photos/{photo_id}/thumb/").status_code, 404)
         self.assertEqual(other.delete(f"/api/finance/transaction-photos/{photo_id}/").status_code, 404)
         self.assertEqual(TransactionPhoto.objects.count(), 1)
 

@@ -2,6 +2,8 @@ from django.db.models import Max
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
+from xzapp.files import PhotoSerializer
+
 from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, collapse_spaces, row_amount
 from .services import LATEST_FIRST, find_or_create, find_or_create_store, last_purchase, purchases
 
@@ -27,28 +29,22 @@ class StoreRefSerializer(RefSerializer):
     google_place_id = serializers.CharField(read_only=True)
 
 
-class TripPhotoSerializer(serializers.ModelSerializer):
-    file = serializers.CharField(source='file_path', read_only=True)
-
+class TripPhotoSerializer(PhotoSerializer):
     class Meta:
         model = TripPhoto
-        fields = ['id', 'kind', 'file', 'created_at']
+        fields = ['id', 'kind', 'file', 'thumb', 'created_at']
 
 
-class TripItemPhotoSerializer(serializers.ModelSerializer):
-    file = serializers.CharField(source='file_path', read_only=True)
-
+class TripItemPhotoSerializer(PhotoSerializer):
     class Meta:
         model = TripItemPhoto
-        fields = ['id', 'file', 'created_at']
+        fields = ['id', 'file', 'thumb', 'created_at']
 
 
-class ItemPhotoSerializer(serializers.ModelSerializer):
-    file = serializers.CharField(source='file_path', read_only=True)
-
+class ItemPhotoSerializer(PhotoSerializer):
     class Meta:
         model = ItemPhoto
-        fields = ['id', 'file', 'created_at']
+        fields = ['id', 'file', 'thumb', 'created_at']
 
 
 class PurchaseSerializer(serializers.ModelSerializer):
@@ -120,7 +116,7 @@ class ItemSerializer(NamedSerializer):
         return PurchaseSerializer(last).data if last else None
 
     def get_photo(self, item):
-        return item.visible_photos[0].file_path if item.visible_photos else None
+        return item.visible_photos[0].thumb_path if item.visible_photos else None
 
 
 class ItemDetailSerializer(ItemSerializer):
@@ -173,7 +169,7 @@ class RowSerializer(serializers.ModelSerializer):
         return PurchaseSerializer(last).data if last else None
 
     def get_item_photo(self, row):
-        return row.item.visible_photos[0].file_path if row.item.visible_photos else None
+        return row.item.visible_photos[0].thumb_path if row.item.visible_photos else None
 
     def validate(self, data):
         row = self.instance

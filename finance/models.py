@@ -8,7 +8,7 @@ from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 from django.contrib.auth.models import User
 
-from xzapp.files import delete_stored_files
+from xzapp.files import Photo, delete_stored_files
 
 
 class Board(models.Model):
@@ -206,25 +206,20 @@ class Transaction(models.Model):
         return 'allocation' if self.amount > 0 else 'expense'
 
 
-class TransactionPhoto(models.Model):
+class TransactionPhoto(Photo):
     """
     A photo of one transaction (receipt, proof of transfer), in the user's order (`position`; an upload goes last, the
     first is the row's thumbnail in lists). Deleted with its transaction; copies of a transaction (bulk copy, next
     month's plan) never take its photos.
     """
 
+    API_PATH = 'finance/transaction-photos/'
+
     transaction = models.ForeignKey(Transaction, on_delete=models.CASCADE, related_name='photos')
-    file = models.FileField(upload_to='finance/transaction-photos/')
     position = models.PositiveIntegerField(default=0)
-    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['position', 'id']
-
-    @property
-    def file_path(self) -> str:
-        """Path below /api/ that serves the file."""
-        return f'finance/transaction-photos/{self.id}/file/'
 
 
 # A deleted photo row (also through a cascade) deletes its stored file

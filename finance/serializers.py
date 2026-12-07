@@ -2,6 +2,8 @@ import re
 from django.db.models import Max
 from decimal import Decimal
 from rest_framework import serializers
+from xzapp.files import PhotoSerializer
+
 from .models import INCOME_CATEGORY_COLOR, Board, MOB, Category, Transaction, TransactionPhoto
 
 HEX_COLOR = re.compile(r'#[0-9a-f]{6}')
@@ -18,12 +20,10 @@ def signed_transaction_amount(amount, tx_type=None) -> Decimal:
     return -raw_amount if amount < Decimal('0.00') else raw_amount
 
 
-class TransactionPhotoSerializer(serializers.ModelSerializer):
-    file = serializers.CharField(source='file_path', read_only=True)
-
+class TransactionPhotoSerializer(PhotoSerializer):
     class Meta:
         model = TransactionPhoto
-        fields = ['id', 'file', 'created_at']
+        fields = ['id', 'file', 'thumb', 'created_at']
 
 
 class TransactionSerializer(serializers.ModelSerializer):

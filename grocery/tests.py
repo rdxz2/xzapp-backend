@@ -1,6 +1,7 @@
 import io
 import json
 import re
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import requests
@@ -12,8 +13,10 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from PIL import Image
 from rest_framework.test import APIClient
+from storages.backends.gcloud import GoogleCloudStorage
 
 from accounts.models import Token
+from xzapp.files import file_response
 from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, UnitCode
 from .places import google_session
 
@@ -29,11 +32,16 @@ def token_client(email='owner@example.com') -> APIClient:
     return client
 
 
-def image_file(image_format='PNG', name='photo.png') -> SimpleUploadedFile:
-    """A small real image made with Pillow, in memory."""
+def image_file(image_format='PNG', name='photo.png', size=(4, 4), **save_options) -> SimpleUploadedFile:
+    """A real image made with Pillow, in memory (small by default)."""
     buffer = io.BytesIO()
-    Image.new('RGB', (4, 4), 'red').save(buffer, image_format)
+    Image.new('RGB', size, 'red').save(buffer, image_format, **save_options)
     return SimpleUploadedFile(name, buffer.getvalue())
+
+
+def stored_image_size(name: str) -> tuple[int, int]:
+    with default_storage.open(name) as file, Image.open(file) as image:
+        return image.size
 
 
 class GroceryTestCase(TestCase):
@@ -612,6 +620,7 @@ class LastPurchaseTests(GroceryTestCase):
             'trip': self.first, 'date': '2026-11-01', 'store': None, 'quantity': '1.000', 'unit': 'kg',
             'unit_price': '30000.00', 'discount': '0.00', 'total': '30000.00',
             'photos': [{'id': photo_id, 'file': f'grocery/trip-item-photos/{photo_id}/file/',
+                        'thumb': f'grocery/trip-item-photos/{photo_id}/thumb/',
                         'created_at': history[1]['photos'][0]['created_at']}],
         })
 
@@ -658,14 +667,15 @@ class PhotoTests(GroceryTestCase):
         photo_id = res.data['id']
         self.assertEqual(
             {k: v for k, v in res.data.items() if k != 'created_at'},
-            {'id': photo_id, 'kind': 'receipt', 'file': f'grocery/trip-photos/{photo_id}/file/'},
+            {'id': photo_id, 'kind': 'receipt', 'file': f'grocery/trip-photos/{photo_id}/file/',
+             'thumb': f'grocery/trip-photos/{photo_id}/thumb/'},
         )
         stored = TripPhoto.objects.get(pk=photo_id).file.name
         self.assertRegex(stored, r'^grocery/trip-photos/[0-9a-f]{32}\.png$')
 
         res = self.client.get('/api/' + f'grocery/trip-photos/{photo_id}/file/')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(b''.join(res.streaming_content), content)
+        self.assertEqual(res.content, content)
         self.assertEqual(res['Content-Type'], 'image/png')
         self.assertEqual(res['Cache-Control'], 'private, max-age=31536000, immutable')
         self.assertEqual(self.get(f'trips/{self.trip_id}/').data['photos'][0]['file'], f'grocery/trip-photos/{photo_id}/file/')
@@ -674,8 +684,49 @@ class PhotoTests(GroceryTestCase):
         self.assertEqual(res.data['kind'], 'other')
         self.assertEqual(self.upload(f'trips/{self.trip_id}/photos/', image_file(), kind='selfie').status_code, 400)
 
+        thumb = TripPhoto.objects.get(pk=photo_id).thumb.name
         self.assertEqual(self.delete(f'trip-photos/{photo_id}/').status_code, 204)
-        self.assertFalse(default_storage.exists(stored))
+        self.assertFalse(default_storage.exists(stored) or default_storage.exists(thumb))
+
+    def test_thumbnail_made_at_upload(self):
+        res = self.upload(f'trips/{self.trip_id}/photos/', image_file('JPEG', name='p.jpg', size=(1600, 1200)))
+        photo = TripPhoto.objects.get(pk=res.data['id'])
+        self.assertRegex(photo.thumb.name, r'^grocery/trip-photos/[0-9a-f]{32}\.webp$')
+        # Shorter side 320, aspect kept
+        self.assertEqual(stored_image_size(photo.thumb.name), (427, 320))
+        res = self.client.get(API + f'trip-photos/{photo.id}/thumb/')
+        self.assertEqual((res.status_code, res['Content-Type']), (200, 'image/webp'))
+        self.assertEqual(res['Cache-Control'], 'private, max-age=31536000, immutable')
+        self.assertEqual(Image.open(io.BytesIO(res.content)).size, (427, 320))
+
+        # Never enlarged
+        res = self.upload(f'trips/{self.trip_id}/photos/', image_file())
+        self.assertEqual(stored_image_size(TripPhoto.objects.get(pk=res.data['id']).thumb.name), (4, 4))
+
+    def test_thumbnail_follows_exif_orientation(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6  # Orientation: rotate 90 degrees to show upright
+        res = self.upload(f'trips/{self.trip_id}/photos/', image_file('JPEG', name='p.jpg', size=(40, 20), exif=exif))
+        self.assertEqual(stored_image_size(TripPhoto.objects.get(pk=res.data['id']).thumb.name), (20, 40))
+
+    def test_photo_without_thumbnail_gets_it_on_first_request(self):
+        photo_id = self.upload(f'trips/{self.trip_id}/photos/', image_file()).data['id']
+        old_thumb = TripPhoto.objects.get(pk=photo_id).thumb.name
+        TripPhoto.objects.filter(pk=photo_id).update(thumb='')  # as uploaded before thumbnails existed
+        res = self.client.get(API + f'trip-photos/{photo_id}/thumb/')
+        self.assertEqual((res.status_code, res['Content-Type']), (200, 'image/webp'))
+        thumb = TripPhoto.objects.get(pk=photo_id).thumb.name
+        self.assertTrue(thumb and thumb != old_thumb and default_storage.exists(thumb))
+        self.assertEqual(self.client.get(API + f'trip-photos/{photo_id}/thumb/').content, res.content)
+
+    def test_cloud_storage_file_is_read_in_one_request(self):
+        storage = GoogleCloudStorage(bucket_name='bucket', location='dev')
+        storage._bucket = MagicMock()
+        storage._bucket.blob.return_value.download_as_bytes.return_value = b'bytes'
+        res = file_response(SimpleNamespace(storage=storage, name='grocery/trip-photos/abc.jpg'))
+        self.assertEqual((res.content, res['Content-Type']), (b'bytes', 'image/jpeg'))
+        storage._bucket.blob.assert_called_once_with('dev/grocery/trip-photos/abc.jpg')
+        storage._bucket.get_blob.assert_not_called()
 
     def test_stored_name_uses_the_real_format(self):
         res = self.upload(f'trips/{self.trip_id}/photos/', image_file('JPEG', name='photo.png'))
@@ -718,9 +769,9 @@ class PhotoTests(GroceryTestCase):
         second = second.data
         self.assertEqual(second['file'], f"grocery/item-photos/{second['id']}/file/")
 
-        # The first uploaded photo is the item's photo, also on its rows; photos are listed in upload order
-        self.assertEqual(self.get('items/').data[0]['photo'], first['file'])
-        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], first['file'])
+        # The first uploaded photo is the item's photo (its thumbnail), also on its rows; listed in upload order
+        self.assertEqual(self.get('items/').data[0]['photo'], first['thumb'])
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], first['thumb'])
         self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [first['id'], second['id']])
 
         stored = ItemPhoto.objects.get(pk=first['id']).file.name
@@ -728,8 +779,9 @@ class PhotoTests(GroceryTestCase):
         self.assertIsNotNone(ItemPhoto.objects.get(pk=first['id']).deleted_at)
         self.assertTrue(default_storage.exists(stored))
         self.assertEqual(self.client.get('/api/' + first['file']).status_code, 404)
+        self.assertEqual(self.client.get('/api/' + first['thumb']).status_code, 404)
         self.assertEqual(self.delete(f"item-photos/{first['id']}/").status_code, 404)
-        self.assertEqual(self.get('items/').data[0]['photo'], second['file'])
+        self.assertEqual(self.get('items/').data[0]['photo'], second['thumb'])
         self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [second['id']])
 
         self.delete(f"item-photos/{second['id']}/")
@@ -741,8 +793,8 @@ class PhotoTests(GroceryTestCase):
         res = self.post(f'items/{self.item_id}/reorder-photos/', {'photo_ids': [c, a, b]})
         self.assertEqual((res.status_code, res.data), (200, {'success': True}))
         self.assertEqual([p['id'] for p in self.get(f'items/{self.item_id}/').data['photos']], [c, a, b])
-        self.assertEqual(self.get('items/').data[0]['photo'], f'grocery/item-photos/{c}/file/')
-        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], f'grocery/item-photos/{c}/file/')
+        self.assertEqual(self.get('items/').data[0]['photo'], f'grocery/item-photos/{c}/thumb/')
+        self.assertEqual(self.get(f'trips/{self.trip_id}/').data['rows'][0]['item_photo'], f'grocery/item-photos/{c}/thumb/')
 
         # A new photo goes last; a deleted photo cannot be reordered
         d = self.upload(f'items/{self.item_id}/photos/', image_file()).data['id']
@@ -797,6 +849,8 @@ class OwnershipTests(GroceryTestCase):
         for path in (
             f'trips/{self.trip_id}/', f'items/{self.item_id}/', f'trip-photos/{self.trip_photo}/file/',
             f'trip-item-photos/{self.row_photo}/file/', f'item-photos/{self.item_photo}/file/',
+            f'trip-photos/{self.trip_photo}/thumb/', f'trip-item-photos/{self.row_photo}/thumb/',
+            f'item-photos/{self.item_photo}/thumb/',
         ):
             self.assertEqual(self.get(path, client=self.other).status_code, 404, path)
         for path in (f'trips/{self.trip_id}/', f'trip-items/{self.row_id}/', f'items/{self.item_id}/', f'stores/{self.store_id}/'):

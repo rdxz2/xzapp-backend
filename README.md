@@ -61,7 +61,7 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 
 **Category** object: `{"id": int, "board": int, "name": str, "order": int, "color": "#rrggbb", "is_income": bool, "budget_mode": "rollover" | "budgeted" | "flow", "archived_from": "YYYY-MM" | null, "created_at": str}`
 
-**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "created_at": str}` in the user's order (an upload goes last, `reorder-photos` changes it; the first is the row's thumbnail; Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
+**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "thumb": "finance/transaction-photos/{id}/thumb/", "created_at": str}` in the user's order (an upload goes last, `reorder-photos` changes it; the first is the row's thumbnail; Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
 
 | Method, path | Request | Response |
 | :--- | :--- | :--- |
@@ -85,7 +85,7 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 | `POST transactions/{id}/photos/` | multipart `file` | 201 Photo (goes last) |
 | `POST transactions/{id}/reorder-photos/` | `{"photo_ids": [int, ...]}` (photos of this row; listed ones get positions 0..n-1, others keep theirs) | 200 `{"success": true}`; 400 `"Some photos are not of this transaction."` |
 | `DELETE transaction-photos/{id}/` | | 204 (stored file deleted too) |
-| `GET transaction-photos/{id}/file/` | | 200 bytes |
+| `GET transaction-photos/{id}/file/`, `GET transaction-photos/{id}/thumb/` | | 200 bytes (photo, thumbnail) |
 
 `mob_data` when the month does not exist (not the current month, no `auto_create=true`):
 ```json
@@ -125,16 +125,18 @@ ownership check.
 - Upload: `multipart/form-data`, field `file` (plus any other form fields the endpoint names). Images must be JPEG, PNG
   or WebP, at most 10 MB (400 `"File is not an image."`, `"Image must be JPEG, PNG or WebP."`, `"Image is larger than
   10 MB."`); the app shrinks photos before sending them.
-- Every object that has a file carries `"file": "<path below /api/>"`, e.g. `"grocery/trip-photos/5/file/"`. `GET` that
-  path with the token header: 200 with the bytes and their `Content-Type`, `Cache-Control: private, max-age=31536000,
-  immutable` (a file never changes: a new upload gets a new id).
+- Every photo carries `"file"` and `"thumb"` (paths below `/api/`), e.g. `"grocery/trip-photos/5/file/"` and
+  `"grocery/trip-photos/5/thumb/"`. `thumb` is a small WebP (EXIF orientation applied, shorter side at most 320 px) for
+  lists and strips; `file` the photo as uploaded. `GET` either path with the token header: 200 with the bytes and their
+  `Content-Type`, `Cache-Control: private, max-age=31536000, immutable` (a file never changes: a new upload gets a new
+  id).
 
 ### Grocery (`grocery/`)
 Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.652"`), amounts with 2.
 
 **Unit** object: `{"code": "kg", "name": "Kilogram"}`. Rows reference a unit by `code`.
 
-**Item** object (master item): `{"id": int, "name": "telur ayam", "display_name": "Telur Ayam", "last": Last | null, "photo": str | null, "created_at": str, "updated_at": str}`. `name` = `display_name` trimmed, inner spaces collapsed, lowercased (unique per user). `photo` = `file` path of its first reference photo (the user's order).
+**Item** object (master item): `{"id": int, "name": "telur ayam", "display_name": "Telur Ayam", "last": Last | null, "photo": str | null, "created_at": str, "updated_at": str}`. `name` = `display_name` trimmed, inner spaces collapsed, lowercased (unique per user). `photo` = `thumb` path of its first reference photo (the user's order).
 
 **Store** object: `{"id": int, "name": "superindo kemang", "display_name": "Superindo Kemang", "google_place_id": str ("" = not linked to a Google Maps place), "created_at": str, "updated_at": str}`.
 
@@ -144,9 +146,9 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 
 **Last** (the item's latest purchase: purchases = checked rows of finished trips): `{"trip": int, "date": "YYYY-MM-DD", "store": str | null (display name), "quantity": "1.500", "unit": "kg", "unit_price": "32000.00", "discount": "0.00", "total": "48000.00"}`.
 
-**Photo** objects: trip photo `{"id": int, "kind": "receipt" | "other", "file": "grocery/trip-photos/{id}/file/", "created_at": str}`; row photo `{"id": int, "file": "grocery/trip-item-photos/{id}/file/", "created_at": str}`; item photo `{"id": int, "file": "grocery/item-photos/{id}/file/", "created_at": str}`.
+**Photo** objects: trip photo `{"id": int, "kind": "receipt" | "other", "file": "grocery/trip-photos/{id}/file/", "thumb": "grocery/trip-photos/{id}/thumb/", "created_at": str}`; row photo `{"id": int, "file": "grocery/trip-item-photos/{id}/file/", "thumb": "grocery/trip-item-photos/{id}/thumb/", "created_at": str}`; item photo `{"id": int, "file": "grocery/item-photos/{id}/file/", "thumb": "grocery/item-photos/{id}/thumb/", "created_at": str}`.
 
-**Row** object (an item in a trip): `{"id": int, "trip": int, "item": {"id": int, "display_name": str}, "unit": "kg", "position": int, "quantity": "1.500", "unit_price": "32000.00" | null, "discount": "0.00", "checked": bool, "total": "48000.00" | null, "last": Last | null, "item_photo": str | null, "photos": [row photo], "created_at": str, "updated_at": str}`. `total` = quantity x unit price (rounded half up to 2 decimals) - discount, null while there is no price. `checked` = in the cart (bought); a checked row needs a price. `last` excludes this trip. `item_photo` = the item's first reference photo path (photos are in the user's order).
+**Row** object (an item in a trip): `{"id": int, "trip": int, "item": {"id": int, "display_name": str}, "unit": "kg", "position": int, "quantity": "1.500", "unit_price": "32000.00" | null, "discount": "0.00", "checked": bool, "total": "48000.00" | null, "last": Last | null, "item_photo": str | null, "photos": [row photo], "created_at": str, "updated_at": str}`. `total` = quantity x unit price (rounded half up to 2 decimals) - discount, null while there is no price. `checked` = in the cart (bought); a checked row needs a price. `last` excludes this trip. `item_photo` = the `thumb` path of the item's first reference photo (photos are in the user's order).
 
 **Trip** object (one plan, run and finished trip are the same object): `{"id": int, "status": "planned" | "running" | "done", "date": "YYYY-MM-DD", "store": {"id": int, "display_name": str, "google_place_id": str} | null, "note": str, "tax": "0.00", "discount": "0.00", "started_at": str | null, "finished_at": str | null, "row_count": int, "checked_count": int, "subtotal": "0.00", "grand_total": "0.00", "created_at": str, "updated_at": str}`. `subtotal` = sum of the checked rows' totals (`checked_count` = how many), `grand_total` = subtotal + tax - discount.
 
@@ -164,7 +166,7 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 | `POST items/{id}/photos/` | multipart `file` | 201 item photo, placed last; 400 `"An item has at most 5 photos. Delete one first."` when the item has 5 |
 | `POST items/{id}/reorder-photos/` | `{"photo_ids": [int, ...]}` | 200 `{"success": true}`; listed photos get that order (the first is the item's `photo`); 400 `"Some photos are not of this item."` when an id is not a visible photo of this item |
 | `DELETE item-photos/{id}/` | | 204 (soft delete: hidden from the API, file kept) |
-| `GET item-photos/{id}/file/` | | 200 bytes |
+| `GET item-photos/{id}/file/`, `.../thumb/` | | 200 bytes (photo, thumbnail) |
 | `GET stores/?q=` | | 200 `[Store]` by name |
 | `POST stores/` | `{"display_name": str, "google_place_id"?: str}` | 201 Store (the existing one, 200, when found; see store linking) |
 | `GET places/?q=&session=[&lat=&lng=]` | `q` text typed so far; `session` one token per picker opening (URL-safe, at most 36 characters); `lat`/`lng` optional (nearby first) | 200 `[Place]` (Google's suggestions, Indonesia, grocery-type places; empty `q` = `[]`); 400 `{"detail": "Google Maps search failed: <reason>"}` when Google refuses (4xx so the app shows the reason) |
@@ -181,13 +183,13 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 | `POST trips/{id}/reorder/` | `{"row_ids": [int, ...]}` | 200 `{"success": true}`; listed rows get positions in that order; 400 when an id is not a row of this trip |
 | `POST trips/{id}/photos/` | multipart `file`, `kind`? (`receipt` default) | 201 trip photo |
 | `DELETE trip-photos/{id}/` | | 204 |
-| `GET trip-photos/{id}/file/` | | 200 bytes |
+| `GET trip-photos/{id}/file/`, `.../thumb/` | | 200 bytes (photo, thumbnail) |
 | `POST trip-items/` | `{"trip": int, "item_name": str, "quantity": str \| number, "unit": "kg", "unit_price"?: str \| number \| null, "discount"?: str \| number, "checked"?: bool}` | 201 Row. `item_name` finds or creates the master item; 400 when the trip already has it |
 | `PATCH trip-items/{id}/` | any of `{"quantity", "unit", "unit_price", "discount", "checked"}` | 200 Row (the item cannot change) |
 | `DELETE trip-items/{id}/` | | 204 (its photos go with it) |
 | `POST trip-items/{id}/photos/` | multipart `file` | 201 row photo |
 | `DELETE trip-item-photos/{id}/` | | 204 |
-| `GET trip-item-photos/{id}/file/` | | 200 bytes |
+| `GET trip-item-photos/{id}/file/`, `.../thumb/` | | 200 bytes (photo, thumbnail) |
 
 Business-rule messages: `"Quantity must be more than 0."`, `"Price cannot be negative."`, `"Discount cannot be negative."`, `"Discount cannot be more than the row amount."`, `"Enter a price to check this item."`, `"<Item> is already in this trip."`, `"Only a planned trip can start."`, `"Only a running trip can finish."`, `"<Item> is used in <n> trips."` / `"... in 1 trip."`, `"<Store> is used in <n> trips."`, `"Tax cannot be negative."`, `"<Name>" already exists.` (rename), `"Some rows are not in this trip."` (reorder), `"Some photos are not of this item."` (photo reorder), `"An item has at most 5 photos. Delete one first."`, `"Upload the image in the \"file\" field."`, `"The item of a row cannot change: remove the row and add the other item."`.
 

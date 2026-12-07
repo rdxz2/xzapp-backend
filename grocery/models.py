@@ -5,7 +5,7 @@ from django.db import models
 from django.db.models import Q
 from django.db.models.signals import post_delete
 
-from xzapp.files import delete_stored_files
+from xzapp.files import Photo, delete_stored_files
 
 
 def collapse_spaces(text: str) -> str:
@@ -153,8 +153,10 @@ class TripItem(models.Model):
         super().save(*args, **kwargs)
 
 
-class TripPhoto(models.Model):
+class TripPhoto(Photo):
     """A photo of a whole trip: its receipt, or any other."""
+
+    API_PATH = 'grocery/trip-photos/'
 
     class Kind(models.TextChoices):
         RECEIPT = 'receipt', 'Receipt'
@@ -162,56 +164,38 @@ class TripPhoto(models.Model):
 
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='photos')
     kind = models.CharField(max_length=7, choices=Kind, default=Kind.RECEIPT)
-    file = models.FileField(upload_to='grocery/trip-photos/')
-    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['created_at', 'id']
 
-    @property
-    def file_path(self) -> str:
-        """Path below /api/ that serves the file."""
-        return f'grocery/trip-photos/{self.id}/file/'
 
-
-class TripItemPhoto(models.Model):
+class TripItemPhoto(Photo):
     """A photo of one trip row (e.g. its price tag)."""
 
+    API_PATH = 'grocery/trip-item-photos/'
+
     trip_item = models.ForeignKey(TripItem, on_delete=models.CASCADE, related_name='photos')
-    file = models.FileField(upload_to='grocery/trip-item-photos/')
-    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['created_at', 'id']
 
-    @property
-    def file_path(self) -> str:
-        """Path below /api/ that serves the file."""
-        return f'grocery/trip-item-photos/{self.id}/file/'
 
-
-class ItemPhoto(models.Model):
+class ItemPhoto(Photo):
     """
     Reference photo of a master item (how it looks in the store), at most MAX_PER_ITEM visible ones, in the user's
     order (`position`; the first is the item's photo in lists). Soft delete: a set `deleted_at` hides it from the API
     and keeps its stored file (clear `deleted_at` in the admin to restore it).
     """
 
+    API_PATH = 'grocery/item-photos/'
     MAX_PER_ITEM = 5
 
     item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='photos')
-    file = models.FileField(upload_to='grocery/item-photos/')
     position = models.PositiveIntegerField(default=0)
     deleted_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['position', 'id']
-
-    @property
-    def file_path(self) -> str:
-        """Path below /api/ that serves the file."""
-        return f'grocery/item-photos/{self.id}/file/'
 
 
 # A deleted photo row (also through a cascade) deletes its stored file
