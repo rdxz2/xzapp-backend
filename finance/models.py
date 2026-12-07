@@ -4,9 +4,11 @@ from datetime import date
 from django.db import models
 from django.db.models import ProtectedError
 from django.db.models.functions import Lower
-from django.db.models.signals import pre_delete
+from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 from django.contrib.auth.models import User
+
+from xzapp.files import delete_stored_files
 
 
 class Board(models.Model):
@@ -202,3 +204,26 @@ class Transaction(models.Model):
         if self.category.is_income:
             return 'income'
         return 'allocation' if self.amount > 0 else 'expense'
+
+
+class TransactionPhoto(models.Model):
+    """
+    A photo of one transaction (receipt, proof of transfer), listed in upload order. Deleted with its transaction;
+    copies of a transaction (bulk copy, next month's plan) never take its photos.
+    """
+
+    transaction = models.ForeignKey(Transaction, on_delete=models.CASCADE, related_name='photos')
+    file = models.FileField(upload_to='finance/transaction-photos/')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    @property
+    def file_path(self) -> str:
+        """Path below /api/ that serves the file."""
+        return f'finance/transaction-photos/{self.id}/file/'
+
+
+# A deleted photo row (also through a cascade) deletes its stored file
+post_delete.connect(delete_stored_files, sender=TransactionPhoto)

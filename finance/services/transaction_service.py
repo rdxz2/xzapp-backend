@@ -25,7 +25,8 @@ def bulk_update_transactions(rows: QuerySet, action: str) -> int:
         ]
         return len(Transaction.objects.bulk_create(copies))
     if action == 'delete':
-        return rows.delete()[0]
+        # Rows only, not the photos deleted with them
+        return rows.delete()[1].get(Transaction._meta.label, 0)
     field, value = {
         'pay': ('is_paid', True),
         'unpay': ('is_paid', False),

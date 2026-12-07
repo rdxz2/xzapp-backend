@@ -10,6 +10,7 @@ contributor/agent guidelines: [CLAUDE.md](CLAUDE.md). Deploy runbook: [docs/depl
 - An income category (the month's income pool, always green) feeding spending categories: rollover (funded with allocations, leftovers carry over), budgeted (a monthly budget that resets every month) or flow (unbudgeted, spending straight from the pool); everything, including the plan, is a transaction.
 - Paid (actual) vs. unpaid (planned) rows, cumulative carry-over per category, balances chained across months.
 - Each new month copies the previous month's income, allocations and recurring rows (installments, subscriptions) as planned rows.
+- Photos on a row (receipt, proof of transfer).
 - Name suggestions per board (autocomplete and quick add in the app), bulk actions on selected rows (pay, unpay, recurring, delete, copy).
 - CSV import (all or nothing, automatic month routing) and export.
 
@@ -60,7 +61,7 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 
 **Category** object: `{"id": int, "board": int, "name": str, "order": int, "color": "#rrggbb", "is_income": bool, "budget_mode": "rollover" | "budgeted" | "flow", "archived_from": "YYYY-MM" | null, "created_at": str}`
 
-**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "created_at": str, "updated_at": str}`. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
+**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "created_at": str}` in upload order (Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
 
 | Method, path | Request | Response |
 | :--- | :--- | :--- |
@@ -81,6 +82,9 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 | `PATCH transactions/{id}/` | any create field | 200 Transaction |
 | `DELETE transactions/{id}/` | | 204 |
 | `POST transactions/bulk/` | `{"ids": [int, ...], "action": "pay" \| "unpay" \| "recurring" \| "not_recurring" \| "delete" \| "copy"}` | 200 `{"count": int}` (rows touched; others' ids ignored) |
+| `POST transactions/{id}/photos/` | multipart `file` | 201 Photo |
+| `DELETE transaction-photos/{id}/` | | 204 (stored file deleted too) |
+| `GET transaction-photos/{id}/file/` | | 200 bytes |
 
 `mob_data` when the month does not exist (not the current month, no `auto_create=true`):
 ```json

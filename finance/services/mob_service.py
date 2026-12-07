@@ -158,7 +158,7 @@ def get_mob_data(board: Board, mob: Optional[str] = None, auto_create: bool = Fa
     for category in board.categories.all():
         if not (category.is_visible_in(mob_obj.mob_str) or category.id in categories_with_txs):
             continue
-        txs = period_txs.filter(category=category).order_by('date', 'created_at', 'id')
+        txs = period_txs.filter(category=category).order_by('date', 'created_at', 'id').prefetch_related('photos')
         categories_data.append({
             'id': category.id,
             'board': board.id,

@@ -4,12 +4,15 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from .models import Board, Category, Transaction
+from xzapp.files import PhotoViewSet, upload_photo
+
+from .models import Board, Category, Transaction, TransactionPhoto
 from .serializers import (
     BoardSerializer,
     CategoryReorderSerializer,
     CategorySerializer,
     TransactionBulkSerializer,
+    TransactionPhotoSerializer,
     TransactionSerializer,
 )
 from .services import (
@@ -148,3 +151,13 @@ class TransactionViewSet(
         serializer.is_valid(raise_exception=True)
         rows = self.get_queryset().filter(id__in=serializer.validated_data['ids'])
         return Response({'count': bulk_update_transactions(rows, serializer.validated_data['action'])})
+
+    @action(detail=True, methods=['post'])
+    def photos(self, request, pk=None):
+        """Adds a photo of the transaction (multipart `file`)."""
+        return upload_photo(request, TransactionPhotoSerializer, transaction=self.get_object())
+
+
+class TransactionPhotoViewSet(PhotoViewSet):
+    def get_queryset(self):
+        return TransactionPhoto.objects.filter(transaction__mob__board__user=self.request.user)

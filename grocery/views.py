@@ -5,7 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from xzapp.files import file_response, validate_image
+from xzapp.files import PhotoViewSet, upload_photo
 
 from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
 from .places import search_places
@@ -40,14 +40,6 @@ from .services import (
 # Units are global.
 
 METHODS_WITHOUT_PUT = ['get', 'post', 'patch', 'delete', 'head', 'options']  # no PUT
-
-
-def upload_photo(request, serializer_class, **parent):
-    """Saves the multipart `file` (checked by validate_image) as a new photo of `parent`; 201 with the photo."""
-    serializer = serializer_class(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    serializer.save(file=validate_image(request.FILES.get('file')), **parent)
-    return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class UnitViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -211,14 +203,6 @@ class TripItemViewSet(
     def photos(self, request, pk=None):
         """Adds a photo of the row (multipart `file`)."""
         return upload_photo(request, TripItemPhotoSerializer, trip_item=self.get_object())
-
-
-class PhotoViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
-    """A photo: deleted with its stored file (models.py), its bytes served at `{id}/file/`."""
-
-    @action(detail=True, methods=['get'])
-    def file(self, request, pk=None):
-        return file_response(self.get_object().file)
 
 
 class TripPhotoViewSet(PhotoViewSet):

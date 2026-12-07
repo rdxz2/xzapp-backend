@@ -6,6 +6,7 @@ from decimal import Decimal
 from django.apps import apps
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.db import transaction
 from django.db.models import ProtectedError
@@ -13,7 +14,8 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import Token
-from .models import CATEGORY_COLOR_POOL, INCOME_CATEGORY_COLOR, Board, MOB, Category, Transaction
+from grocery.tests import image_file
+from .models import CATEGORY_COLOR_POOL, INCOME_CATEGORY_COLOR, Board, MOB, Category, Transaction, TransactionPhoto
 from .services import get_or_create_mob
 
 
@@ -914,6 +916,83 @@ class SuggestionTests(FinanceTestCase):
         other = self.mob_data(self.make_board("Other"), "2026-10")
         self.post_tx(self.category(other, "Expenses")["id"], other["mob_id"], "2026-10-01", "Rent", "1", "expense")
         self.assertEqual(self.client.get(f"/api/finance/boards/{board_id}/suggestions/").data, [])
+
+
+class PhotoTests(FinanceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.board_id = self.make_board(categories=("Food",))
+        data = self.mob_data(self.board_id, "2026-10")
+        self.mob_id = data["mob_id"]
+        self.food_id = self.category(data, "Food")["id"]
+        self.tx_id = self.post_tx(
+            self.food_id, self.mob_id, "2026-10-05", "Rent", "70", "expense", is_recurring=True,
+        ).data["id"]
+
+    def upload(self, tx_id, file=None, client=None):
+        return (client or self.client).post(
+            f"/api/finance/transactions/{tx_id}/photos/", {"file": file or image_file()}, format="multipart",
+        )
+
+    def photos_in_month(self, mob):
+        return [tx["photos"] for tx in self.category(self.mob_data(self.board_id, mob), "Food")["transactions"]]
+
+    def test_upload_list_serve_and_delete(self):
+        content = image_file().read()
+        res = self.upload(self.tx_id, SimpleUploadedFile("receipt.png", content))
+        self.assertEqual(res.status_code, 201, res.data)
+        photo_id = res.data["id"]
+        path = f"finance/transaction-photos/{photo_id}/file/"
+        self.assertEqual({k: v for k, v in res.data.items() if k != "created_at"}, {"id": photo_id, "file": path})
+        stored = TransactionPhoto.objects.get(pk=photo_id).file.name
+        self.assertRegex(stored, r"^finance/transaction-photos/[0-9a-f]{32}\.png$")
+
+        res = self.client.get("/api/" + path)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(b"".join(res.streaming_content), content)
+        self.assertEqual(res["Cache-Control"], "private, max-age=31536000, immutable")
+
+        # Listed with the row, in upload order, in the month and after an edit
+        second_id = self.upload(self.tx_id).data["id"]
+        self.assertEqual([[p["id"] for p in photos] for photos in self.photos_in_month("2026-10")], [[photo_id, second_id]])
+        res = self.client.patch(f"/api/finance/transactions/{self.tx_id}/", {"name": "Rent Oct"}, format="json")
+        self.assertEqual([p["file"] for p in res.data["photos"]][0], path)
+
+        self.assertEqual(self.client.delete(f"/api/finance/transaction-photos/{photo_id}/").status_code, 204)
+        self.assertFalse(default_storage.exists(stored))
+        self.assertEqual([[p["id"] for p in photos] for photos in self.photos_in_month("2026-10")], [[second_id]])
+
+    def test_refused_upload(self):
+        res = self.upload(self.tx_id, SimpleUploadedFile("photo.png", b"not an image"))
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "File is not an image."))
+        self.assertFalse(TransactionPhoto.objects.exists())
+
+    def test_photos_go_with_their_row(self):
+        names = [TransactionPhoto.objects.get(pk=self.upload(self.tx_id).data["id"]).file.name]
+        other_id = self.post_tx(self.food_id, self.mob_id, "2026-10-06", "Lunch", "50", "expense").data["id"]
+        names.append(TransactionPhoto.objects.get(pk=self.upload(other_id).data["id"]).file.name)
+
+        self.assertEqual(self.client.delete(f"/api/finance/transactions/{self.tx_id}/").status_code, 204)
+        res = self.client.post("/api/finance/transactions/bulk/", {"ids": [other_id], "action": "delete"}, format="json")
+        self.assertEqual(res.data, {"count": 1})
+        self.assertFalse(TransactionPhoto.objects.exists())
+        self.assertFalse(any(default_storage.exists(name) for name in names))
+
+    def test_copies_take_no_photos(self):
+        self.upload(self.tx_id)
+        res = self.client.post("/api/finance/transactions/bulk/", {"ids": [self.tx_id], "action": "copy"}, format="json")
+        self.assertEqual(res.data, {"count": 1})
+        self.assertEqual([len(photos) for photos in self.photos_in_month("2026-10")], [1, 0])
+        # The recurring row is copied into next month's plan without its photo
+        self.assertEqual(self.photos_in_month("2026-11"), [[]])
+
+    def test_another_users_photos_are_invisible(self):
+        other = token_client("other@example.com")
+        photo_id = self.upload(self.tx_id).data["id"]
+        self.assertEqual(self.upload(self.tx_id, client=other).status_code, 404)
+        self.assertEqual(other.get(f"/api/finance/transaction-photos/{photo_id}/file/").status_code, 404)
+        self.assertEqual(other.delete(f"/api/finance/transaction-photos/{photo_id}/").status_code, 404)
+        self.assertEqual(TransactionPhoto.objects.count(), 1)
 
 
 class AuthAndIsolationTests(FinanceTestCase):
