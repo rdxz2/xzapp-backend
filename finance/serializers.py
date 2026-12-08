@@ -41,11 +41,14 @@ class TransactionSerializer(serializers.ModelSerializer):
     )
     kind = serializers.CharField(read_only=True)
     photos = TransactionPhotoSerializer(many=True, read_only=True)
+    latitude = serializers.FloatField(required=False, allow_null=True, min_value=-90, max_value=90)
+    longitude = serializers.FloatField(required=False, allow_null=True, min_value=-180, max_value=180)
 
     class Meta:
         model = Transaction
         fields = [
             'id', 'category', 'mob', 'date', 'name', 'amount', 'is_paid', 'is_recurring', 'note',
+            'location_name', 'google_place_id', 'latitude', 'longitude',
             'type', 'kind', 'photos', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
@@ -69,6 +72,11 @@ class TransactionSerializer(serializers.ModelSerializer):
         mob = data.get('mob') or instance.mob
         if category.board_id != mob.board_id:
             raise serializers.ValidationError('The category and the month must belong to the same board.')
+
+        lat = data['latitude'] if 'latitude' in data else (instance.latitude if instance else None)
+        lng = data['longitude'] if 'longitude' in data else (instance.longitude if instance else None)
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError('Send both latitude and longitude, or neither.')
 
         tx_type = data.pop('type', None)
         if 'amount' in data or tx_type:

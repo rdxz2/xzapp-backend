@@ -66,6 +66,10 @@ def copy_plan_forward(mob_obj: MOB) -> None:
             amount=tx.amount,
             is_paid=False,
             note=tx.note,
+            location_name=tx.location_name,
+            google_place_id=tx.google_place_id,
+            latitude=tx.latitude,
+            longitude=tx.longitude,
             is_recurring=tx.is_recurring,
         ))
     Transaction.objects.bulk_create(rows)

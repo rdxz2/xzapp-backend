@@ -64,7 +64,7 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 
 **Category** object: `{"id": int, "board": int, "name": str, "order": int, "color": "#rrggbb", "is_income": bool, "budget_mode": "rollover" | "budgeted" | "flow", "archived_from": "YYYY-MM" | null, "created_at": str}`
 
-**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "thumb": "finance/transaction-photos/{id}/thumb/", "created_at": str}` in the user's order (an upload goes last, `reorder-photos` changes it; the first is the row's thumbnail; Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row).
+**Transaction** object: `{"id": int, "category": int, "mob": int, "date": "YYYY-MM-DD", "name": str, "amount": "-25000.00", "is_paid": bool, "is_recurring": bool, "note": str, "location_name": str, "google_place_id": str, "latitude": float | null, "longitude": float | null, "type": "income" | "expense", "kind": "income" | "allocation" | "expense", "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "finance/transaction-photos/{id}/file/", "thumb": "finance/transaction-photos/{id}/thumb/", "created_at": str}` in the user's order (an upload goes last, `reorder-photos` changes it; the first is the row's thumbnail; Files below); copies (bulk copy, next month's plan) never take them. `amount` is signed; `type` mirrors its sign (`income` when >= 0); `kind` is its meaning (income category row, positive spending row, negative spending row). `latitude` and `longitude` must be sent together or both null.
 
 | Method, path | Request | Response |
 | :--- | :--- | :--- |
@@ -81,7 +81,7 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 | `PATCH categories/{id}/` | any of `{"name", "color", "budget_mode"}` | 200 Category (a color for the income category is ignored) |
 | `DELETE categories/{id}/?mob=YYYY-MM` | | 204 (rows from that month on deleted, category archived or deleted); 400 for the income category |
 | `POST categories/reorder/` | `{"category_ids": [int, ...]}` | 200 `{"success": true}`; 400 when an id is unknown |
-| `POST transactions/` | `{"category": int, "mob": int, "date": str, "name": str, "amount": str \| number, "type"?: "income" \| "expense", "is_paid"?: bool (true), "is_recurring"?: bool (false), "note"?: str}` | 201 Transaction. With `type` the amount's sign is set from it (income +, expense -); without, the amount keeps its sign |
+| `POST transactions/` | `{"category": int, "mob": int, "date": str, "name": str, "amount": str \| number, "type"?: "income" \| "expense", "is_paid"?: bool (true), "is_recurring"?: bool (false), "note"?: str, "location_name"?: str, "google_place_id"?: str, "latitude"?: float \| null, "longitude"?: float \| null}` | 201 Transaction. With `type` the amount's sign is set from it (income +, expense -); without, the amount keeps its sign |
 | `PATCH transactions/{id}/` | any create field | 200 Transaction |
 | `DELETE transactions/{id}/` | | 204 |
 | `POST transactions/bulk/` | `{"ids": [int, ...], "action": "pay" \| "unpay" \| "recurring" \| "not_recurring" \| "delete" \| "copy"}` | 200 `{"count": int}` (rows touched; others' ids ignored) |
@@ -89,6 +89,8 @@ Base path `/api/`. JSON in and out. Every endpoint except `POST auth/google/` ne
 | `POST transactions/{id}/reorder-photos/` | `{"photo_ids": [int, ...]}` (photos of this row; listed ones get positions 0..n-1, others keep theirs) | 200 `{"success": true}`; 400 `"Some photos are not of this transaction."` |
 | `DELETE transaction-photos/{id}/` | | 204 (stored file deleted too) |
 | `GET transaction-photos/{id}/file/`, `GET transaction-photos/{id}/thumb/` | | 200 bytes (photo, thumbnail) |
+| `GET places/?q=&session=[&lat=&lng=]` | `q`, `session`, optional `lat`/`lng` | 200 `[Place]` (Google's suggestions, Indonesia, all place types; empty `q` = `[]`) |
+| `GET places/{place_id}/?session=` | `session` optional (closes autocomplete session) | 200 `{"latitude": float, "longitude": float}`; 400 on Google lookup failure |
 
 `mob_data` when the month does not exist (not the current month, no `auto_create=true`):
 ```json

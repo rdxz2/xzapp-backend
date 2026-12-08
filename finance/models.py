@@ -186,6 +186,10 @@ class Transaction(models.Model):
         help_text="Paid rows are actual; unpaid rows are planned"
     )
     note = models.TextField(blank=True, default='')
+    location_name = models.CharField(max_length=255, blank=True, default='')
+    google_place_id = models.CharField(max_length=255, blank=True, default='')
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
     is_recurring = models.BooleanField(
         default=False,
         help_text="Copied into the next MOB as an unpaid (planned) row"

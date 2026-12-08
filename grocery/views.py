@@ -7,14 +7,13 @@ from rest_framework.response import Response
 
 from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
 from xzapp.ordering import reorder
+from xzapp.places import PlaceSearchSerializer, search_places
 
 from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
-from .places import search_places
 from .serializers import (
     ItemDetailSerializer,
     ItemPhotoSerializer,
     ItemSerializer,
-    PlaceSearchSerializer,
     RowReorderSerializer,
     RowSerializer,
     StoreSerializer,
@@ -105,13 +104,16 @@ class StoreViewSet(NamedViewSet):
         return Response(StoreSerializer(store).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
+STORE_TYPES = ['grocery_store', 'supermarket', 'convenience_store', 'market', 'hypermarket']
+
+
 class PlaceViewSet(viewsets.ViewSet):
-    """Google Maps store search (`?q=&session=&lat=&lng=`); nothing from Google is stored (places.py)."""
+    """Google Maps store search (`?q=&session=&lat=&lng=`); nothing from Google is stored (xzapp/places.py)."""
 
     def list(self, request):
         serializer = PlaceSearchSerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        return Response(search_places(**serializer.validated_data))
+        return Response(search_places(**serializer.validated_data, included_primary_types=STORE_TYPES))
 
 
 class TripViewSet(viewsets.ModelViewSet):

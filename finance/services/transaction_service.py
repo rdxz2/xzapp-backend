@@ -20,6 +20,10 @@ def bulk_update_transactions(rows: QuerySet, action: str) -> int:
                 amount=tx.amount,
                 is_paid=tx.is_paid,
                 note=tx.note,
+                location_name=tx.location_name,
+                google_place_id=tx.google_place_id,
+                latitude=tx.latitude,
+                longitude=tx.longitude,
             )
             for tx in rows
         ]

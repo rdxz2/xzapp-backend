@@ -3,6 +3,8 @@ import importlib
 import io
 from datetime import date
 from decimal import Decimal
+from unittest.mock import MagicMock, patch
+import requests
 from django.apps import apps
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -14,7 +16,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import Token
-from grocery.tests import image_file
+from grocery.tests import google_response, image_file
 from .models import CATEGORY_COLOR_POOL, INCOME_CATEGORY_COLOR, Board, MOB, Category, Transaction, TransactionPhoto
 from .services import get_or_create_mob
 
@@ -1031,6 +1033,7 @@ class AuthAndIsolationTests(FinanceTestCase):
             "/api/finance/boards/", f"/api/finance/boards/{self.board_id}/mob_data/?mob=2026-10",
             f"/api/finance/boards/{self.board_id}/suggestions/", f"/api/finance/boards/{self.board_id}/export_csv/",
             f"/api/finance/categories/?board={self.board_id}", f"/api/finance/transactions/{self.tx_id}/",
+            "/api/finance/places/?q=cafe", "/api/finance/places/P1/",
         ):
             res = anonymous.get(path)
             self.assertEqual(res.status_code, 401, path)
@@ -1093,3 +1096,122 @@ class AuthAndIsolationTests(FinanceTestCase):
         self.assertEqual(Board.objects.get(pk=unowned.pk).user, self.client.user)
         self.assertEqual(Board.objects.get(pk=self.board_id).user, self.client.user)
         self.assertIn("Old", [b["name"] for b in self.client.get("/api/finance/boards/").data])
+
+
+class TransactionLocationTests(FinanceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.board_id = self.make_board(categories=("Food",))
+        data = self.mob_data(self.board_id, "2026-10")
+        self.mob_id = data["mob_id"]
+        self.food_id = self.category(data, "Food")["id"]
+
+    def test_create_update_clear_and_copy_location(self):
+        res = self.post_tx(
+            self.food_id, self.mob_id, "2026-10-05", "Coffee", "35000", "expense",
+            is_recurring=True,
+            location_name="Starbucks Kemang",
+            google_place_id="ChIJ123",
+            latitude=-6.261493,
+            longitude=106.8106,
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["location_name"], "Starbucks Kemang")
+        self.assertEqual(res.data["google_place_id"], "ChIJ123")
+        self.assertAlmostEqual(res.data["latitude"], -6.261493)
+        self.assertAlmostEqual(res.data["longitude"], 106.8106)
+        tx_id = res.data["id"]
+
+        # Bulk copy carries location
+        self.assertEqual(
+            self.client.post("/api/finance/transactions/bulk/", {"ids": [tx_id], "action": "copy"}, format="json").status_code,
+            200,
+        )
+        copy = Transaction.objects.exclude(pk=tx_id).get()
+        self.assertEqual((copy.location_name, copy.google_place_id), ("Starbucks Kemang", "ChIJ123"))
+        self.assertAlmostEqual(copy.latitude, -6.261493)
+        self.assertAlmostEqual(copy.longitude, 106.8106)
+
+        # Recurring plan copy into next month carries location
+        nov = self.mob_data(self.board_id, "2026-11")
+        nov_tx = self.category(nov, "Food")["transactions"][0]
+        self.assertEqual((nov_tx["location_name"], nov_tx["google_place_id"]), ("Starbucks Kemang", "ChIJ123"))
+        self.assertAlmostEqual(nov_tx["latitude"], -6.261493)
+        self.assertAlmostEqual(nov_tx["longitude"], 106.8106)
+
+        # Clearing location via PATCH
+        patch_res = self.client.patch(
+            f"/api/finance/transactions/{tx_id}/",
+            {"location_name": "", "google_place_id": "", "latitude": None, "longitude": None},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(
+            (patch_res.data["location_name"], patch_res.data["google_place_id"], patch_res.data["latitude"], patch_res.data["longitude"]),
+            ("", "", None, None),
+        )
+
+    def test_partial_or_out_of_range_coordinates_are_refused(self):
+        res = self.post_tx(self.food_id, self.mob_id, "2026-10-05", "Coffee", "35000", "expense", latitude=-6.26)
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "Send both latitude and longitude, or neither."))
+
+        res = self.post_tx(
+            self.food_id, self.mob_id, "2026-10-05", "Coffee", "35000", "expense", latitude=91, longitude=106.8,
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("latitude", res.data)
+
+        # Also checked on PATCH when category and amount do not change
+        tx_id = self.post_tx(self.food_id, self.mob_id, "2026-10-05", "Coffee", "35000", "expense").data["id"]
+        res = self.client.patch(f"/api/finance/transactions/{tx_id}/", {"longitude": 106.8}, format="json")
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "Send both latitude and longitude, or neither."))
+
+
+class FinancePlaceTests(FinanceTestCase):
+    """`GET finance/places/` (all place types) and `GET finance/places/{place_id}/` (lat/lng lookup)."""
+
+    def test_search_sends_no_primary_type_filter(self):
+        session = MagicMock()
+        session.post.return_value = google_response(body={"suggestions": [
+            {"placePrediction": {
+                "placeId": "P1", "distanceMeters": 420,
+                "structuredFormat": {"mainText": {"text": "Kopi Tuku"}, "secondaryText": {"text": "Cipete"}},
+            }},
+        ]})
+        with patch("xzapp.places.google_session", return_value=session):
+            res = self.client.get("/api/finance/places/", {"q": "kopi", "session": "tok-1", "lat": "-6.26", "lng": "106.81"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, [{"place_id": "P1", "name": "Kopi Tuku", "address": "Cipete", "distance_meters": 420}])
+        body = session.post.call_args.kwargs["json"]
+        self.assertNotIn("includedPrimaryTypes", body)
+        self.assertEqual(body["includedRegionCodes"], ["id"])
+        self.assertEqual(body["sessionToken"], "tok-1")
+
+    def test_place_location_lookup_returns_coordinates(self):
+        session = MagicMock()
+        session.get.return_value = google_response(body={"location": {"latitude": -6.261493, "longitude": 106.8106}})
+        with patch("xzapp.places.google_session", return_value=session):
+            res = self.client.get("/api/finance/places/ChIJ123/", {"session": "tok-1"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {"latitude": -6.261493, "longitude": 106.8106})
+        session.get.assert_called_once_with(
+            "https://places.googleapis.com/v1/places/ChIJ123",
+            headers={"X-Goog-FieldMask": "location"},
+            params={"sessionToken": "tok-1"},
+            timeout=10,
+        )
+
+    def test_place_location_errors_are_400(self):
+        session = MagicMock()
+        session.get.return_value = google_response(404, {"error": {"message": "Place not found."}})
+        with patch("xzapp.places.google_session", return_value=session):
+            res = self.client.get("/api/finance/places/bad-id/")
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "Google Maps place lookup failed: Place not found."))
+
+        session.get.side_effect = requests.Timeout()
+        with patch("xzapp.places.google_session", return_value=session):
+            res = self.client.get("/api/finance/places/ChIJ123/")
+        self.assertEqual(
+            (res.status_code, res.data["detail"]),
+            (400, "Google Maps place lookup failed: no answer from Google, try again."),
+        )

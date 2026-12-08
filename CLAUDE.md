@@ -14,11 +14,11 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-aut
 
 ## Layout
 ```
-xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), ordering.py (reorder: user-chosen positions, every app), wsgi.py
+xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), wsgi.py
 accounts/     Google login, me, logout; Token model (knox, named); management command create_token
 finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
-grocery/      models.py, serializers.py, views.py, urls.py, services.py, places.py (Google Maps search), admin.py, migrations/0002_seed_units.py, tests.py
+grocery/      models.py, serializers.py, views.py, urls.py, services.py, admin.py, migrations/0002_seed_units.py, tests.py
 knowledge/    models.py, serializers.py, views.py, urls.py, admin.py, tests.py
 mcp/          Todo MCP server (stdio) -> mcp/README.md
 docs/         deploy.md (Cloud Run runbook, run by the owner), grocery-later.md (Grocery work planned for later)
@@ -82,7 +82,7 @@ Finance is a tool to **plan and track** personal financial statements: the user 
 - `Board`: `user` (FK `auth.User`, nullable, `related_name='boards'`), `name`, `created_at`, `updated_at`; `get_period_for_mob(mob_str)`, `get_mob_for_date(date)`.
 - `MOB`: `board`, `mob_str` (`YYYY-MM`), `start_date`, `end_date`, `created_at`, `updated_at`; unique `(board, mob_str)`.
 - `Category`: `board`, `name` (unique per board on `Lower('name')`), `order`, `color` (`#rrggbb`, default `random_category_color()`), `is_income` (one per board, partial unique constraint), `budget_mode` (`rollover` / `budgeted` / `flow`, `FUNDED_MODES` = rollover + budgeted), `archived_from`, `created_at`; `is_funded`, `is_flow`, `is_visible_in(mob_str)`. `protect_income_category` (`pre_delete`) refuses deleting the income category unless its board is deleted. `INCOME_CATEGORY_COLOR`, `CATEGORY_COLOR_POOL`.
-- `Transaction`: `category`, `mob`, `date`, `name`, `amount` (signed), `is_paid`, `is_recurring`, `note`, `created_at`, `updated_at`; `kind` = `income` / `allocation` / `expense`.
+- `Transaction`: `category`, `mob`, `date`, `name`, `amount` (signed), `is_paid`, `is_recurring`, `note`, `location_name`, `google_place_id`, `latitude`, `longitude`, `created_at`, `updated_at`; `kind` = `income` / `allocation` / `expense`. `latitude` and `longitude` must be sent together or both null. Bulk copy and next-month plan copy carry location fields.
 - `TransactionPhoto` (extends `xzapp.files.Photo`, `API_PATH = 'finance/transaction-photos/'`; migration 0006 added `thumb`): `transaction` (`related_name='photos'`), `position`; ordered by `position`, id (migration 0005 numbered existing photos in upload order); `file_path`; `delete_stored_files` receiver.
 
 ### Services (`finance/services/`)
@@ -114,6 +114,8 @@ Request and response shapes: see `README.md` ("API contract").
 | POST | `transactions/{id}/reorder-photos/` | `{"photo_ids": [...]}`; the first is the row's thumbnail |
 | DELETE | `transaction-photos/{id}/` | |
 | GET | `transaction-photos/{id}/file/`, `.../thumb/` | bytes (photo, thumbnail) |
+| GET | `places/?q=&session=[&lat=&lng=]` | Google Maps place search (all place types, Indonesia) |
+| GET | `places/{place_id}/?session=` | Google Maps Place Details coordinate lookup (`{latitude, longitude}`) |
 
 ## Grocery
 
@@ -144,7 +146,7 @@ Grocery plans and tracks grocery trips, like a workout logger: plan a trip (date
 ### Services (`grocery/services.py`)
 - Querysets read by the serializers: `items_of(user)` (items with `visible_photos` and `latest_rows`), `rows_of(user)` (rows with photos and their item as in `items_of`), `trips_of(user)` (trips with `row_count`, `checked_count`, `subtotal`, `grand_total`).
 - `find_or_create(model, user, typed_name, **new_values)`, `find_or_create_store(user, typed_name, google_place_id='')` (rule 11), `purchases()`, `last_purchase(item, exclude_trip_id=None)`, `start_trip`, `finish_trip`, `copy_trip(trip, date)`; `LATEST_FIRST`. Reordering uses `xzapp/ordering.reorder` (rule 9).
-- `places.py` (rule 12): `search_places(q, session, lat, lng)`, `google_session()` (an ADC `AuthorizedSession`, created once and reused).
+- `xzapp/places.py` (shared with Finance): `search_places(q, session, lat, lng, included_primary_types)`, `get_place_location(place_id, session)`, `google_session()` (an ADC `AuthorizedSession`, created once and reused).
 - Validation lives in `serializers.py` (row rules, trip tax / discount, rename conflicts); business-rule errors are raised from `validate()`, so their `detail` has no field prefix. `RowSerializer.trip` is scoped to the request user in `get_fields`. Views answer every trip write with the trip detail, read again through `trips_of` (fresh totals).
 
 ### Endpoints (`/api/grocery/`, `grocery/urls.py`)

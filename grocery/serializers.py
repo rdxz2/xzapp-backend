@@ -275,17 +275,3 @@ class TripCopySerializer(serializers.Serializer):
 
 class RowReorderSerializer(serializers.Serializer):
     row_ids = serializers.ListField(child=serializers.IntegerField())
-
-
-class PlaceSearchSerializer(serializers.Serializer):
-    """Query of `GET places/`: the arguments of places.search_places."""
-
-    q = serializers.CharField(required=False, allow_blank=True)
-    session = serializers.CharField(required=False, allow_blank=True)
-    lat = serializers.FloatField(required=False, min_value=-90, max_value=90)
-    lng = serializers.FloatField(required=False, min_value=-180, max_value=180)
-
-    def validate(self, data):
-        if ('lat' in data) != ('lng' in data):
-            raise serializers.ValidationError('Send both lat and lng, or neither.')
-        return data

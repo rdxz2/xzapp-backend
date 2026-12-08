@@ -5,6 +5,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
+from xzapp.places import PlaceSearchSerializer, get_place_location, search_places
 
 from .models import Board, Category, Transaction, TransactionPhoto
 from .serializers import (
@@ -167,3 +168,17 @@ class TransactionViewSet(
 class TransactionPhotoViewSet(PhotoViewSet):
     def get_queryset(self):
         return TransactionPhoto.objects.filter(transaction__mob__board__user=self.request.user)
+
+
+class PlaceViewSet(viewsets.ViewSet):
+    """Google Maps place search (`GET places/`) and coordinate lookup (`GET places/{place_id}/`)."""
+
+    lookup_value_regex = r'[^/]+'
+
+    def list(self, request):
+        serializer = PlaceSearchSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(search_places(**serializer.validated_data))
+
+    def retrieve(self, request, pk=None):
+        return Response(get_place_location(pk or '', session=request.query_params.get('session', '')))

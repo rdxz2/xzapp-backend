@@ -18,7 +18,7 @@ from storages.backends.gcloud import GoogleCloudStorage
 from accounts.models import Token
 from xzapp.files import file_response
 from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, UnitCode
-from .places import google_session
+from xzapp.places import google_session
 
 API = '/api/grocery/'
 
@@ -270,7 +270,7 @@ class PlaceSearchTests(GroceryTestCase):
         """GET places/ with this query; returns (API response, the mocked Google `post`)."""
         session = MagicMock()
         session.post.return_value = response
-        with patch('grocery.places.google_session', return_value=session):
+        with patch('xzapp.places.google_session', return_value=session):
             res = self.client.get(API + 'places/', query)
         return res, session.post
 
@@ -332,7 +332,7 @@ class PlaceSearchTests(GroceryTestCase):
     def test_no_answer_from_google_is_a_400(self):
         session = MagicMock()
         session.post.side_effect = requests.Timeout()
-        with patch('grocery.places.google_session', return_value=session):
+        with patch('xzapp.places.google_session', return_value=session):
             res = self.client.get(API + 'places/', {'q': 'hero'})
         self.assertEqual(
             (res.status_code, res.data['detail']), (400, 'Google Maps search failed: no answer from Google, try again.')
@@ -352,7 +352,7 @@ class PlaceSearchTests(GroceryTestCase):
         self.addCleanup(google_session.cache_clear)
         with (
             patch('google.auth.default', return_value=('credentials', 'quota-project')) as default,
-            patch('grocery.places.AuthorizedSession') as session_class,
+            patch('xzapp.places.AuthorizedSession') as session_class,
         ):
             self.assertIs(google_session(), google_session())
         default.assert_called_once_with(scopes=['https://www.googleapis.com/auth/cloud-platform'])
