@@ -4,11 +4,11 @@
 export CLOUDSDK_CONFIG := $(CURDIR)/.config/gcloud
 
 # Cloud Run deploy settings (`make deploy`, run by the owner only; first deploy and one-time setup: docs/deploy.md)
-PROJECT_ID := <gcp-project-id>
+PROJECT_ID := xz12321
 REGION := us-central1
 REPOSITORY := xzapp
-SERVICE := xzapp-api
-IMAGE := $(REGION)-docker.pkg.dev/$(PROJECT_ID)/$(REPOSITORY)/$(SERVICE):$(shell git rev-parse --short HEAD 2>/dev/null || echo latest)
+SERVICE := xzapp-backend
+IMAGE := $(REGION)-docker.pkg.dev/$(PROJECT_ID)/$(REPOSITORY)/backend:$(shell git rev-parse --short HEAD 2>/dev/null || echo latest)
 
 # Default command: build and run postgres + backend in one go
 dd:
