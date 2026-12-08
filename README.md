@@ -1,6 +1,6 @@
 # xzapp-backend
 
-Django REST API of the xzapp personal app suite and the source of truth for its Finance and Grocery business rules. The client
+Django REST API of the xzapp personal app suite and the source of truth for its Finance, Grocery and Knowledge business rules. The client
 is the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web). Business rules and
 contributor/agent guidelines: [CLAUDE.md](CLAUDE.md). Deploy runbook: [docs/deploy.md](docs/deploy.md).
 
@@ -18,6 +18,9 @@ contributor/agent guidelines: [CLAUDE.md](CLAUDE.md). Deploy runbook: [docs/depl
 - Grocery trips from plan to receipt: plan (date, store, items with quantity and unit), run in the store (actual prices, add or remove items), finish (tax, discount, grand total), copy into a new plan.
 - Master items and stores found by typed name, stores optionally linked to a Google Maps place (store search through the API, only the place id is stored), each item's last purchase, history and an estimated trip total; photos of receipts, rows and items (stored privately in Cloud Storage, served through the API).
 
+**Knowledge** (per user)
+- Plain-text knowledge base entries (`title`, `description` with whitespace preserved, ordered photos) searched server-side by multi-keyword matching (`?q=`).
+
 **Todo** (shared by every logged-in user)
 - Projects -> tasks -> subtasks (up to 10 levels), tags, deadlines, priorities, markdown descriptions, comments (by the user or by AI agents).
 - Subtree move, sibling reorder, cross-project Today / Upcoming queries through task filters, live updates over SSE.
@@ -26,7 +29,7 @@ contributor/agent guidelines: [CLAUDE.md](CLAUDE.md). Deploy runbook: [docs/depl
 **Accounts**: mandatory Google sign-in (allowlisted emails), API tokens that never expire (one per device, plus one for the MCP server).
 
 ## Stack
-Python 3.14 + `uv`, Django 6 + Django REST Framework, django-rest-knox, google-auth, django-storages (Cloud Storage) + Pillow, PostgreSQL 17 (SQLite fallback for tests), gunicorn + WhiteNoise. Project package `xzapp`, apps `accounts`, `finance`, `todo`, `grocery`. Production: Cloud Run + Postgres on a GCE VM ([docs/deploy.md](docs/deploy.md)).
+Python 3.14 + `uv`, Django 6 + Django REST Framework, django-rest-knox, google-auth, django-storages (Cloud Storage) + Pillow, PostgreSQL 17 (SQLite fallback for tests), gunicorn + WhiteNoise. Project package `xzapp`, apps `accounts`, `finance`, `todo`, `grocery`, `knowledge`. Production: Cloud Run + Postgres on a GCE VM ([docs/deploy.md](docs/deploy.md)).
 
 ## Quick start
 ```bash
@@ -193,6 +196,23 @@ Per user, like Finance. Quantities are decimal **strings** with 3 decimals (`"0.
 
 Business-rule messages: `"Quantity must be more than 0."`, `"Price cannot be negative."`, `"Discount cannot be negative."`, `"Discount cannot be more than the row amount."`, `"Enter a price to check this item."`, `"<Item> is already in this trip."`, `"Only a planned trip can start."`, `"Only a running trip can finish."`, `"<Item> is used in <n> trips."` / `"... in 1 trip."`, `"<Store> is used in <n> trips."`, `"Tax cannot be negative."`, `"<Name>" already exists.` (rename), `"Some rows are not in this trip."` (reorder), `"Some photos are not of this item."` (photo reorder), `"An item has at most 5 photos. Delete one first."`, `"Upload the image in the \"file\" field."`, `"The item of a row cannot change: remove the row and add the other item."`.
 
+### Knowledge (`knowledge/`)
+Per user.
+
+**Entry** object: `{"id": int, "title": str, "description": str, "photos": [Photo], "created_at": str, "updated_at": str}`. `photos` = `{"id": int, "file": "knowledge/entry-photos/{id}/file/", "thumb": "knowledge/entry-photos/{id}/thumb/", "created_at": str}` in the user's order (an upload goes last, `reorder-photos` changes it; the first is the entry's thumbnail). `description` keeps leading/trailing spaces and newlines as sent.
+
+| Method, path | Request | Response |
+| :--- | :--- | :--- |
+| `GET entries/?q=` | `q` optional, whitespace-separated keywords (every word matches `title` or `description`, case-insensitive) | 200 `[Entry]`, newest `updated_at` first |
+| `POST entries/` | `{"title": str, "description"?: str}` | 201 Entry |
+| `GET entries/{id}/` | | 200 Entry |
+| `PATCH entries/{id}/` | any of `{"title", "description"}` | 200 Entry |
+| `DELETE entries/{id}/` | | 204 (its photos go with it) |
+| `POST entries/{id}/photos/` | multipart `file` | 201 entry photo (goes last) |
+| `POST entries/{id}/reorder-photos/` | `{"photo_ids": [int, ...]}` | 200 `{"success": true}`; 400 `"Some photos are not of this entry."` |
+| `DELETE entry-photos/{id}/` | | 204 |
+| `GET entry-photos/{id}/file/`, `.../thumb/` | | 200 bytes (photo, thumbnail) |
+
 ### Todo (`todo/`)
 Projects, tags, tasks, comments and the SSE stream: see `CLAUDE.md` ("Todo" endpoints). Same token header.
 
@@ -232,6 +252,7 @@ accounts/    Google login, tokens, create_token command
 finance/     Finance app (models, serializers, views, services, claim_data command, tests)
 todo/        Todo app
 grocery/     Grocery app
+knowledge/   Knowledge app
 mcp/         Todo MCP server -> mcp/README.md
 docs/        deploy.md
 ```

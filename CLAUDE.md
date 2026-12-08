@@ -1,11 +1,12 @@
 # xzapp-backend
 
-Django REST API of the xzapp personal app suite, and the **single source of truth for the Finance and Grocery business rules**:
+Django REST API of the xzapp personal app suite, and the **single source of truth for the Finance, Grocery and Knowledge business rules**:
 - **Finance**: personal financial ledger: boards, monthly ledgers (MOB), board-level categories with budget modes, planned vs. paid rows, carry-over. Per user.
 - **Grocery**: grocery trips from plan to receipt (planned -> running -> done), master items and stores, rows with quantity, unit and price, each item's last purchase and history, photos (receipts, rows, items). Per user.
+- **Knowledge**: plain-text knowledge base: entries with title, description and ordered photos, searched server-side by multi-keyword matching (`?q=`). Per user.
 - **Todo**: projects -> tasks -> subtasks, tags, deadlines, priorities, markdown descriptions, task comments, plus an MCP server (`mcp/`) so Claude can manage tasks. Not per user.
 
-Client: the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web) uses Finance, Grocery and the auth endpoints. It follows the rules below; when a rule changes, it changes here first. Todo has no Flutter client yet (only the MCP server and the API).
+Client: the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web) uses Finance, Grocery, Knowledge and the auth endpoints. It follows the rules below; when a rule changes, it changes here first. Todo has no Flutter client yet (only the MCP server and the API).
 
 All code and docs are in English. Personal project, single owner today: breaking changes to models, rules and data are acceptable, but real data exists, so every model change needs a migration.
 
@@ -18,6 +19,7 @@ accounts/     Google login, me, logout; Token model (knox, named); management co
 finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
 grocery/      models.py, serializers.py, views.py, urls.py, services.py, places.py (Google Maps search), admin.py, migrations/0002_seed_units.py, tests.py
+knowledge/    models.py, serializers.py, views.py, urls.py, admin.py, tests.py
 mcp/          Todo MCP server (stdio) -> mcp/README.md
 docs/         deploy.md (Cloud Run runbook, run by the owner), grocery-later.md (Grocery work planned for later)
 scripts/      gcloud-setup.sh (one-time gcloud CLI + ADC login into .config/gcloud, run by the owner)
@@ -173,6 +175,27 @@ Request and response shapes: see `README.md` ("API contract", "Files", "Grocery"
 | POST | `trip-items/{id}/photos/` | multipart `file` |
 | DELETE | `trip-item-photos/{id}/` | |
 | GET | `trip-item-photos/{id}/file/`, `.../thumb/` | bytes (photo, thumbnail) |
+
+## Knowledge
+
+### Product direction
+Knowledge is a fast, plain-text personal knowledge base (no markdown) for capturing thoughts, notes, snippets and screenshots on the spot and retrieving them quickly.
+
+### Core business rules (source of truth)
+1. **Ownership**: every `Entry` belongs to one user (`Entry.user`); `EntryPhoto` follows its entry. Every query is filtered to the request user; another user's ids return 404.
+2. **Fields & ordering**: `title` (trimmed, max 255, required) and `description` (plain text, optional, `trim_whitespace=False` so indentation and leading/trailing newlines are preserved). Ordered newest edit first (`-updated_at`, `-id`).
+3. **Search** (`GET entries/?q=`, `knowledge/views.py` `EntryViewSet.get_queryset`): splits `q` on whitespace; every word must match `title` or `description` case-insensitively (`icontains`). Blank `q` returns all entries. Future vector or hybrid search swaps behind the same `?q=` query parameter.
+4. **Photos** (Files standard above): `EntryPhoto` (`API_PATH = 'knowledge/entry-photos/'`), any number per entry, in the user's order (`position`; an upload goes last, `entries/{id}/reorder-photos/` reorders them, the first is the entry's thumbnail in lists), deleted with their entry (stored files too).
+
+### Endpoints (`/api/knowledge/`, `knowledge/urls.py`)
+| Method | Path | Notes |
+| :--- | :--- | :--- |
+| GET, POST | `entries/?q=` | newest `updated_at` first; `q` multi-keyword match over `title` and `description` |
+| GET, PATCH, DELETE | `entries/{id}/` | `title`, `description`; delete cascades to photos |
+| POST | `entries/{id}/photos/` | multipart `file`; goes last |
+| POST | `entries/{id}/reorder-photos/` | `{"photo_ids": [...]}`; 400 `"Some photos are not of this entry."` |
+| DELETE | `entry-photos/{id}/` | |
+| GET | `entry-photos/{id}/file/`, `.../thumb/` | bytes (photo, thumbnail) |
 
 ## Todo
 
