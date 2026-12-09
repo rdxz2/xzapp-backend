@@ -1,239 +1,215 @@
-# Deploy runbook (Cloud Run + Postgres on a GCE VM)
+# Deploy runbook (Cloud Run + Postgres Docker on GCE VM)
 
-Step-by-step, run by hand by the owner. Agents never run these commands.
+Step-by-step reference for the production deployment of `xzapp-backend`.
 
-Target: the Django API as a Cloud Run service in `us-central1` (scale to zero, at most 1 instance), Postgres 17 on an
-existing GCE VM reached over its internal IP through Direct VPC egress. Later a Google Cloud load balancer routes
-`https://<domain>/api/*` to this service and everything else to the Flutter web container.
+## Production configuration
 
-Placeholders used below (replace them everywhere):
-
-| Placeholder | Meaning |
+| Setting | Value |
 | :--- | :--- |
-| `<project-id>` / `<project-number>` | GCP project (`gcloud projects describe <project-id> --format 'value(projectNumber)'`) |
-| `<network>` / `<subnet>` | VPC network and a subnet in `us-central1` (the VM's subnet works; Direct VPC egress needs a /26 or larger) |
-| `<subnet-range>` | That subnet's primary range, e.g. `10.128.0.0/20` (`gcloud compute networks subnets describe <subnet> --region us-central1 --format 'value(ipCidrRange)'`) |
-| `<vm>` / `<zone>` / `<vm-internal-ip>` | The Postgres VM |
-| `<domain>` | The public domain the load balancer will serve |
-| `<your-gmail>` | The Google account allowed to log in |
-| `<bucket>` | The Cloud Storage bucket for uploaded files (photos), in `us-central1` |
+| **GCP Project** | `xz12321` (project number `628308393194`) |
+| **Region** | `us-central1` |
+| **gcloud config** | `.config/gcloud` in this repo (never `~/.config/gcloud`; initialized via `scripts/gcloud-setup.sh xz12321`) |
+| **Artifact Registry** | `us-central1-docker.pkg.dev/xz12321/xzapp/backend` |
+| **Cloud Run Service** | `xzapp-backend` (`https://xzapp-backend-628308393194.us-central1.run.app`) |
+| **Frontend Origin (CORS)** | `https://xzapp-flutter-web-628308393194.us-central1.run.app` |
+| **Runtime Service Account** | `xzapp-12321@xz12321.iam.gserviceaccount.com` |
+| **Cloud Storage Bucket** | `gs://xzapp12321` (`GS_LOCATION=prod`) |
+| **VPC / Subnet** | `default` / `default` (`10.128.0.0/20`, Direct VPC egress `private-ranges-only`) |
+| **Postgres VM** | `instance-20261205-081916` (`us-central1-f`, internal IP `10.128.0.2`, no external IP, tag `allow-in-postgres-xzapp`) |
+| **Firewall Rule** | `allow-cloudrun-postgres` (`INGRESS`, `tcp:5432`, `10.128.0.0/20` → `allow-in-postgres-xzapp`) |
+| **Secret Manager** | `xzapp-secret-key` (`SECRET_KEY`), `xzapp-db-password` (`POSTGRES_PASSWORD`) |
 
-Every command below uses this repo's own gcloud config (personal account, `.config/gcloud`), never `~/.config/gcloud`.
-Set it up once with `scripts/gcloud-setup.sh <project-id>`, then export it in the shell you run this runbook from
-(the `Makefile` exports it for `make deploy`):
+---
+
+## Routine deploys
+
+From the repo root (`Makefile` exports `CLOUDSDK_CONFIG=$PWD/.config/gcloud`):
+
+```bash
+make deploy
+```
+
+This builds `us-central1-docker.pkg.dev/xz12321/xzapp/backend:<git-sha>` with Cloud Build and deploys it to `xzapp-backend` (keeping existing env vars, secrets, and Direct VPC egress settings; the container runs `python manage.py migrate --noinput` on startup).
+
+To update environment variables after editing the gitignored `cloudrun.env.yaml`:
 
 ```bash
 export CLOUDSDK_CONFIG="$PWD/.config/gcloud"
-export PROJECT_ID=<project-id> REGION=us-central1 SERVICE=xzapp-api REPOSITORY=xzapp
-export IMAGE=$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$SERVICE:$(git rev-parse --short HEAD)
-gcloud config set project $PROJECT_ID
+gcloud run services update xzapp-backend \
+  --project=xz12321 \
+  --region=us-central1 \
+  --env-vars-file=cloudrun.env.yaml \
+  --set-secrets="SECRET_KEY=xzapp-secret-key:latest,POSTGRES_PASSWORD=xzapp-db-password:latest"
 ```
 
-## 0. Back up the local database first
-Before anything else, and before every `make migrate` on the local Docker stack (the new migrations drop
-`MOB.reviewed_at` and the `UserSettings` table):
+---
+
+## Initial one-time setup (reference)
+
+Every command below uses this repo's personal gcloud config:
 
 ```bash
-docker compose up -d postgres
-mkdir -p ~/backups
-docker compose exec -T postgres pg_dump -U postgres -d xzapp -Fc > ~/backups/xzapp-$(date +%Y%m%d-%H%M).dump
+export CLOUDSDK_CONFIG="$PWD/.config/gcloud"
+export PROJECT_ID=xz12321
+export PROJECT_NUMBER=628308393194
+export REGION=us-central1
+export REPOSITORY=xzapp
+export SERVICE=xzapp-backend
+export RUN_SA="xzapp-12321@${PROJECT_ID}.iam.gserviceaccount.com"
+export IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/backend:$(git rev-parse --short HEAD)"
 ```
 
-## 1. One-time project setup
+### 1. APIs, Artifact Registry, and IAM
+
 ```bash
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
-  secretmanager.googleapis.com compute.googleapis.com
+gcloud services enable \
+  run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
+  secretmanager.googleapis.com compute.googleapis.com places.googleapis.com \
+  --project="${PROJECT_ID}"
 
-gcloud artifacts repositories create $REPOSITORY --repository-format docker --location $REGION
+gcloud artifacts repositories create "${REPOSITORY}" \
+  --project="${PROJECT_ID}" --repository-format=docker --location="${REGION}"
 
-# Runtime identity of the service (and of the management job)
-gcloud iam service-accounts create xzapp-api --display-name "xzapp API (Cloud Run)"
-export RUN_SA=xzapp-api@$PROJECT_ID.iam.gserviceaccount.com
-```
-
-## 2. Google sign-in client ids
-Google Cloud console > APIs & Services > Credentials > Create credentials > OAuth client ID (configure the consent
-screen first, External, add yourself as a test user):
-- Web application: authorized JavaScript origins `https://<domain>` and `http://localhost:<port>` for Flutter web dev.
-- Android: package `com.rdxz2.xzapp` (check `applicationId` in the Flutter app) and the SHA-1 of each signing key
-  (debug and release, `keytool -list -v -keystore <keystore>`).
-- iOS: the app's bundle id.
-
-`GOOGLE_OAUTH_CLIENT_IDS` lists all three client ids (the `aud` of the ID token is the web client id on web and,
-with `serverClientId` set in the Flutter app, on Android too).
-
-## 3. Secrets
-```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(50), end='')" | gcloud secrets create xzapp-secret-key --data-file=-
-python3 -c "import secrets; print(secrets.token_urlsafe(24), end='')" | gcloud secrets create xzapp-db-password --data-file=-
-
-for s in xzapp-secret-key xzapp-db-password; do
-  gcloud secrets add-iam-policy-binding $s --member serviceAccount:$RUN_SA --role roles/secretmanager.secretAccessor
+# Runtime SA roles (Artifact Registry, Secret Manager, GCS photos, Places API)
+for role in roles/artifactregistry.reader roles/secretmanager.secretAccessor \
+            roles/storage.objectUser roles/serviceusage.serviceUsageConsumer; do
+  gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+    --member="serviceAccount:${RUN_SA}" --role="${role}"
 done
 
-gcloud secrets versions access latest --secret xzapp-db-password; echo   # needed once, for the database role below
+# Cloud Build default SA roles
+for role in roles/artifactregistry.writer roles/logging.logWriter; do
+  gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" --role="${role}"
+done
+gcloud storage buckets add-iam-policy-binding "gs://${PROJECT_ID}_cloudbuild" \
+  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+  --role="roles/storage.objectViewer"
 ```
 
-## 4. Postgres on the VM
-SSH in (`gcloud compute ssh <vm> --zone <zone>`), then:
+### 2. Secrets (Secret Manager)
 
 ```bash
-sudo -u postgres psql -c "CREATE ROLE xzapp LOGIN PASSWORD '<db-password from step 3>';"
-sudo -u postgres psql -c "CREATE DATABASE xzapp OWNER xzapp;"
+python3 -c "import secrets; print(secrets.token_urlsafe(50), end='')" \
+  | gcloud secrets create xzapp-secret-key --project="${PROJECT_ID}" --replication-policy=automatic --data-file=-
+
+python3 -c "import secrets; print(secrets.token_urlsafe(24), end='')" \
+  | gcloud secrets create xzapp-db-password --project="${PROJECT_ID}" --replication-policy=automatic --data-file=-
 ```
 
-- `postgresql.conf` (`sudo -u postgres psql -c 'SHOW config_file;'`): `listen_addresses = 'localhost,<vm-internal-ip>'`
-- `pg_hba.conf` (`SHOW hba_file;`), one line for the Cloud Run subnet:
-  `host  xzapp  xzapp  <subnet-range>  scram-sha-256`
-- `sudo systemctl restart postgresql`
+### 3. Firewall rule & Postgres Docker container on the VM
 
-Firewall rule, from your machine (tag the VM if it has no tag yet):
+Firewall rule allowing Cloud Run's Direct VPC egress subnet (`10.128.0.0/20`) to reach Postgres on the VM:
 
 ```bash
-gcloud compute instances add-tags <vm> --zone <zone> --tags postgres
-gcloud compute firewall-rules create allow-cloudrun-postgres --network <network> --direction INGRESS \
-  --action ALLOW --rules tcp:5432 --source-ranges <subnet-range> --target-tags postgres
+gcloud compute firewall-rules create allow-cloudrun-postgres \
+  --project="${PROJECT_ID}" \
+  --network=default \
+  --direction=INGRESS \
+  --action=ALLOW \
+  --rules=tcp:5432 \
+  --source-ranges=10.128.0.0/20 \
+  --target-tags=allow-in-postgres-xzapp
 ```
 
-## 5. Move the data (before the first deploy)
-Restore the local dump on the VM before the first deploy, so the container's `migrate` applies the new migrations on
-top of the existing data:
+On `instance-20261205-081916` (`us-central1-f`, internal IP `10.128.0.2`), the `postgres` (`postgres:18`) container mounts named volume `pgdata:/var/lib/postgresql` and binds both loopback and the internal VPC IP (the VM has no external IP):
 
 ```bash
-gcloud compute scp ~/backups/xzapp-<timestamp>.dump <vm>:/tmp/xzapp.dump --zone <zone>
-gcloud compute ssh <vm> --zone <zone> -- \
-  "PGPASSWORD='<db-password>' pg_restore --no-owner --role xzapp -h localhost -U xzapp -d xzapp /tmp/xzapp.dump && rm /tmp/xzapp.dump"
+sudo docker run -d \
+  --name postgres \
+  --restart unless-stopped \
+  -p 127.0.0.1:5432:5432 \
+  -p 10.128.0.2:5432:5432 \
+  -v pgdata:/var/lib/postgresql \
+  postgres:18
 ```
 
-## 6. Build and push the image
-Either Cloud Build (no local Docker needed):
+Create the `xzapp` role and database using the password stored in Secret Manager:
 
 ```bash
-gcloud builds submit --tag $IMAGE .
+DB_PASS="$(gcloud secrets versions access latest --secret=xzapp-db-password --project="${PROJECT_ID}")"
+gcloud compute ssh instance-20261205-081916 --zone=us-central1-f --project="${PROJECT_ID}" -- \
+  "sudo docker exec -i postgres psql -U postgres -v ON_ERROR_STOP=1 -c \"CREATE ROLE xzapp LOGIN PASSWORD '${DB_PASS}';\" -c \"CREATE DATABASE xzapp OWNER xzapp;\""
 ```
 
-or local Docker:
+### 4. Environment file (`cloudrun.env.yaml`, gitignored)
 
-```bash
-gcloud auth configure-docker $REGION-docker.pkg.dev
-docker build --platform linux/amd64 -t $IMAGE .
-docker push $IMAGE
-```
-
-## 7. Environment file
-Create `cloudrun.env.yaml` (gitignored; no secrets in it). The service URL is
-`https://$SERVICE-<project-number>.$REGION.run.app`:
+No secrets live in this file (`SECRET_KEY` and `POSTGRES_PASSWORD` come from Secret Manager):
 
 ```yaml
 DEBUG: "false"
-ALLOWED_HOSTS: "<domain>,xzapp-api-<project-number>.us-central1.run.app"
-CSRF_TRUSTED_ORIGINS: "https://<domain>,https://xzapp-api-<project-number>.us-central1.run.app"
-DB_HOST: "<vm-internal-ip>"
+ALLOWED_HOSTS: "xzapp-backend-628308393194.us-central1.run.app"
+CSRF_TRUSTED_ORIGINS: "https://xzapp-backend-628308393194.us-central1.run.app"
+CORS_ALLOWED_ORIGINS: "https://xzapp-flutter-web-628308393194.us-central1.run.app"
+DB_HOST: "10.128.0.2"
 DB_PORT: "5432"
 POSTGRES_DB: "xzapp"
 POSTGRES_USER: "xzapp"
-GOOGLE_OAUTH_CLIENT_IDS: "<web-client-id>.apps.googleusercontent.com,<android-client-id>.apps.googleusercontent.com,<ios-client-id>.apps.googleusercontent.com"
+GOOGLE_OAUTH_CLIENT_IDS: "<web-client-id>,<android-client-id>,<ios-client-id>"
 ALLOWED_EMAILS: "<your-gmail>"
-GS_BUCKET_NAME: "<bucket>"
+GS_BUCKET_NAME: "xzapp12321"
 GS_LOCATION: "prod"
 ```
 
-CORS variables stay unset: behind the load balancer the Flutter web app and the API share one origin.
-
-## 7b. Bucket access for uploaded files
-The service reads and writes photos in `<bucket>` with its service account (ADC, no key). Grant it object access on
-that bucket only (create, read, delete objects; no ACL or IAM changes on objects); objects stay private, the API
-serves them:
+### 5. First build & Cloud Run deploy
 
 ```bash
-gcloud storage buckets add-iam-policy-binding gs://<bucket> --member=serviceAccount:$RUN_SA --role=roles/storage.objectUser
-```
+gcloud builds submit --project="${PROJECT_ID}" --region="${REGION}" --tag="${IMAGE}" .
 
-On a service deployed before this step, add `GS_BUCKET_NAME` and `GS_LOCATION` to `cloudrun.env.yaml` and apply it
-with the env var update command under "Later deploys".
-
-## 7c. Google Maps store search (Places API)
-`GET /api/grocery/places/` calls Places API (New) Autocomplete with the service account (ADC, no API key). The project
-needs billing linked and the API enabled:
-
-```bash
-gcloud services enable places.googleapis.com
-```
-
-Only if searches fail with a serviceusage permission error, let the service account use the project's APIs:
-
-```bash
-gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUN_SA \
-  --role=roles/serviceusage.serviceUsageConsumer
-```
-
-Recommended: a budget alert and a daily quota cap on Autocomplete requests (10,000 free calls a month, pricing since
-March 2025, far above one user's use). Locally the owner's ADC bills its quota project (`scripts/gcloud-setup.sh`).
-
-## 8. First deploy
-```bash
-gcloud run deploy $SERVICE --image $IMAGE --region $REGION \
-  --service-account $RUN_SA \
+gcloud run deploy "${SERVICE}" \
+  --project="${PROJECT_ID}" \
+  --region="${REGION}" \
+  --image="${IMAGE}" \
+  --service-account="${RUN_SA}" \
   --allow-unauthenticated \
-  --min-instances 0 --max-instances 1 \
-  --cpu 1 --memory 512Mi \
-  --network <network> --subnet <subnet> --vpc-egress private-ranges-only \
-  --env-vars-file cloudrun.env.yaml \
-  --set-secrets SECRET_KEY=xzapp-secret-key:latest,POSTGRES_PASSWORD=xzapp-db-password:latest
+  --min-instances=0 \
+  --max-instances=1 \
+  --cpu=1 \
+  --memory=512Mi \
+  --port=8080 \
+  --network=default \
+  --subnet=default \
+  --vpc-egress=private-ranges-only \
+  --env-vars-file=cloudrun.env.yaml \
+  --set-secrets="SECRET_KEY=xzapp-secret-key:latest,POSTGRES_PASSWORD=xzapp-db-password:latest"
 ```
 
-- `--allow-unauthenticated`: the app does its own auth (Google login, tokens); every endpoint but
-  `/api/auth/google/` refuses requests without a token.
-- `private-ranges-only`: only traffic to private IPs (the VM) goes through the VPC; Google's sign-in certificates
-  are fetched over the internet directly.
-- The container runs `migrate` and then gunicorn on every start (watch the first start:
-  `gcloud run services logs read $SERVICE --region $REGION`).
+- `--allow-unauthenticated`: Cloud Run is reachable over HTTPS while Django enforces Google Sign-In (`ALLOWED_EMAILS`) and Knox tokens on every endpoint except `/api/auth/google/`.
+- `private-ranges-only`: only traffic to private IPs (`10.128.0.2`) routes through the VPC; outbound calls to Google APIs go directly over the internet.
 
-Check it: `curl https://$SERVICE-<project-number>.$REGION.run.app/api/auth/me/` answers 401 with
-`{"detail": "Authentication credentials were not provided."}`.
-
-## 9. After the first Google login
-Log in once from the Flutter app (this creates your user), then give it the existing data and make a token for the
-MCP server. Run the commands locally against the VM database through an SSH tunnel (keeps the token out of Cloud
-Logging):
+Verify:
 
 ```bash
-gcloud compute ssh <vm> --zone <zone> -- -N -L 5433:localhost:5432    # leave running; second terminal:
+curl -si -H "Origin: https://xzapp-flutter-web-628308393194.us-central1.run.app" \
+  https://xzapp-backend-628308393194.us-central1.run.app/api/auth/me/
+```
+
+Expected: `HTTP/2 401` with `{"detail":"Authentication credentials were not provided."}` and `access-control-allow-origin: https://xzapp-flutter-web-628308393194.us-central1.run.app`.
+
+---
+
+## Running `manage.py` against prod (SSH tunnel)
+
+After your first Google login in the app, you can run management commands (e.g. creating an MCP token or superuser) locally through an IAP SSH tunnel so tokens never appear in Cloud Logging:
+
+```bash
+export CLOUDSDK_CONFIG="$PWD/.config/gcloud"
+gcloud compute ssh instance-20261205-081916 --zone=us-central1-f --project=xz12321 -- -N -L 5433:127.0.0.1:5432
+```
+
+In a second terminal:
+
+```bash
+export CLOUDSDK_CONFIG="$PWD/.config/gcloud"
 export DB_HOST=127.0.0.1 DB_PORT=5433 POSTGRES_DB=xzapp POSTGRES_USER=xzapp
-export POSTGRES_PASSWORD=$(gcloud secrets versions access latest --secret xzapp-db-password)
-export SECRET_KEY=$(gcloud secrets versions access latest --secret xzapp-secret-key)
-uv run python manage.py claim_data <your-gmail>
-uv run python manage.py create_token <your-gmail> --name mcp     # prints the token once
+export POSTGRES_PASSWORD="$(gcloud secrets versions access latest --secret=xzapp-db-password --project=xz12321)"
+export SECRET_KEY="$(gcloud secrets versions access latest --secret=xzapp-secret-key --project=xz12321)"
+uv run python manage.py create_token <your-gmail> --name mcp
 # Optional, for /api/admin/: uv run python manage.py createsuperuser
 ```
 
-(`pg_hba.conf` usually already allows `host ... 127.0.0.1/32` for local connections; add a line if the tunnel is
-refused.)
+## Optional: Load balancer & custom domain (later)
 
-Alternative without a tunnel, a Cloud Run job on the same image (its output, so a token, lands in Cloud Logging):
-
-```bash
-gcloud run jobs create xzapp-manage --image $IMAGE --region $REGION --service-account $RUN_SA \
-  --network <network> --subnet <subnet> --vpc-egress private-ranges-only \
-  --env-vars-file cloudrun.env.yaml \
-  --set-secrets SECRET_KEY=xzapp-secret-key:latest,POSTGRES_PASSWORD=xzapp-db-password:latest \
-  --command python --args manage.py,claim_data,<your-gmail>
-gcloud run jobs execute xzapp-manage --region $REGION --wait
-```
-
-Then point the MCP server at the deployed API (`README.md`, "MCP server"): `TODO_API_URL=https://<domain>/api/todo`
-(or the run.app URL until the load balancer exists) and `XZAPP_API_TOKEN=<token>`.
-
-## 10. Load balancer (later)
-Global external Application Load Balancer for `<domain>` with a Google-managed certificate:
-- serverless NEG for `xzapp-api` (backend service `xzapp-api-backend`) and one for the Flutter web service;
-- URL map: path rule `/api/*` -> `xzapp-api-backend`, default -> the Flutter web backend;
-- once it works, optionally close the run.app URL: `gcloud run services update $SERVICE --region $REGION
-  --ingress internal-and-cloud-load-balancing`, and drop the run.app host from `ALLOWED_HOSTS` /
-  `CSRF_TRUSTED_ORIGINS`.
-
-## Later deploys
-Fill the placeholders at the top of the `Makefile` once, then `make deploy` (Cloud Build + `gcloud run deploy` with
-the new image; env vars, secrets and network settings stay as set in step 8). Change env vars with
-`gcloud run services update $SERVICE --region $REGION --env-vars-file cloudrun.env.yaml --set-secrets
-SECRET_KEY=xzapp-secret-key:latest,POSTGRES_PASSWORD=xzapp-db-password:latest` (secrets restated so they stay).
+If you later front both `xzapp-backend` and `xzapp-flutter-web` with a single HTTPS Load Balancer:
+- Route `/api/*` → serverless NEG for `xzapp-backend`, default → serverless NEG for `xzapp-flutter-web`.
+- Add the custom domain to `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS`, clear `CORS_ALLOWED_ORIGINS`, and rebuild the web app with `BACKEND_URL=""`.
