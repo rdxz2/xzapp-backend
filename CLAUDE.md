@@ -254,6 +254,6 @@ Knowledge is a fast, plain-text personal knowledge base (no markdown) for captur
 ## Documentation maintenance
 Update docs in the same change when you alter behavior, only in the file that owns the topic:
 - Business rules, models, endpoints, services, conventions -> this file.
-- API request/response shapes, setup, feature list -> `README.md`.
+- API request/response shapes, setup, MCP server registration -> `README.md`.
 - MCP tools -> `mcp/README.md`. Deploy steps -> `docs/deploy.md`.
 Keep docs factual: describe what exists, cite file paths, and delete outdated statements rather than annotating them.
