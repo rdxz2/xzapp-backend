@@ -47,6 +47,7 @@ Photos stored private in Cloud Storage, served only through API after ownership 
 | `PATCH, DELETE boards/{id}/` | `{"name"}` | 200 Board / 204 (cascades) |
 | `GET boards/{id}/mob_data/?mob=YYYY-MM[&auto_create=true]` | `mob` default current month | see below |
 | `GET boards/{id}/suggestions/` | | `[{"name", "category", "amount", "count", "last_date"}]`, max 300 |
+| `GET boards/{id}/location_suggestions/` | | `[{"location_name", "google_place_id", "latitude", "longitude", "count", "last_date"}]`, max 300 |
 | `POST boards/{id}/import_csv/` | multipart `file` | 201 `{"success", "count", "message"}`; 400 `{"detail", "errors": ["Row 2: ..."]}` |
 | `GET boards/{id}/export_csv/` | | `text/csv`, columns `mob_date,trx_date,category,name,amount,note,is_paid` |
 | `GET categories/?board={id}` | | `[Category]` board order |

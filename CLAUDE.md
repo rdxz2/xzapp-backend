@@ -74,7 +74,7 @@ Finance is a tool to **plan and track** personal financial statements: the user 
 8. **Ledger chaining**: real money = income-category rows + expenses of every spending category (allocations cancel out). Starting balance = real money of earlier MOBs, paid rows only; the expected starting balance counts all rows and equals the sum of all carry-overs.
 9. **MOB creation**: `mob_data` creates the current month on access and any other month with `auto_create=true` (the app asks first). A new MOB copies the previous MOB's plan as unpaid rows on the same day of month (clamped to the month length), skipping categories archived in it: income rows, rollover and budgeted allocations, and every row marked **recurring** (`is_recurring`; the copy stays recurring). Other expenses are not copied. MOBs created by CSV import do not copy the plan. Copies never take photos (rule 13).
 10. **Bulk actions** (the app's selection mode): pay, unpay, recurring, not recurring, delete, copy. Copy adds rows in the same month with the same category, date, amount, paid flag and note, named `<name> (Copy)`, not recurring.
-11. **Suggestions**: one per transaction name used on the board (case-insensitive, trimmed): its latest row's spelling, category and signed amount, use count and last date; most used first, then most recent; up to 300.
+11. **Suggestions**: one per transaction name used on the board (case-insensitive, trimmed): its latest row's spelling, category and signed amount, use count and last date; most used first, then most recent; up to 300. Location suggestions follow the same rule per non-empty `location_name` (carrying its latest `google_place_id`, `latitude` and `longitude`).
 12. **CSV** (board level): columns `mob_date` (optional, `YYYY-MM` or a day; `/` read as `-`), `trx_date` (`YYYY-MM-DD`, a real day), `category`, `name`, `amount` (up to 2 decimals; `,` and `$` ignored), `note`, `is_paid` (optional; empty / true / 1 / yes / y / paid, or false / 0 / no / n / unpaid); header aliases in `csv_service.COLUMN_ALIASES`, any order; UTF-8, BOM allowed. Import is all or nothing: every invalid row is reported at once (`Row <n>: ...`, n = record number, header = 1), then positive rows for existing flow categories; a refused file creates nothing. Each row goes to its `mob_date` month, else the month of its `trx_date`; categories matched case-insensitively, created when missing (rollover when the file has positive rows for them, else flow; random pool color; last in order). Export writes every row of the board in the same columns, date order, `\n` line ends, amounts without separators (`-25000`, `-25000.50`), `is_paid` as `true` / `false`; an export imports back unchanged. Photos are not in the CSV.
 13. **Photos** (Files standard above): `TransactionPhoto` (a row's receipt or proof of transfer), any number per row, in the user's order (`position`; an upload goes last, `transactions/{id}/reorder-photos/` reorders them as grocery rule 9; the first is the row's thumbnail in the app), deleted with their row (stored files too; bulk delete counts rows only). Copies (bulk copy, next month's plan) never take photos: a photo is proof of that one payment.
 
@@ -88,7 +88,7 @@ Finance is a tool to **plan and track** personal financial statements: the user 
 ### Services (`finance/services/`)
 - `mob_service.py`: `ensure_income_category`, `copy_plan_forward`, `get_or_create_mob(board, mob_str, copy_plan=True)`, `get_category_carryovers`, `get_pool_plan` (allocated, flow spent, unallocated), `get_mob_data` (the `mob_data` payload; raises a 400 for a malformed month). Row filters (`EXPENSES`, `FLOW_EXPENSES`, `ALLOCATIONS`, `ROLLOVER_ALLOCATIONS`, `REAL_MONEY`, `NO_CARRYOVER`) are module constants.
 - `csv_service.py`: `import_board_csv` (returns the count, raises a 400 listing every invalid row), `export_board_csv`.
-- `suggestion_service.py`: `get_name_suggestions`.
+- `suggestion_service.py`: `get_name_suggestions`, `get_location_suggestions`.
 - `transaction_service.py`: `bulk_update_transactions(rows, action)`.
 - Validation lives in `serializers.py`: category name / color / income color / board / flow switch / restore, transaction board match, zero and flow rules, sign from `type`; related fields (`board`, `category`, `mob`) are scoped to the request user in `get_fields` (empty queryset without a request).
 
@@ -101,6 +101,7 @@ Request and response shapes: see `README.md` ("API contract").
 | GET, PATCH, DELETE | `boards/{id}/` | rename, delete (cascades) |
 | GET | `boards/{id}/mob_data/?mob=YYYY-MM[&auto_create=true]` | one month: categories with carry-over and rows, stats |
 | GET | `boards/{id}/suggestions/` | name suggestions |
+| GET | `boards/{id}/location_suggestions/` | past location suggestions (label, place id, coordinates) |
 | POST | `boards/{id}/import_csv/` | multipart field `file`; 201 `{success, count, message}` |
 | GET | `boards/{id}/export_csv/` | CSV file (`Content-Disposition` filename, exposed to CORS) |
 | GET, POST | `categories/?board={id}` | list (board order), create (`board`, `name`, `color?`, `budget_mode?`; archived name = restore) |

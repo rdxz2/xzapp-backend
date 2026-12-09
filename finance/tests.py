@@ -1166,6 +1166,50 @@ class TransactionLocationTests(FinanceTestCase):
         res = self.client.patch(f"/api/finance/transactions/{tx_id}/", {"longitude": 106.8}, format="json")
         self.assertEqual((res.status_code, res.data["detail"]), (400, "Send both latitude and longitude, or neither."))
 
+    def test_location_suggestions_deduplicate_and_order_by_count_then_recency(self):
+        # Empty locations are skipped; case-insensitive duplicates merge keeping latest spelling & coordinates
+        self.post_tx(self.food_id, self.mob_id, "2026-10-01", "Lunch", "50000", "expense")
+        self.post_tx(
+            self.food_id, self.mob_id, "2026-10-02", "Coffee", "25000", "expense",
+            location_name="kopi tuku",
+        )
+        self.post_tx(
+            self.food_id, self.mob_id, "2026-10-10", "Coffee", "25000", "expense",
+            location_name="Kopi Tuku", google_place_id="P1", latitude=-6.26, longitude=106.81,
+        )
+        self.post_tx(
+            self.food_id, self.mob_id, "2026-10-12", "Dinner", "75000", "expense",
+            location_name="Warung Bu Kris",
+        )
+        # Another board's locations are not included
+        other_board = self.make_board(name="Other", categories=("Food",))
+        other_mob = self.mob_data(other_board, "2026-10")
+        self.post_tx(
+            self.category(other_mob, "Food")["id"], other_mob["mob_id"], "2026-10-15", "Snack", "10000", "expense",
+            location_name="Elsewhere",
+        )
+
+        res = self.client.get(f"/api/finance/boards/{self.board_id}/location_suggestions/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, [
+            {
+                "location_name": "Kopi Tuku",
+                "google_place_id": "P1",
+                "latitude": -6.26,
+                "longitude": 106.81,
+                "count": 2,
+                "last_date": date(2026, 10, 10),
+            },
+            {
+                "location_name": "Warung Bu Kris",
+                "google_place_id": "",
+                "latitude": None,
+                "longitude": None,
+                "count": 1,
+                "last_date": date(2026, 10, 12),
+            },
+        ])
+
 
 class FinancePlaceTests(FinanceTestCase):
     """`GET finance/places/` (all place types) and `GET finance/places/{place_id}/` (lat/lng lookup)."""

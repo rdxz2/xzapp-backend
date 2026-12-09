@@ -23,6 +23,7 @@ from .services import (
     export_board_csv,
     ensure_income_category,
     get_name_suggestions,
+    get_location_suggestions,
 )
 
 # Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error)
@@ -74,6 +75,11 @@ class BoardViewSet(viewsets.ModelViewSet):
     def suggestions(self, request, pk=None):
         """Names used on this board with their latest category and amount (autocomplete and quick add)."""
         return Response(get_name_suggestions(self.get_object()))
+
+    @action(detail=True, methods=['get'])
+    def location_suggestions(self, request, pk=None):
+        """Locations used on this board with their latest place id and coordinates (autocomplete)."""
+        return Response(get_location_suggestions(self.get_object()))
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
