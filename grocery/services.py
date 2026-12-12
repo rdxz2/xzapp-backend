@@ -54,13 +54,19 @@ def purchases():
 
 def items_of(user):
     """
-    The user's items, by name, each with `visible_photos` (in their order, soft-deleted ones left out) and `latest_rows`
-    (its two latest purchases, one query for all items; read them through last_purchase).
+    The user's items, by name, each with `purchase_count` (checked rows of finished trips), `visible_photos` (in their
+    order, soft-deleted ones left out) and `latest_rows` (its two latest purchases, one query for all items; read them
+    through last_purchase).
     """
     done_rows = purchases().select_related('trip__store')
-    return Item.objects.filter(user=user).prefetch_related(
-        Prefetch('photos', queryset=ItemPhoto.objects.filter(deleted_at=None), to_attr='visible_photos'),
-        Prefetch('rows', queryset=done_rows.order_by(*LATEST_FIRST)[:2], to_attr='latest_rows'),
+    return (
+        Item.objects.filter(user=user)
+        .annotate(purchase_count=Count('rows', filter=Q(rows__trip__status=Trip.Status.DONE, rows__checked=True)))
+        .order_by('name')
+        .prefetch_related(
+            Prefetch('photos', queryset=ItemPhoto.objects.filter(deleted_at=None), to_attr='visible_photos'),
+            Prefetch('rows', queryset=done_rows.order_by(*LATEST_FIRST)[:2], to_attr='latest_rows'),
+        )
     )
 
 

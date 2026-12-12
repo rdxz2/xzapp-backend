@@ -125,7 +125,11 @@ class ItemAndStoreTests(GroceryTestCase):
         milk_id = self.row(trip_id, 'Milk')['item']['id']
         res = self.get('items/')
         self.assertEqual([i['display_name'] for i in res.data], ['Milk', 'Telur Ayam'])
-        self.assertEqual(set(res.data[0]), {'id', 'name', 'display_name', 'last', 'photo', 'created_at', 'updated_at'})
+        self.assertEqual(
+            set(res.data[0]),
+            {'id', 'name', 'display_name', 'last', 'photo', 'purchase_count', 'created_at', 'updated_at'},
+        )
+        self.assertEqual(res.data[0]['purchase_count'], 0)
         self.assertEqual([i['name'] for i in self.get('items/?q=TELUR%20%20AY').data], ['telur ayam'])
 
         res = self.patch(f'items/{milk_id}/', {'display_name': ' telur  AYAM '})
@@ -578,10 +582,12 @@ class LastPurchaseTests(GroceryTestCase):
 
     def test_item_last_is_its_latest_finished_purchase(self):
         telur = next(i for i in self.get('items/').data if i['display_name'] == 'Telur')
+        self.assertEqual(telur['purchase_count'], 2)
         self.assertEqual(telur['last'], {
             'trip': self.second, 'date': '2026-11-15', 'store': 'Hero', 'quantity': '2.000', 'unit': 'kg',
             'unit_price': '32000.00', 'discount': '0.00', 'total': '64000.00',
         })
+        self.assertEqual(self.get(f"items/{telur['id']}/").data['purchase_count'], 2)
 
     def test_same_date_orders_by_finish_time_then_row_id(self):
         later = self.done_trip('2026-11-15', [('Telur', '3', 'kg', '33000')])

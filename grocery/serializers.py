@@ -102,14 +102,15 @@ class StoreSerializer(NamedSerializer):
 
 
 class ItemSerializer(NamedSerializer):
-    """Reads an item of items_of() (prefetched photos and latest rows)."""
+    """Reads an item of items_of() (prefetched photos, latest rows, and purchase_count)."""
 
     last = serializers.SerializerMethodField()
     photo = serializers.SerializerMethodField()
+    purchase_count = serializers.IntegerField(read_only=True)
 
     class Meta(NamedSerializer.Meta):
         model = Item
-        fields = ['id', 'name', 'display_name', 'last', 'photo', 'created_at', 'updated_at']
+        fields = ['id', 'name', 'display_name', 'last', 'photo', 'purchase_count', 'created_at', 'updated_at']
 
     def get_last(self, item):
         last = last_purchase(item)

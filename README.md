@@ -87,7 +87,7 @@ Otherwise:
 Quantities = decimal strings, 3 decimals (`"0.652"`). Amounts 2.
 
 - **Unit**: `{"code": "kg", "name"}`
-- **Item**: `{"id", "name", "display_name", "last": Last | null, "photo": thumb path | null, "created_at", "updated_at"}`
+- **Item**: `{"id", "name", "display_name", "last": Last | null, "photo": thumb path | null, "purchase_count": int, "created_at", "updated_at"}`
 - **Store**: `{"id", "name", "display_name", "google_place_id" ("" = not linked), "created_at", "updated_at"}`
 - **Place**: `{"place_id", "name", "address", "distance_meters": int | null}` (never stored, except id)
 - **Last** (latest purchase): `{"trip", "date", "store": str | null, "quantity", "unit", "unit_price", "discount", "total"}`
