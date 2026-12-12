@@ -1,4 +1,5 @@
 import calendar
+import logging
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -10,6 +11,8 @@ from rest_framework.exceptions import ValidationError
 
 from ..models import INCOME_CATEGORY_COLOR, Board, MOB, Category, Transaction
 from ..serializers import BoardSerializer, TransactionSerializer
+
+logger = logging.getLogger(__name__)
 
 ZERO = Decimal('0.00')
 
@@ -82,6 +85,8 @@ def get_or_create_mob(board: Board, mob_str: str, copy_plan: bool = True) -> Tup
         mob_obj, created = MOB.objects.get_or_create(board=board, mob_str=mob_str)
         if created and copy_plan:
             copy_plan_forward(mob_obj)
+    if created:
+        logger.info('mob_created board_id=%d mob=%s copy_plan=%s', board.id, mob_str, copy_plan)
     return mob_obj, created
 
 

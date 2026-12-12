@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 
 from django.db import transaction
@@ -40,6 +41,8 @@ from .services import (
 
 # Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error).
 # Units are global.
+
+logger = logging.getLogger(__name__)
 
 METHODS_WITHOUT_PUT = ['get', 'post', 'patch', 'delete', 'head', 'options']  # no PUT
 
@@ -153,12 +156,14 @@ class TripViewSet(viewsets.ModelViewSet):
     def start(self, request, pk=None):
         trip = self.get_object()
         start_trip(trip)
+        logger.info('trip_started trip_id=%d user_id=%d', trip.id, request.user.id)
         return self.detail_response(trip)
 
     @action(detail=True, methods=['post'])
     def finish(self, request, pk=None):
         trip = self.get_object()
         finish_trip(trip)
+        logger.info('trip_finished trip_id=%d user_id=%d', trip.id, request.user.id)
         return self.detail_response(trip)
 
     @action(detail=True, methods=['post'])
@@ -166,7 +171,9 @@ class TripViewSet(viewsets.ModelViewSet):
         """New planned trip from this one. Body: {"date": "YYYY-MM-DD"}"""
         serializer = TripCopySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        copy = copy_trip(self.get_object(), serializer.validated_data['date'])
+        source = self.get_object()
+        copy = copy_trip(source, serializer.validated_data['date'])
+        logger.info('trip_copied source_trip_id=%d new_trip_id=%d user_id=%d', source.id, copy.id, request.user.id)
         return self.detail_response(copy, status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
@@ -189,10 +196,25 @@ class TripViewSet(viewsets.ModelViewSet):
         image_bytes = image.read()
         image.seek(0)
         mime_type = mimetypes.guess_type(image.name)[0] or 'image/jpeg'
+        logger.info(
+            'receipt_ocr_started trip_id=%d user_id=%d image_bytes=%d mime_type=%s',
+            trip.id,
+            request.user.id,
+            len(image_bytes),
+            mime_type,
+        )
         parsed = scan_receipt(trip, image_bytes, mime_type)
         with transaction.atomic():
-            serializer.save(file=image, thumb=make_thumbnail(image), trip=trip)
+            thumb = make_thumbnail(image)
+            photo = serializer.save(file=image, thumb=thumb, trip=trip)
             apply_receipt_ocr(trip, parsed)
+        logger.info(
+            'receipt_ocr_completed trip_id=%d photo_id=%d file_bytes=%d thumb_bytes=%d',
+            trip.id,
+            photo.id,
+            image.size,
+            thumb.size,
+        )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 

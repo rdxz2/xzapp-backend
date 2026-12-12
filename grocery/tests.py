@@ -902,10 +902,10 @@ class ReceiptOcrTests(GroceryTestCase):
 
     @staticmethod
     def _vertex_response(payload: dict, ok: bool = True, status_code: int = 200):
+        body = {'candidates': [{'content': {'parts': [{'text': json.dumps(payload)}]}}]} if ok else payload
         res = MagicMock(ok=ok, status_code=status_code)
-        res.json.return_value = (
-            {'candidates': [{'content': {'parts': [{'text': json.dumps(payload)}]}}]} if ok else payload
-        )
+        res.content = json.dumps(body).encode()
+        res.json.return_value = body
         return res
 
     def _upload_ocr(self, response, **fields):
@@ -1018,3 +1018,12 @@ class ReceiptOcrTests(GroceryTestCase):
             self.assertEqual(project, 'xz12321')
         finally:
             _vertex_client.cache_clear()
+
+    def test_ocr_logs_external_api_metrics(self):
+        with self.assertLogs('grocery.ocr', level='INFO') as logs:
+            res, _ = self._upload_ocr(self._vertex_response({'items': []}), ocr='true')
+        self.assertEqual(res.status_code, 201)
+        api_logs = [m for m in logs.output if 'external_api' in m]
+        self.assertEqual(len(api_logs), 1)
+        for token in ('method=POST', 'endpoint=https://', 'status=200', 'input_bytes=', 'output_bytes=', 'latency_ms='):
+            self.assertIn(token, api_logs[0])

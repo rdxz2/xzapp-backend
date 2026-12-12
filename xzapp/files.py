@@ -16,7 +16,9 @@ Uploaded files of every app (photos today), one way for all of them:
 """
 
 import io
+import logging
 import mimetypes
+import time
 import uuid
 
 from django.core.files.base import ContentFile
@@ -31,7 +33,10 @@ from rest_framework.response import Response
 from storages.backends.gcloud import GoogleCloudStorage
 from storages.utils import clean_name
 
+from .logging import elapsed_ms, log_external_api
 from .ordering import reorder
+
+logger = logging.getLogger(__name__)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # Pillow format -> extension of the stored name
@@ -126,7 +131,31 @@ def file_response(field_file) -> HttpResponse:
     """
     storage = field_file.storage
     if isinstance(storage, GoogleCloudStorage):
-        content = storage.bucket.blob(storage._normalize_name(clean_name(field_file.name))).download_as_bytes()
+        blob_name = storage._normalize_name(clean_name(field_file.name))
+        endpoint = f'gcs://{storage.bucket.name}/{blob_name}'
+        start = time.monotonic()
+        try:
+            content = storage.bucket.blob(blob_name).download_as_bytes()
+        except Exception as exc:
+            log_external_api(
+                logger,
+                method='GET',
+                endpoint=endpoint,
+                input_bytes=0,
+                output_bytes=0,
+                latency_ms=elapsed_ms(start),
+                error=type(exc).__name__,
+            )
+            raise
+        log_external_api(
+            logger,
+            method='GET',
+            endpoint=endpoint,
+            status=200,
+            input_bytes=0,
+            output_bytes=len(content),
+            latency_ms=elapsed_ms(start),
+        )
     else:
         with field_file.open('rb') as file:
             content = file.read()
@@ -153,7 +182,15 @@ def upload_photo(request, serializer_class, after=None, **parent):
     serializer = serializer_class(data=request.data)
     serializer.is_valid(raise_exception=True)
     image = validate_image(request.FILES.get('file'))
-    serializer.save(file=image, thumb=make_thumbnail(image), **parent)
+    thumb = make_thumbnail(image)
+    photo = serializer.save(file=image, thumb=thumb, **parent)
+    logger.info(
+        'photo_uploaded model=%s id=%d file_bytes=%d thumb_bytes=%d',
+        type(photo).__name__,
+        photo.id,
+        image.size,
+        thumb.size,
+    )
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 

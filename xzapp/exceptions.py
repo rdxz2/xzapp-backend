@@ -1,6 +1,10 @@
 """Every 4xx API response carries a user-facing `detail` string; the Flutter app shows it as is."""
 
+import logging
+
 from rest_framework.views import exception_handler as drf_exception_handler
+
+logger = logging.getLogger(__name__)
 
 
 def _messages(data, field=None) -> list[str]:
@@ -18,10 +22,23 @@ def _messages(data, field=None) -> list[str]:
 
 def exception_handler(exc, context):
     response = drf_exception_handler(exc, context)
-    # Already user-facing (auth, 404, permission errors, CSV import errors with their `errors` list)
-    if response is None or isinstance(response.data, dict) and isinstance(response.data.get('detail'), str):
-        return response
-    # Validation errors: one readable message, the original per-field errors kept next to it
-    original = response.data if isinstance(response.data, dict) else {'errors': response.data}
-    response.data = {'detail': '\n'.join(_messages(response.data)), **original}
+    if response is None:
+        return None
+    if not (isinstance(response.data, dict) and isinstance(response.data.get('detail'), str)):
+        # Validation errors: one readable message, the original per-field errors kept next to it
+        original = response.data if isinstance(response.data, dict) else {'errors': response.data}
+        response.data = {'detail': '\n'.join(_messages(response.data)), **original}
+    request = context.get('request')
+    method = request.method if request else '?'
+    path = request.path if request else '?'
+    user_id = getattr(getattr(request, 'user', None), 'id', None)
+    detail = response.data.get('detail') if isinstance(response.data, dict) else response.data
+    logger.warning(
+        'api_error method=%s path=%s status=%d user_id=%s detail=%r',
+        method,
+        path,
+        response.status_code,
+        user_id,
+        str(detail),
+    )
     return response

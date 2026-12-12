@@ -4,14 +4,21 @@ by the server with ADC (no API key). With the owner's user credentials (local de
 project as `x-goog-user-project`, so that project is billed; on Cloud Run the service account's project is.
 """
 
+import json
+import logging
+import time
 from functools import cache
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
 from requests import RequestException
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
+
+from .logging import elapsed_ms, log_external_api
+
+logger = logging.getLogger(__name__)
 
 AUTOCOMPLETE_URL = 'https://places.googleapis.com/v1/places:autocomplete'
 PLACE_DETAILS_URL = 'https://places.googleapis.com/v1/places/{place_id}'
@@ -74,10 +81,31 @@ def search_places(
         body['locationBias'] = {'circle': {'center': point, 'radius': NEARBY_RADIUS_METERS}}
         body['origin'] = point  # predictions then carry distanceMeters
 
+    input_bytes = len(json.dumps(body).encode('utf-8'))
+    start = time.monotonic()
     try:
         response = google_session().post(AUTOCOMPLETE_URL, json=body, timeout=TIMEOUT_SECONDS)
-    except RequestException:  # timeout or no connection: the picker says so instead of a bare server error
+    except RequestException as exc:  # timeout or no connection: the picker says so instead of a bare server error
+        log_external_api(
+            logger,
+            method='POST',
+            endpoint=AUTOCOMPLETE_URL,
+            input_bytes=input_bytes,
+            output_bytes=0,
+            latency_ms=elapsed_ms(start),
+            error=type(exc).__name__,
+        )
         raise ValidationError('Google Maps search failed: no answer from Google, try again.')
+    output_bytes = len(response.content) if isinstance(response.content, (bytes, bytearray)) else 0
+    log_external_api(
+        logger,
+        method='POST',
+        endpoint=AUTOCOMPLETE_URL,
+        status=response.status_code,
+        input_bytes=input_bytes,
+        output_bytes=output_bytes,
+        latency_ms=elapsed_ms(start),
+    )
     if not response.ok:
         raise _google_error(response, 'search')
 
@@ -103,15 +131,37 @@ def get_place_location(place_id: str, session: str = '') -> dict:
     if not place_id:
         raise ValidationError('A place id is required.')
     params = {'sessionToken': session} if session else None
+    url = PLACE_DETAILS_URL.format(place_id=quote(place_id, safe=''))
+    input_bytes = len(urlencode(params).encode('utf-8')) if params else 0
+    start = time.monotonic()
     try:
         response = google_session().get(
-            PLACE_DETAILS_URL.format(place_id=quote(place_id, safe='')),
+            url,
             headers={'X-Goog-FieldMask': 'location'},
             params=params,
             timeout=TIMEOUT_SECONDS,
         )
-    except RequestException:
+    except RequestException as exc:
+        log_external_api(
+            logger,
+            method='GET',
+            endpoint=url,
+            input_bytes=input_bytes,
+            output_bytes=0,
+            latency_ms=elapsed_ms(start),
+            error=type(exc).__name__,
+        )
         raise ValidationError('Google Maps place lookup failed: no answer from Google, try again.')
+    output_bytes = len(response.content) if isinstance(response.content, (bytes, bytearray)) else 0
+    log_external_api(
+        logger,
+        method='GET',
+        endpoint=url,
+        status=response.status_code,
+        input_bytes=input_bytes,
+        output_bytes=output_bytes,
+        latency_ms=elapsed_ms(start),
+    )
     if not response.ok:
         raise _google_error(response, 'place lookup')
 

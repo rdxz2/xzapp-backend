@@ -14,7 +14,7 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-aut
 
 ## Layout
 ```
-xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), wsgi.py
+xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), logging.py (shared external API logging helper), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), wsgi.py
 accounts/     Google login, me, logout; Token model (knox, named); management command create_token
 finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
@@ -246,6 +246,16 @@ Knowledge is a fast, plain-text personal knowledge base (no markdown) for captur
 - Google Cloud credentials: ADC only, never a service account key. Local dev uses the owner's personal account from this repo's `.config/gcloud` (gitignored, dockerignored, gcloudignored; created by `scripts/gcloud-setup.sh <project-id>`): `docker-compose.yml` sets `CLOUDSDK_CONFIG=/app/.config/gcloud`, the `Makefile` exports it for its recipes. Cloud Run uses its service account, which has `roles/storage.objectUser` on the bucket (create, read, delete objects; no ACLs).
 - Places API (grocery store search): ADC too, no API key (`google.auth.default(scopes=[cloud-platform])` + `AuthorizedSession`). With the owner's user credentials google-auth sends the ADC quota project (set by `scripts/gcloud-setup.sh`) as `x-goog-user-project`, and that project is billed; on Cloud Run the service account's project is. GCP prerequisites (owner, `docs/deploy.md` step 7c): billing linked, `places.googleapis.com` enabled; grant the service account `roles/serviceusage.serviceUsageConsumer` only if calls fail with a serviceusage permission error.
 - Production: Cloud Run (`us-central1`, 0-1 instance), Postgres 17 on a GCE VM over Direct VPC egress, behind a load balancer that routes `/api/*` here. The image runs `migrate` then gunicorn on `$PORT`. Runbook: `docs/deploy.md`.
+
+## Logging rules (IMPORTANT)
+- `LOGGING` in `xzapp/settings.py` streams `INFO`+ logs for all local apps (`xzapp`, `accounts`, `finance`, `grocery`, `knowledge`, `todo`) to console (`StreamHandler`, unbuffered via `PYTHONUNBUFFERED=1` in `Dockerfile`), so logs appear in `docker compose logs` and Cloud Run. Use `logger = logging.getLogger(__name__)` in each module.
+- **Always log key backend events**: auth logins and rejections (`accounts/views.py`), 4xx API error details (`xzapp/exceptions.py`), photo uploads (`xzapp/files.py`), receipt OCR runs (`grocery/views.py`, `grocery/ocr.py`), trip lifecycle transitions (`start`, `finish`, `copy`), CSV import/export, bulk actions, and MOB creation (`finance/`). Keep routine read/list endpoints quiet (Django/gunicorn already log HTTP access lines).
+- **Always log every external API call** using `log_external_api()` + `elapsed_ms()` from `xzapp/logging.py`. Every outbound call (Vertex AI, Google Places, Google OAuth, Cloud Storage, or any future third-party API) MUST record:
+  - `method` and `endpoint` (URL or service operation)
+  - `input_bytes` (input payload size in bytes)
+  - `output_bytes` (output payload size in bytes; `0` on network/client error)
+  - `latency_ms` (round-trip duration in milliseconds)
+  - `status` (HTTP status code) or `error` (exception type); `INFO` on success, `WARNING` on 4xx/5xx or error.
 
 ## Conventions
 - Business logic lives in services (`finance/services/`, `todo/services.py`, `grocery/services.py`) and serializer validation; views stay thin.

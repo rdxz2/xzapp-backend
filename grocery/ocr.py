@@ -4,6 +4,8 @@ Receipt OCR for grocery trips via Vertex AI (Gemini), called synchronously with 
 
 import base64
 import json
+import logging
+import time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import cache
 
@@ -16,8 +18,12 @@ from google.auth.transport.requests import AuthorizedSession
 from requests import RequestException
 from rest_framework.exceptions import ValidationError
 
+from xzapp.logging import elapsed_ms, log_external_api
+
 from .models import Item, Trip, TripItem, Unit, UnitCode, collapse_spaces, row_amount
 from .services import find_or_create
+
+logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 60
 
@@ -123,10 +129,31 @@ def scan_receipt(trip: Trip, image_bytes: bytes, mime_type: str) -> dict:
         },
     }
 
+    input_bytes = len(json.dumps(payload).encode('utf-8'))
+    start = time.monotonic()
     try:
         response = session.post(url, json=payload, timeout=TIMEOUT_SECONDS)
-    except RequestException:
+    except RequestException as exc:
+        log_external_api(
+            logger,
+            method='POST',
+            endpoint=url,
+            input_bytes=input_bytes,
+            output_bytes=0,
+            latency_ms=elapsed_ms(start),
+            error=type(exc).__name__,
+        )
         raise ValidationError('Receipt OCR failed: no answer from Vertex AI, try again.')
+    output_bytes = len(response.content) if isinstance(response.content, (bytes, bytearray)) else 0
+    log_external_api(
+        logger,
+        method='POST',
+        endpoint=url,
+        status=response.status_code,
+        input_bytes=input_bytes,
+        output_bytes=output_bytes,
+        latency_ms=elapsed_ms(start),
+    )
     if not response.ok:
         try:
             reason = response.json()['error']['message']
@@ -224,3 +251,10 @@ def apply_receipt_ocr(trip: Trip, parsed: dict) -> None:
         update_fields.append('discount')
     if update_fields:
         trip.save(update_fields=[*update_fields, 'updated_at'])
+    logger.info(
+        'receipt_ocr_applied trip_id=%d items=%d tax=%s discount=%s',
+        trip.id,
+        len(parsed.get('items') or []),
+        trip.tax,
+        trip.discount,
+    )

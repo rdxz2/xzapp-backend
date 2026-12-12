@@ -1,3 +1,5 @@
+import logging
+
 from django.http import HttpResponse
 from rest_framework import mixins, viewsets, status
 from rest_framework.decorators import action
@@ -25,6 +27,8 @@ from .services import (
     get_name_suggestions,
     get_location_suggestions,
 )
+
+logger = logging.getLogger(__name__)
 
 # Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error)
 
@@ -57,7 +61,9 @@ class BoardViewSet(viewsets.ModelViewSet):
         file_obj = request.FILES.get('file')
         if not file_obj:
             raise ValidationError('Upload the CSV file in the "file" field.')
-        count = import_board_csv(board=self.get_object(), file_obj=file_obj)
+        board = self.get_object()
+        count = import_board_csv(board=board, file_obj=file_obj)
+        logger.info('csv_imported board_id=%d user_id=%d rows=%d file_bytes=%d', board.id, request.user.id, count, file_obj.size)
         return Response(
             {'success': True, 'count': count, 'message': f'Imported {count} transactions.'},
             status=status.HTTP_201_CREATED,
@@ -66,7 +72,14 @@ class BoardViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def export_csv(self, request, pk=None):
         """Downloads every transaction of this board as CSV (the columns an import reads)."""
-        csv_content, filename = export_board_csv(self.get_object())
+        board = self.get_object()
+        csv_content, filename = export_board_csv(board)
+        logger.info(
+            'csv_exported board_id=%d user_id=%d output_bytes=%d',
+            board.id,
+            request.user.id,
+            len(csv_content.encode('utf-8')),
+        )
         response = HttpResponse(csv_content, content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
@@ -157,7 +170,10 @@ class TransactionViewSet(
         serializer = TransactionBulkSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         rows = self.get_queryset().filter(id__in=serializer.validated_data['ids'])
-        return Response({'count': bulk_update_transactions(rows, serializer.validated_data['action'])})
+        action_name = serializer.validated_data['action']
+        count = bulk_update_transactions(rows, action_name)
+        logger.info('transactions_bulk user_id=%d action=%s count=%d', request.user.id, action_name, count)
+        return Response({'count': count})
 
     @action(detail=True, methods=['post'])
     def photos(self, request, pk=None):

@@ -174,3 +174,30 @@ CORS_EXPOSE_HEADERS = ['Content-Disposition']  # CSV export filename
 VERTEX_AI_PROJECT = os.environ.get('VERTEX_AI_PROJECT', '')
 VERTEX_AI_LOCATION = os.environ.get('VERTEX_AI_LOCATION', 'global')
 VERTEX_AI_MODEL = os.environ.get('VERTEX_AI_MODEL', 'gemini-3.8-flash')
+
+# Logging: stream app INFO+ logs to console (captured by docker compose and Cloud Run; PYTHONUNBUFFERED=1 in Dockerfile)
+_APP_LOGGER = {'handlers': ['console'], 'level': 'INFO', 'propagate': False}
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'app': {
+            'format': '[%(asctime)s] %(levelname)s %(name)s: %(message)s',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'app',
+        },
+    },
+    'loggers': {
+        'xzapp': _APP_LOGGER,
+        'accounts': _APP_LOGGER,
+        'finance': _APP_LOGGER,
+        'grocery': _APP_LOGGER,
+        'knowledge': _APP_LOGGER,
+        'todo': _APP_LOGGER,
+    },
+}
