@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit
+from .models import Item, ItemPhoto, PriceRecord, PriceRecordPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit
 
 
 @admin.register(Unit)
@@ -28,7 +28,12 @@ class TripAdmin(admin.ModelAdmin):
     inlines = [TripItemInline]
 
 
-admin.site.register([TripPhoto, TripItemPhoto])
+@admin.register(PriceRecord)
+class PriceRecordAdmin(admin.ModelAdmin):
+    list_display = ['item', 'date', 'store', 'unit_price', 'unit']
+
+
+admin.site.register([TripPhoto, TripItemPhoto, PriceRecordPhoto])
 
 
 @admin.register(ItemPhoto)

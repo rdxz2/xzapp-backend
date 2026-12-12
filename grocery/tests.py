@@ -584,8 +584,8 @@ class LastPurchaseTests(GroceryTestCase):
         telur = next(i for i in self.get('items/').data if i['display_name'] == 'Telur')
         self.assertEqual(telur['purchase_count'], 2)
         self.assertEqual(telur['last'], {
-            'trip': self.second, 'date': '2026-11-15', 'store': 'Hero', 'quantity': '2.000', 'unit': 'kg',
-            'unit_price': '32000.00', 'discount': '0.00', 'total': '64000.00',
+            'trip': self.second, 'price_record': None, 'date': '2026-11-15', 'store': 'Hero', 'quantity': '2.000',
+            'unit': 'kg', 'unit_price': '32000.00', 'discount': '0.00', 'total': '64000.00', 'note': '',
         })
         self.assertEqual(self.get(f"items/{telur['id']}/").data['purchase_count'], 2)
 
@@ -623,8 +623,8 @@ class LastPurchaseTests(GroceryTestCase):
         history = self.get(f'items/{telur.id}/').data['history']
         self.assertEqual([h['trip'] for h in history], [self.second, self.first])
         self.assertEqual(history[1], {
-            'trip': self.first, 'date': '2026-11-01', 'store': None, 'quantity': '1.000', 'unit': 'kg',
-            'unit_price': '30000.00', 'discount': '0.00', 'total': '30000.00',
+            'trip': self.first, 'price_record': None, 'date': '2026-11-01', 'store': None, 'quantity': '1.000',
+            'unit': 'kg', 'unit_price': '30000.00', 'discount': '0.00', 'total': '30000.00', 'note': '',
             'photos': [{'id': photo_id, 'file': f'grocery/trip-item-photos/{photo_id}/file/',
                         'thumb': f'grocery/trip-item-photos/{photo_id}/thumb/',
                         'created_at': history[1]['photos'][0]['created_at']}],
@@ -1061,3 +1061,108 @@ class ReceiptOcrTests(GroceryTestCase):
         self.assertEqual(row.metadata['thoughts_tokens'], 64)
         self.assertEqual(row.metadata['total_tokens'], 704)
         self.assertEqual(row.metadata['trip_id'], self.trip_id)
+
+
+class PriceRecordTests(GroceryTestCase):
+    def test_create_edit_delete_and_validation(self):
+        # Creates master item and store (with optional Google Maps place link)
+        res = self.post('price-records/', {
+            'item_name': '  Telur   Ayam ',
+            'date': '2026-12-10',
+            'store_name': 'Superindo',
+            'google_place_id': 'place-superindo',
+            'unit': 'kg',
+            'unit_price': '28500',
+            'note': 'Promo weekend',
+        })
+        self.assertEqual(res.status_code, 201)
+        rec = res.data
+        self.assertEqual(rec['item']['display_name'], 'Telur Ayam')
+        self.assertEqual(rec['store']['display_name'], 'Superindo')
+        self.assertEqual(rec['store']['google_place_id'], 'place-superindo')
+        self.assertEqual(rec['unit'], 'kg')
+        self.assertEqual(rec['unit_price'], '28500.00')
+        self.assertEqual(rec['note'], 'Promo weekend')
+
+        # Negative price refused
+        bad = self.post('price-records/', {
+            'item_name': 'Telur Ayam', 'date': '2026-12-10', 'unit': 'kg', 'unit_price': '-1',
+        })
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.data['detail'], 'Price cannot be negative.')
+
+        # Item cannot change on PATCH
+        bad_patch = self.patch(f"price-records/{rec['id']}/", {'item_name': 'Other'})
+        self.assertEqual(bad_patch.status_code, 400)
+
+        # Edit price, clear store, update note
+        updated = self.patch(f"price-records/{rec['id']}/", {
+            'unit_price': '29000', 'store_name': '', 'note': 'Regular price',
+        })
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.data['unit_price'], '29000.00')
+        self.assertIsNone(updated.data['store'])
+        self.assertEqual(updated.data['note'], 'Regular price')
+
+        # Item cannot be deleted while referenced by a price record
+        del_item = self.delete(f"items/{rec['item']['id']}/")
+        self.assertEqual(del_item.status_code, 400)
+        self.assertEqual(del_item.data['detail'], 'Telur Ayam is used in 1 price record.')
+
+        # Delete price record succeeds; item can now be deleted
+        self.assertEqual(self.delete(f"price-records/{rec['id']}/").status_code, 204)
+        self.assertEqual(self.delete(f"items/{rec['item']['id']}/").status_code, 204)
+
+    def test_merges_into_last_history_count_and_trip_estimate(self):
+        # Done trip on Dec 1
+        trip_id = self.done_trip('2026-12-01', [('Telur', '1', 'kg', '30000')], 'Hero')
+        # Newer standalone price record on Dec 5
+        rec = self.post('price-records/', {
+            'item_name': 'telur',
+            'date': '2026-12-05',
+            'store_name': 'Pasar',
+            'unit': 'kg',
+            'unit_price': '27000',
+            'note': 'Fresh',
+        }).data
+        # Upload photo on price record
+        photo = self.upload(f"price-records/{rec['id']}/photos/", image_file()).data
+        self.assertEqual(self.get(photo['file'].removeprefix('grocery/')).status_code, 200)
+        self.assertEqual(self.get(photo['thumb'].removeprefix('grocery/')).status_code, 200)
+
+        # Items list shows purchase_count = 2 and last = price record
+        items = self.get('items/').data
+        telur = next(i for i in items if i['display_name'] == 'Telur')
+        self.assertEqual(telur['purchase_count'], 2)
+        self.assertEqual(telur['last']['price_record'], rec['id'])
+        self.assertIsNone(telur['last']['trip'])
+        self.assertEqual(telur['last']['unit_price'], '27000.00')
+        self.assertEqual(telur['last']['note'], 'Fresh')
+
+        # Item detail history has newest first: price record then trip purchase
+        detail = self.get(f"items/{telur['id']}/").data
+        self.assertEqual(len(detail['history']), 2)
+        self.assertEqual(detail['history'][0]['price_record'], rec['id'])
+        self.assertEqual(len(detail['history'][0]['photos']), 1)
+        self.assertEqual(detail['history'][1]['trip'], trip_id)
+
+        # Trip estimate uses the latest standalone price record (2 * 27000 = 54000)
+        planned = self.make_trip('2026-12-10')['id']
+        self.row(planned, 'Telur', '2', 'kg')
+        trip_detail = self.get(f'trips/{planned}/').data
+        self.assertEqual((trip_detail['estimated_total'], trip_detail['estimated_rows']), ('54000.00', 1))
+
+        # Does not appear in trips list
+        self.assertEqual(len(self.get('trips/?status=done').data), 1)
+
+        # Delete photo
+        self.assertEqual(self.delete(f"price-record-photos/{photo['id']}/").status_code, 204)
+        self.assertEqual(len(self.get(f"items/{telur['id']}/").data['history'][0]['photos']), 0)
+
+    def test_ownership_isolation(self):
+        rec_id = self.post('price-records/', {
+            'item_name': 'Milk', 'date': '2026-12-10', 'unit': 'L', 'unit_price': '20000',
+        }).data['id']
+        other = token_client('other@example.com')
+        self.assertEqual(self.patch(f'price-records/{rec_id}/', {'unit_price': '1'}, client=other).status_code, 404)
+        self.assertEqual(self.delete(f'price-records/{rec_id}/', client=other).status_code, 404)

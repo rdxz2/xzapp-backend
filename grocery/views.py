@@ -13,12 +13,14 @@ from xzapp.files import PhotoViewSet, make_thumbnail, reorder_photos, upload_pho
 from xzapp.ordering import reorder
 from xzapp.places import PlaceSearchSerializer, search_places
 
-from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
+from .models import ItemPhoto, PriceRecord, PriceRecordPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
 from .ocr import apply_receipt_ocr, scan_receipt
 from .serializers import (
     ItemDetailSerializer,
     ItemPhotoSerializer,
     ItemSerializer,
+    PriceRecordPhotoSerializer,
+    PriceRecordSerializer,
     RowReorderSerializer,
     RowSerializer,
     StoreSerializer,
@@ -66,9 +68,14 @@ class NamedViewSet(mixins.ListModelMixin, mixins.UpdateModelMixin, mixins.Destro
         try:
             instance.delete()
         except RestrictedError as error:
-            # The restricted objects are the item's rows (one per trip) or the store's trips
-            count = len(error.restricted_objects)
-            raise ValidationError(f'{instance.display_name} is used in {count} trip{"" if count == 1 else "s"}.')
+            records = sum(isinstance(obj, PriceRecord) for obj in error.restricted_objects)
+            trips = len(error.restricted_objects) - records
+            parts = []
+            if trips:
+                parts.append(f'{trips} trip{"" if trips == 1 else "s"}')
+            if records:
+                parts.append(f'{records} price record{"" if records == 1 else "s"}')
+            raise ValidationError(f'{instance.display_name} is used in {" and ".join(parts)}.')
 
 
 class ItemViewSet(mixins.RetrieveModelMixin, NamedViewSet):
@@ -239,6 +246,30 @@ class TripItemViewSet(
     def photos(self, request, pk=None):
         """Adds a photo of the row (multipart `file`)."""
         return upload_photo(request, TripItemPhotoSerializer, trip_item=self.get_object())
+
+
+class PriceRecordViewSet(
+    mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet
+):
+    """Standalone price records (read through their item's `history`); here they are created, edited and deleted."""
+
+    serializer_class = PriceRecordSerializer
+    http_method_names = METHODS_WITHOUT_PUT
+
+    def get_queryset(self):
+        return PriceRecord.objects.filter(item__user=self.request.user).select_related('item', 'store').prefetch_related(
+            'photos'
+        )
+
+    @action(detail=True, methods=['post'])
+    def photos(self, request, pk=None):
+        """Adds a photo of the price record (multipart `file`)."""
+        return upload_photo(request, PriceRecordPhotoSerializer, price_record=self.get_object())
+
+
+class PriceRecordPhotoViewSet(PhotoViewSet):
+    def get_queryset(self):
+        return PriceRecordPhoto.objects.filter(price_record__item__user=self.request.user)
 
 
 class TripPhotoViewSet(PhotoViewSet):

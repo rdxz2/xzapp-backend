@@ -154,6 +154,39 @@ class TripItem(models.Model):
         super().save(*args, **kwargs)
 
 
+class PriceRecord(models.Model):
+    """
+    A standalone price observation for a master item (not part of a grocery trip): appears in the item's price history
+    and last price (feeding trip estimates), without cluttering the Done trips ledger.
+    """
+
+    item = models.ForeignKey(Item, on_delete=models.RESTRICT, related_name='price_records')
+    date = models.DateField()
+    store = models.ForeignKey(Store, on_delete=models.RESTRICT, null=True, blank=True, related_name='price_records')
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT, related_name='price_records')
+    unit_price = models.DecimalField(max_digits=15, decimal_places=2)
+    note = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at', '-id']
+
+    def __str__(self):
+        return f'{self.item} {self.unit_price} / {self.unit_id} ({self.date})'
+
+
+class PriceRecordPhoto(Photo):
+    """A photo of a standalone price record (e.g. a shelf price tag)."""
+
+    API_PATH = 'grocery/price-record-photos/'
+
+    price_record = models.ForeignKey(PriceRecord, on_delete=models.CASCADE, related_name='photos')
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+
 class TripPhoto(Photo):
     """A photo of a whole trip: its receipt, or any other."""
 
@@ -200,5 +233,5 @@ class ItemPhoto(Photo):
 
 
 # A deleted photo row (also through a cascade) deletes its stored file
-for photo_model in (TripPhoto, TripItemPhoto, ItemPhoto):
+for photo_model in (TripPhoto, TripItemPhoto, ItemPhoto, PriceRecordPhoto):
     post_delete.connect(delete_stored_files, sender=photo_model)

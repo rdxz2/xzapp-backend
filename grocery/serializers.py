@@ -4,8 +4,21 @@ from rest_framework import serializers
 
 from xzapp.files import PhotoSerializer
 
-from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, collapse_spaces, row_amount
-from .services import LATEST_FIRST, find_or_create, find_or_create_store, last_purchase, purchases
+from .models import (
+    Item,
+    ItemPhoto,
+    PriceRecord,
+    PriceRecordPhoto,
+    Store,
+    Trip,
+    TripItem,
+    TripItemPhoto,
+    TripPhoto,
+    Unit,
+    collapse_spaces,
+    row_amount,
+)
+from .services import find_or_create, find_or_create_store, item_history, last_purchase
 
 # Business-rule errors are raised from validate() (not per field), so their `detail` has no field prefix
 
@@ -47,26 +60,90 @@ class ItemPhotoSerializer(PhotoSerializer):
         fields = ['id', 'file', 'thumb', 'created_at']
 
 
-class PurchaseSerializer(serializers.ModelSerializer):
-    """A purchase (checked row of a finished trip), as an item's `last` purchase."""
+class PriceRecordPhotoSerializer(PhotoSerializer):
+    class Meta:
+        model = PriceRecordPhoto
+        fields = ['id', 'file', 'thumb', 'created_at']
 
-    date = serializers.DateField(source='trip.date', read_only=True)
-    store = serializers.CharField(source='trip.store.display_name', read_only=True, allow_null=True)
+
+def serialize_price_entry(entry, include_photos=False):
+    """Unified JSON shape for a TripItem purchase or standalone PriceRecord (`last` and item `history`)."""
+    if isinstance(entry, PriceRecord):
+        data = {
+            'trip': None,
+            'price_record': entry.id,
+            'date': entry.date.isoformat(),
+            'store': entry.store.display_name if entry.store else None,
+            'quantity': None,
+            'unit': entry.unit_id,
+            'unit_price': f'{entry.unit_price:.2f}',
+            'discount': '0.00',
+            'total': None,
+            'note': entry.note,
+        }
+        if include_photos:
+            data['photos'] = PriceRecordPhotoSerializer(entry.photos.all(), many=True).data
+        return data
+
+    data = {
+        'trip': entry.trip_id,
+        'price_record': None,
+        'date': entry.trip.date.isoformat(),
+        'store': entry.trip.store.display_name if entry.trip.store else None,
+        'quantity': f'{entry.quantity:.3f}',
+        'unit': entry.unit_id,
+        'unit_price': f'{entry.unit_price:.2f}',
+        'discount': f'{entry.discount:.2f}',
+        'total': f'{entry.total:.2f}',
+        'note': '',
+    }
+    if include_photos:
+        data['photos'] = TripItemPhotoSerializer(entry.photos.all(), many=True).data
+    return data
+
+
+class PriceRecordSerializer(serializers.ModelSerializer):
+    """
+    A standalone price record (not part of a trip). Created with `item_name` (finds or creates the master item),
+    `date`, optional `store_name` + `google_place_id`, `unit`, `unit_price`, and optional `note`. `item_name` cannot
+    change on PATCH.
+    """
+
+    item_name = serializers.CharField(write_only=True, max_length=200)
+    item = RefSerializer(read_only=True)
+    store = StoreRefSerializer(read_only=True)
+    store_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=200)
+    google_place_id = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    photos = PriceRecordPhotoSerializer(many=True, read_only=True)
 
     class Meta:
-        model = TripItem
-        fields = ['trip', 'date', 'store', 'quantity', 'unit', 'unit_price', 'discount', 'total']
-        read_only_fields = fields
+        model = PriceRecord
+        fields = [
+            'id', 'item', 'item_name', 'date', 'store', 'store_name', 'google_place_id', 'unit', 'unit_price', 'note',
+            'photos', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
 
+    def validate(self, data):
+        record = self.instance
+        if record and 'item_name' in data:
+            raise serializers.ValidationError('The item of a price record cannot change: delete and add a new one.')
+        unit_price = data.get('unit_price', record.unit_price if record else None)
+        if unit_price is not None and unit_price < 0:
+            raise serializers.ValidationError('Price cannot be negative.')
+        if record is None:
+            item, _ = find_or_create(Item, self.context['request'].user, data.pop('item_name'))
+            data['item'] = item
+        return data
 
-class HistorySerializer(PurchaseSerializer):
-    """A line of an item's history: a purchase with its row photos."""
-
-    photos = TripItemPhotoSerializer(many=True, read_only=True)
-
-    class Meta(PurchaseSerializer.Meta):
-        fields = [*PurchaseSerializer.Meta.fields, 'photos']
-        read_only_fields = fields
+    def save(self, **kwargs):
+        store_name = self.validated_data.pop('store_name', None)
+        google_place_id = self.validated_data.pop('google_place_id', '')
+        if store_name or google_place_id:
+            kwargs['store'] = find_or_create_store(self.context['request'].user, store_name or '', google_place_id)[0]
+        elif store_name == '':
+            kwargs['store'] = None
+        return super().save(**kwargs)
 
 
 class NamedSerializer(serializers.ModelSerializer):
@@ -114,7 +191,7 @@ class ItemSerializer(NamedSerializer):
 
     def get_last(self, item):
         last = last_purchase(item)
-        return PurchaseSerializer(last).data if last else None
+        return serialize_price_entry(last) if last else None
 
     def get_photo(self, item):
         return item.visible_photos[0].thumb_path if item.visible_photos else None
@@ -128,14 +205,7 @@ class ItemDetailSerializer(ItemSerializer):
         fields = [*ItemSerializer.Meta.fields, 'photos', 'history']
 
     def get_history(self, item):
-        rows = (
-            purchases()
-            .filter(item=item)
-            .select_related('trip__store')
-            .prefetch_related('photos')
-            .order_by(*LATEST_FIRST)
-        )
-        return HistorySerializer(rows, many=True).data
+        return [serialize_price_entry(entry, include_photos=True) for entry in item_history(item)]
 
 
 class RowSerializer(serializers.ModelSerializer):
@@ -167,7 +237,7 @@ class RowSerializer(serializers.ModelSerializer):
 
     def get_last(self, row):
         last = last_purchase(row.item, exclude_trip_id=row.trip_id)
-        return PurchaseSerializer(last).data if last else None
+        return serialize_price_entry(last) if last else None
 
     def get_item_photo(self, row):
         return row.item.visible_photos[0].thumb_path if row.item.visible_photos else None

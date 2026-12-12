@@ -5,6 +5,8 @@ from .views import (
     ItemPhotoViewSet,
     ItemViewSet,
     PlaceViewSet,
+    PriceRecordPhotoViewSet,
+    PriceRecordViewSet,
     StoreViewSet,
     TripItemPhotoViewSet,
     TripItemViewSet,
@@ -18,6 +20,8 @@ router = DefaultRouter()
 router.register(r'units', UnitViewSet, basename='unit')
 router.register(r'items', ItemViewSet, basename='item')
 router.register(r'item-photos', ItemPhotoViewSet, basename='item-photo')
+router.register(r'price-records', PriceRecordViewSet, basename='price-record')
+router.register(r'price-record-photos', PriceRecordPhotoViewSet, basename='price-record-photo')
 router.register(r'stores', StoreViewSet, basename='store')
 router.register(r'places', PlaceViewSet, basename='place')
 router.register(r'trips', TripViewSet, basename='trip')

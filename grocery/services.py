@@ -6,10 +6,11 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from .models import Item, ItemPhoto, Store, Trip, TripItem, collapse_spaces
+from .models import Item, ItemPhoto, PriceRecord, Store, Trip, TripItem, collapse_spaces
 
 # Latest purchase first: trip date, then finish time, then row id (last purchase and item history)
 LATEST_FIRST = ('-trip__date', '-trip__finished_at', '-id')
+PRICE_RECORD_LATEST_FIRST = ('-date', '-created_at', '-id')
 
 
 def find_or_create(model, user, typed_name: str, **new_values):
@@ -52,30 +53,66 @@ def purchases():
     return TripItem.objects.filter(trip__status=Trip.Status.DONE, checked=True)
 
 
+def price_event_sort_key(entry):
+    """Sort key (newest first when reversed) unifying TripItem purchases and standalone PriceRecords."""
+    if isinstance(entry, PriceRecord):
+        return (entry.date, entry.created_at, entry.id)
+    return (entry.trip.date, entry.trip.finished_at or entry.created_at, entry.id)
+
+
 def items_of(user):
     """
-    The user's items, by name, each with `purchase_count` (checked rows of finished trips), `visible_photos` (in their
-    order, soft-deleted ones left out) and `latest_rows` (its two latest purchases, one query for all items; read them
-    through last_purchase).
+    The user's items, by name, each with `purchase_count` (checked rows of finished trips + standalone price records),
+    `visible_photos` (in their order, soft-deleted ones left out), `latest_rows` (two latest trip purchases), and
+    `latest_price_records` (latest standalone price record); read the latest through `last_purchase`.
     """
     done_rows = purchases().select_related('trip__store')
+    latest_records = PriceRecord.objects.select_related('store').order_by(*PRICE_RECORD_LATEST_FIRST)[:1]
     return (
         Item.objects.filter(user=user)
-        .annotate(purchase_count=Count('rows', filter=Q(rows__trip__status=Trip.Status.DONE, rows__checked=True)))
+        .annotate(
+            purchase_count=Count(
+                'rows', filter=Q(rows__trip__status=Trip.Status.DONE, rows__checked=True), distinct=True
+            )
+            + Count('price_records', distinct=True)
+        )
         .order_by('name')
         .prefetch_related(
             Prefetch('photos', queryset=ItemPhoto.objects.filter(deleted_at=None), to_attr='visible_photos'),
             Prefetch('rows', queryset=done_rows.order_by(*LATEST_FIRST)[:2], to_attr='latest_rows'),
+            Prefetch('price_records', queryset=latest_records, to_attr='latest_price_records'),
         )
     )
 
 
 def last_purchase(item, exclude_trip_id=None):
     """
-    The item's latest purchase, leaving out the trip `exclude_trip_id` (a row's own trip). Reads the
-    `latest_rows` of items_of(): an item is at most once in a trip, so one of its two latest rows is another trip's.
+    The item's latest price entry (trip purchase or standalone price record), leaving out the trip `exclude_trip_id`
+    (a row's own trip). Reads `latest_rows` and `latest_price_records` of items_of().
     """
-    return next((row for row in item.latest_rows if row.trip_id != exclude_trip_id), None)
+    candidates = []
+    trip_row = next((row for row in item.latest_rows if row.trip_id != exclude_trip_id), None)
+    if trip_row is not None:
+        candidates.append(trip_row)
+    if item.latest_price_records:
+        candidates.append(item.latest_price_records[0])
+    return max(candidates, key=price_event_sort_key) if candidates else None
+
+
+def item_history(item):
+    """All price entries of `item` (checked rows of finished trips + standalone price records), newest first."""
+    rows = list(
+        purchases()
+        .filter(item=item)
+        .select_related('trip__store')
+        .prefetch_related('photos')
+    )
+    records = list(
+        PriceRecord.objects.filter(item=item)
+        .select_related('store')
+        .prefetch_related('photos')
+    )
+    return sorted([*rows, *records], key=price_event_sort_key, reverse=True)
 
 
 def rows_of(user):
