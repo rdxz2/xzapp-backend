@@ -14,7 +14,7 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-aut
 
 ## Layout
 ```
-xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), logging.py (shared external API logging helper), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), wsgi.py
+xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), models.py (`ExternalApiLog` table), admin.py, logging.py (shared external API logging + DB persistence helper), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), tests.py, wsgi.py
 accounts/     Google login, me, logout; Token model (knox, named); management command create_token
 finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
@@ -250,12 +250,14 @@ Knowledge is a fast, plain-text personal knowledge base (no markdown) for captur
 ## Logging rules (IMPORTANT)
 - `LOGGING` in `xzapp/settings.py` streams `INFO`+ logs for all local apps (`xzapp`, `accounts`, `finance`, `grocery`, `knowledge`, `todo`) to console (`StreamHandler`, unbuffered via `PYTHONUNBUFFERED=1` in `Dockerfile`), so logs appear in `docker compose logs` and Cloud Run. Use `logger = logging.getLogger(__name__)` in each module.
 - **Always log key backend events**: auth logins and rejections (`accounts/views.py`), 4xx API error details (`xzapp/exceptions.py`), photo uploads (`xzapp/files.py`), receipt OCR runs (`grocery/views.py`, `grocery/ocr.py`), trip lifecycle transitions (`start`, `finish`, `copy`), CSV import/export, bulk actions, and MOB creation (`finance/`). Keep routine read/list endpoints quiet (Django/gunicorn already log HTTP access lines).
-- **Always log every external API call** using `log_external_api()` + `elapsed_ms()` from `xzapp/logging.py`. Every outbound call (Vertex AI, Google Places, Google OAuth, Cloud Storage, or any future third-party API) MUST record:
+- **Always log and persist every external API call** using `log_external_api()` + `elapsed_ms()` from `xzapp/logging.py`. Calling `log_external_api()` both writes to application logs (`INFO` on 2xx/success, `WARNING` on 4xx/5xx or error) and inserts a row into `xzapp.ExternalApiLog` (`xzapp_externalapilog`, viewable read-only in Django admin). Every outbound call (Vertex AI, Google Places, Google OAuth, Cloud Storage, or any future third-party API) MUST record:
   - `method` and `endpoint` (URL or service operation)
   - `input_bytes` (input payload size in bytes)
   - `output_bytes` (output payload size in bytes; `0` on network/client error)
   - `latency_ms` (round-trip duration in milliseconds)
-  - `status` (HTTP status code) or `error` (exception type); `INFO` on success, `WARNING` on 4xx/5xx or error.
+  - `status` (HTTP status code) or `error` (exception type)
+  - `request_body` / `response_body` (raw JSON input/output payloads when applicable; redact/replace large binary/base64 blobs, omit secrets like bearer tokens, and omit Google Places autocomplete responses per Google Maps ToS §3.2.3)
+  - `metadata` (optional JSON dict for API-specific structured fields, e.g. Vertex AI `model`, `input_tokens`, `output_tokens`, `thoughts_tokens`, `total_tokens`, `trip_id`).
 
 ## Conventions
 - Business logic lives in services (`finance/services/`, `todo/services.py`, `grocery/services.py`) and serializer validation; views stay thin.

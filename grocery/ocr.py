@@ -112,22 +112,37 @@ def scan_receipt(trip: Trip, image_bytes: bytes, mime_type: str) -> dict:
         raise ValidationError('Receipt OCR failed: GCP project is not configured.')
 
     url = _vertex_url(project, settings.VERTEX_AI_LOCATION, settings.VERTEX_AI_MODEL)
+    prompt = _build_prompt(trip)
+    generation_config = {
+        'temperature': 0,
+        'responseMimeType': 'application/json',
+        'responseSchema': RESPONSE_SCHEMA,
+    }
     payload = {
         'contents': [
             {
                 'role': 'user',
                 'parts': [
                     {'inlineData': {'mimeType': mime_type, 'data': base64.b64encode(image_bytes).decode('ascii')}},
-                    {'text': _build_prompt(trip)},
+                    {'text': prompt},
                 ],
             }
         ],
-        'generationConfig': {
-            'temperature': 0,
-            'responseMimeType': 'application/json',
-            'responseSchema': RESPONSE_SCHEMA,
-        },
+        'generationConfig': generation_config,
     }
+    logged_request = {
+        'contents': [
+            {
+                'role': 'user',
+                'parts': [
+                    {'inlineData': {'mimeType': mime_type, 'data': f'<base64 {len(image_bytes)} bytes>'}},
+                    {'text': prompt},
+                ],
+            }
+        ],
+        'generationConfig': generation_config,
+    }
+    metadata: dict = {'model': settings.VERTEX_AI_MODEL, 'trip_id': trip.id}
 
     input_bytes = len(json.dumps(payload).encode('utf-8'))
     start = time.monotonic()
@@ -142,9 +157,21 @@ def scan_receipt(trip: Trip, image_bytes: bytes, mime_type: str) -> dict:
             output_bytes=0,
             latency_ms=elapsed_ms(start),
             error=type(exc).__name__,
+            request_body=logged_request,
+            metadata=metadata,
         )
         raise ValidationError('Receipt OCR failed: no answer from Vertex AI, try again.')
     output_bytes = len(response.content) if isinstance(response.content, (bytes, bytearray)) else 0
+    try:
+        response_json = response.json()
+    except ValueError:
+        response_json = None
+    if isinstance(response_json, dict) and isinstance(usage := response_json.get('usageMetadata'), dict):
+        metadata['input_tokens'] = usage.get('promptTokenCount')
+        metadata['output_tokens'] = usage.get('candidatesTokenCount')
+        metadata['total_tokens'] = usage.get('totalTokenCount')
+        if 'thoughtsTokenCount' in usage:
+            metadata['thoughts_tokens'] = usage['thoughtsTokenCount']
     log_external_api(
         logger,
         method='POST',
@@ -153,16 +180,19 @@ def scan_receipt(trip: Trip, image_bytes: bytes, mime_type: str) -> dict:
         input_bytes=input_bytes,
         output_bytes=output_bytes,
         latency_ms=elapsed_ms(start),
+        request_body=logged_request,
+        response_body=response_json,
+        metadata=metadata,
     )
     if not response.ok:
         try:
-            reason = response.json()['error']['message']
-        except (ValueError, KeyError, TypeError):
+            reason = response_json['error']['message']
+        except (KeyError, TypeError):
             reason = f'HTTP {response.status_code}'
         raise ValidationError(f'Receipt OCR failed: {reason}')
 
     try:
-        text = response.json()['candidates'][0]['content']['parts'][0]['text']
+        text = response_json['candidates'][0]['content']['parts'][0]['text']
         parsed = json.loads(text)
     except (ValueError, KeyError, IndexError, TypeError):
         raise ValidationError('Receipt OCR failed: unreadable response from Vertex AI.')

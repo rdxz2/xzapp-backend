@@ -907,8 +907,13 @@ class ReceiptOcrTests(GroceryTestCase):
         self.bread_item = Item.objects.create(user=self.client.user, display_name='Sari Roti')
 
     @staticmethod
-    def _vertex_response(payload: dict, ok: bool = True, status_code: int = 200):
-        body = {'candidates': [{'content': {'parts': [{'text': json.dumps(payload)}]}}]} if ok else payload
+    def _vertex_response(payload: dict, ok: bool = True, status_code: int = 200, usage: dict | None = None):
+        if ok:
+            body = {'candidates': [{'content': {'parts': [{'text': json.dumps(payload)}]}}]}
+            if usage is not None:
+                body['usageMetadata'] = usage
+        else:
+            body = payload
         res = MagicMock(ok=ok, status_code=status_code)
         res.content = json.dumps(body).encode()
         res.json.return_value = body
@@ -1026,10 +1031,33 @@ class ReceiptOcrTests(GroceryTestCase):
             _vertex_client.cache_clear()
 
     def test_ocr_logs_external_api_metrics(self):
+        from xzapp.models import ExternalApiLog
+
+        usage = {
+            'promptTokenCount': 512,
+            'candidatesTokenCount': 128,
+            'thoughtsTokenCount': 64,
+            'totalTokenCount': 704,
+        }
         with self.assertLogs('grocery.ocr', level='INFO') as logs:
-            res, _ = self._upload_ocr(self._vertex_response({'items': []}), ocr='true')
+            res, _ = self._upload_ocr(self._vertex_response({'items': []}, usage=usage), ocr='true')
         self.assertEqual(res.status_code, 201)
         api_logs = [m for m in logs.output if 'external_api' in m]
         self.assertEqual(len(api_logs), 1)
         for token in ('method=POST', 'endpoint=https://', 'status=200', 'input_bytes=', 'output_bytes=', 'latency_ms='):
             self.assertIn(token, api_logs[0])
+
+        row = ExternalApiLog.objects.get()
+        self.assertEqual(row.caller, 'grocery.ocr')
+        self.assertEqual(row.method, 'POST')
+        self.assertEqual(row.status, 200)
+        self.assertEqual(row.error, '')
+        inline_data = row.request_body['contents'][0]['parts'][0]['inlineData']['data']
+        self.assertTrue(inline_data.startswith('<base64 '))
+        self.assertIn('candidates', row.response_body)
+        self.assertEqual(row.response_body['usageMetadata'], usage)
+        self.assertEqual(row.metadata['input_tokens'], 512)
+        self.assertEqual(row.metadata['output_tokens'], 128)
+        self.assertEqual(row.metadata['thoughts_tokens'], 64)
+        self.assertEqual(row.metadata['total_tokens'], 704)
+        self.assertEqual(row.metadata['trip_id'], self.trip_id)

@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'knox',
     'corsheaders',
     # Local apps
+    'xzapp',
     'accounts',
     'finance',
     'todo',

@@ -94,9 +94,11 @@ def search_places(
             output_bytes=0,
             latency_ms=elapsed_ms(start),
             error=type(exc).__name__,
+            request_body=body,
         )
         raise ValidationError('Google Maps search failed: no answer from Google, try again.')
     output_bytes = len(response.content) if isinstance(response.content, (bytes, bytearray)) else 0
+    # response_body omitted: Google Maps ToS §3.2.3 prohibits storing place names/addresses
     log_external_api(
         logger,
         method='POST',
@@ -105,6 +107,7 @@ def search_places(
         input_bytes=input_bytes,
         output_bytes=output_bytes,
         latency_ms=elapsed_ms(start),
+        request_body=body,
     )
     if not response.ok:
         raise _google_error(response, 'search')
@@ -134,6 +137,7 @@ def get_place_location(place_id: str, session: str = '') -> dict:
     url = PLACE_DETAILS_URL.format(place_id=quote(place_id, safe=''))
     input_bytes = len(urlencode(params).encode('utf-8')) if params else 0
     start = time.monotonic()
+    request_body = {'place_id': place_id, **(params or {})}
     try:
         response = google_session().get(
             url,
@@ -150,9 +154,14 @@ def get_place_location(place_id: str, session: str = '') -> dict:
             output_bytes=0,
             latency_ms=elapsed_ms(start),
             error=type(exc).__name__,
+            request_body=request_body,
         )
         raise ValidationError('Google Maps place lookup failed: no answer from Google, try again.')
     output_bytes = len(response.content) if isinstance(response.content, (bytes, bytearray)) else 0
+    try:
+        response_json = response.json()
+    except ValueError:
+        response_json = None
     log_external_api(
         logger,
         method='GET',
@@ -161,11 +170,13 @@ def get_place_location(place_id: str, session: str = '') -> dict:
         input_bytes=input_bytes,
         output_bytes=output_bytes,
         latency_ms=elapsed_ms(start),
+        request_body=request_body,
+        response_body=response_json,
     )
     if not response.ok:
         raise _google_error(response, 'place lookup')
 
-    location = response.json().get('location')
+    location = response_json.get('location') if isinstance(response_json, dict) else None
     if not isinstance(location, dict) or 'latitude' not in location or 'longitude' not in location:
         raise ValidationError('Google Maps place lookup failed: location unavailable.')
     return {'latitude': location['latitude'], 'longitude': location['longitude']}

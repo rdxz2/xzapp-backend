@@ -69,6 +69,7 @@ class GoogleLoginView(APIView):
             input_bytes=input_bytes,
             output_bytes=len(json.dumps(claims).encode('utf-8')),
             latency_ms=elapsed_ms(start),
+            response_body=claims,
         )
         if not claims.get('email_verified'):
             logger.warning('auth_login_rejected reason=unverified_email email=%s', claims.get('email', ''))
