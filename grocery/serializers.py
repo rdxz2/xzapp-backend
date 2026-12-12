@@ -154,9 +154,9 @@ class RowSerializer(serializers.ModelSerializer):
         model = TripItem
         fields = [
             'id', 'trip', 'item', 'item_name', 'unit', 'position', 'quantity', 'unit_price', 'discount', 'checked',
-            'total', 'last', 'item_photo', 'photos', 'created_at', 'updated_at',
+            'from_ocr', 'total', 'last', 'item_photo', 'photos', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'position', 'total', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'position', 'from_ocr', 'total', 'created_at', 'updated_at']
 
     def get_fields(self):
         fields = super().get_fields()
@@ -205,6 +205,10 @@ class RowSerializer(serializers.ModelSerializer):
         trip = validated_data['trip']
         validated_data['position'] = trip.rows.aggregate(last=Coalesce(Max('position'), -1))['last'] + 1
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        validated_data['from_ocr'] = False
+        return super().update(instance, validated_data)
 
 
 class TripSerializer(serializers.ModelSerializer):

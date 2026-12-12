@@ -92,7 +92,7 @@ Quantities = decimal strings, 3 decimals (`"0.652"`). Amounts 2.
 - **Place**: `{"place_id", "name", "address", "distance_meters": int | null}` (never stored, except id)
 - **Last** (latest purchase): `{"trip", "date", "store": str | null, "quantity", "unit", "unit_price", "discount", "total"}`
 - **Trip photo**: Photo + `"kind": "receipt" | "other"`. Row photo, item photo: Photo.
-- **Row**: `{"id", "trip", "item": {"id", "display_name"}, "unit", "position", "quantity", "unit_price" | null, "discount", "checked", "total" | null, "last": Last | null, "item_photo" | null, "photos": [row photo], "created_at", "updated_at"}`
+- **Row**: `{"id", "trip", "item": {"id", "display_name"}, "unit", "position", "quantity", "unit_price" | null, "discount", "checked", "from_ocr": bool, "total" | null, "last": Last | null, "item_photo" | null, "photos": [row photo], "created_at", "updated_at"}`
 - **Trip**: `{"id", "status": "planned" | "running" | "done", "date", "store": {"id", "display_name", "google_place_id"} | null, "note", "tax", "discount", "started_at", "finished_at", "row_count", "checked_count", "subtotal", "grand_total", "created_at", "updated_at"}`
 - **Trip detail**: Trip + `{"estimated_total", "estimated_rows", "rows": [Row], "photos": [trip photo]}`
 - **Item detail**: Item + `{"photos": [item photo], "history": [Last + "photos": [row photo]]}` (newest first)
@@ -112,7 +112,7 @@ Quantities = decimal strings, 3 decimals (`"0.652"`). Amounts 2.
 | `POST trips/{id}/start/`, `.../finish/` | | Trip detail; 400 unless planned / running |
 | `POST trips/{id}/copy/` | `{"date"}` | 201 Trip detail (new planned) |
 | `POST trips/{id}/reorder/` | `{"row_ids": [...]}` | 200 `{"success": true}` |
-| `POST trips/{id}/photos/` | multipart `file`, `kind`? | 201 trip photo |
+| `POST trips/{id}/photos/` | multipart `file`, `kind`?, `ocr`? (`true` scans receipt & updates rows/tax/discount) | 201 trip photo |
 | `DELETE trip-photos/{id}/`, `GET .../file/`, `.../thumb/` | | 204 / bytes |
 | `POST trip-items/` | `{"trip", "item_name", "quantity", "unit", "unit_price"?, "discount"?, "checked"?}` | 201 Row; 400 item already in trip |
 | `PATCH, DELETE trip-items/{id}/` | `quantity`, `unit`, `unit_price`, `discount`, `checked` | Row / 204 |

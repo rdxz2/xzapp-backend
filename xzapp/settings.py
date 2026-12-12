@@ -169,3 +169,8 @@ ALLOWED_EMAILS = [email.lower() for email in env_list('ALLOWED_EMAILS')]
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS')
 CORS_ALLOWED_ORIGIN_REGEXES = env_list('CORS_ALLOWED_ORIGIN_REGEXES')
 CORS_EXPOSE_HEADERS = ['Content-Disposition']  # CSV export filename
+
+# Vertex AI (grocery receipt OCR, called with ADC; empty project = ADC's quota/service-account project)
+VERTEX_AI_PROJECT = os.environ.get('VERTEX_AI_PROJECT', '')
+VERTEX_AI_LOCATION = os.environ.get('VERTEX_AI_LOCATION', 'global')
+VERTEX_AI_MODEL = os.environ.get('VERTEX_AI_MODEL', 'gemini-3.8-flash')

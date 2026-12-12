@@ -134,6 +134,7 @@ class TripItem(models.Model):
     unit_price = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
     discount = models.DecimalField(max_digits=15, decimal_places=2, default=0)
     checked = models.BooleanField(default=False, help_text='In the cart: counts in the subtotal and as a purchase')
+    from_ocr = models.BooleanField(default=False, help_text='Set by receipt OCR; cleared on manual edit')
     total = models.DecimalField(
         max_digits=15, decimal_places=2, null=True, blank=True,
         help_text='Set on save: quantity x unit price (rounded half up) - discount; empty without a price',

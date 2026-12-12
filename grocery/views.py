@@ -1,3 +1,6 @@
+import mimetypes
+
+from django.db import transaction
 from django.db.models import Prefetch, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
@@ -5,11 +8,12 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
+from xzapp.files import PhotoViewSet, make_thumbnail, reorder_photos, upload_photo, validate_image
 from xzapp.ordering import reorder
 from xzapp.places import PlaceSearchSerializer, search_places
 
 from .models import ItemPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
+from .ocr import apply_receipt_ocr, scan_receipt
 from .serializers import (
     ItemDetailSerializer,
     ItemPhotoSerializer,
@@ -175,8 +179,21 @@ class TripViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def photos(self, request, pk=None):
-        """Adds a photo (multipart `file`, optional `kind`: receipt (default) or other)."""
-        return upload_photo(request, TripPhotoSerializer, trip=self.get_object())
+        """Adds a photo (multipart `file`, optional `kind`: receipt (default) or other, optional `ocr`: true)."""
+        trip = self.get_object()
+        if str(request.data.get('ocr', '')).lower() not in ('true', '1', 'yes'):
+            return upload_photo(request, TripPhotoSerializer, trip=trip)
+        serializer = TripPhotoSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        image = validate_image(request.FILES.get('file'))
+        image_bytes = image.read()
+        image.seek(0)
+        mime_type = mimetypes.guess_type(image.name)[0] or 'image/jpeg'
+        parsed = scan_receipt(trip, image_bytes, mime_type)
+        with transaction.atomic():
+            serializer.save(file=image, thumb=make_thumbnail(image), trip=trip)
+            apply_receipt_ocr(trip, parsed)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class TripItemViewSet(

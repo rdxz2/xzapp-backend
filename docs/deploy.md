@@ -65,14 +65,16 @@ export IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/backend:$(git
 gcloud services enable \
   run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
   secretmanager.googleapis.com compute.googleapis.com places.googleapis.com \
+  aiplatform.googleapis.com \
   --project="${PROJECT_ID}"
 
 gcloud artifacts repositories create "${REPOSITORY}" \
   --project="${PROJECT_ID}" --repository-format=docker --location="${REGION}"
 
-# Runtime SA roles (Artifact Registry, Secret Manager, GCS photos, Places API)
+# Runtime SA roles (Artifact Registry, Secret Manager, GCS photos, Places API, Vertex AI OCR)
 for role in roles/artifactregistry.reader roles/secretmanager.secretAccessor \
-            roles/storage.objectUser roles/serviceusage.serviceUsageConsumer; do
+            roles/storage.objectUser roles/serviceusage.serviceUsageConsumer \
+            roles/aiplatform.user; do
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
     --member="serviceAccount:${RUN_SA}" --role="${role}"
 done

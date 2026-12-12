@@ -889,3 +889,132 @@ class UserDeletionTests(GroceryTestCase):
         self.row(trip['id'], 'Telur')
         self.client.user.delete()
         self.assertEqual((Trip.objects.count(), Item.objects.count(), Store.objects.count()), (0, 0, 0))
+
+
+class ReceiptOcrTests(GroceryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.trip_id = self.make_trip(store_name='Superindo')['id']
+        self.post(f'trips/{self.trip_id}/start/')
+        self.milk_row = self.row(self.trip_id, 'Ultra Milk', quantity='1', unit='L')
+        # Existing master item not yet in this trip
+        self.bread_item = Item.objects.create(user=self.client.user, display_name='Sari Roti')
+
+    @staticmethod
+    def _vertex_response(payload: dict, ok: bool = True, status_code: int = 200):
+        res = MagicMock(ok=ok, status_code=status_code)
+        res.json.return_value = (
+            {'candidates': [{'content': {'parts': [{'text': json.dumps(payload)}]}}]} if ok else payload
+        )
+        return res
+
+    def _upload_ocr(self, response, **fields):
+        session = MagicMock()
+        session.post.return_value = response
+        with patch('grocery.ocr._vertex_client', return_value=(session, 'test-project')):
+            return self.upload(f'trips/{self.trip_id}/photos/', image_file('JPEG', name='receipt.jpg'), **fields), session
+
+    def test_ocr_updates_existing_row_reuses_master_item_creates_new_and_sets_bill(self):
+        ocr_payload = {
+            'items': [
+                {
+                    'matched_row_id': self.milk_row['id'],
+                    'item_name': 'Ultra Milk',
+                    'quantity': 2,
+                    'unit': 'L',
+                    'unit_price': 18500,
+                    'discount': 1000,
+                },
+                {
+                    'matched_row_id': None,
+                    'item_name': 'Sari Roti',
+                    'quantity': 1,
+                    'unit': 'pcs',
+                    'unit_price': 15000,
+                    'discount': 0,
+                },
+                {
+                    'matched_row_id': None,
+                    'item_name': 'Indomie Goreng',
+                    'quantity': 5,
+                    'unit': 'unknown_unit',
+                    'unit_price': 3100,
+                    'discount': 500,
+                },
+            ],
+            'tax': 2500,
+            'discount': 5000,
+        }
+        res, session = self._upload_ocr(self._vertex_response(ocr_payload), ocr='true')
+        self.assertEqual(res.status_code, 201, res.data)
+        session.post.assert_called_once()
+        photo_id = res.data['id']
+
+        detail = self.get(f'trips/{self.trip_id}/').data
+        self.assertEqual((detail['tax'], detail['discount']), ('2500.00', '5000.00'))
+        rows = {row['item']['display_name']: row for row in detail['rows']}
+        self.assertEqual(set(rows), {'Ultra Milk', 'Sari Roti', 'Indomie Goreng'})
+
+        # Matched existing row: same row id, updated fields, checked & from_ocr
+        milk = rows['Ultra Milk']
+        self.assertEqual(milk['id'], self.milk_row['id'])
+        self.assertEqual((milk['quantity'], milk['unit'], milk['unit_price'], milk['discount']), ('2.000', 'L', '18500.00', '1000.00'))
+        self.assertEqual((milk['checked'], milk['from_ocr']), (True, True))
+
+        # Reused existing master item without duplicate
+        bread = rows['Sari Roti']
+        self.assertEqual(bread['item']['id'], self.bread_item.id)
+        self.assertEqual((bread['unit_price'], bread['checked'], bread['from_ocr']), ('15000.00', True, True))
+
+        # New item with unknown unit falls back to pcs
+        indomie = rows['Indomie Goreng']
+        self.assertEqual((indomie['quantity'], indomie['unit'], indomie['unit_price'], indomie['discount']), ('5.000', 'pcs', '3100.00', '500.00'))
+        self.assertEqual((indomie['checked'], indomie['from_ocr']), (True, True))
+
+        # Manual edit clears from_ocr
+        patched = self.patch(f"trip-items/{milk['id']}/", {'quantity': '3'}).data
+        self.assertFalse(patched['from_ocr'])
+
+        # Deleting the receipt photo keeps OCR rows intact
+        self.assertEqual(self.delete(f'trip-photos/{photo_id}/').status_code, 204)
+        self.assertEqual(len(self.get(f'trips/{self.trip_id}/').data['rows']), 3)
+
+    def test_upload_without_ocr_does_not_call_vertex(self):
+        with patch('grocery.ocr._vertex_client') as mock_client:
+            res = self.upload(f'trips/{self.trip_id}/photos/', image_file())
+        self.assertEqual(res.status_code, 201)
+        mock_client.assert_not_called()
+        row = self.get(f'trips/{self.trip_id}/').data['rows'][0]
+        self.assertFalse(row['from_ocr'])
+        self.assertFalse(row['checked'])
+
+    def test_ocr_error_returns_400_and_saves_nothing(self):
+        res, _ = self._upload_ocr(
+            self._vertex_response({'error': {'message': 'Permission denied'}}, ok=False, status_code=403),
+            ocr='true',
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['detail'], 'Receipt OCR failed: Permission denied')
+        self.assertEqual(TripPhoto.objects.count(), 0)
+        self.assertEqual(TripItem.objects.filter(from_ocr=True).count(), 0)
+
+    def test_ocr_timeout_returns_400(self):
+        session = MagicMock()
+        session.post.side_effect = requests.Timeout('timed out')
+        with patch('grocery.ocr._vertex_client', return_value=(session, 'test-project')):
+            res = self.upload(f'trips/{self.trip_id}/photos/', image_file(), ocr='true')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('no answer from Vertex AI', res.data['detail'])
+        self.assertEqual(TripPhoto.objects.count(), 0)
+
+    def test_vertex_client_falls_back_to_quota_project_id(self):
+        from .ocr import _vertex_client
+
+        creds = MagicMock(quota_project_id='xz12321')
+        _vertex_client.cache_clear()
+        try:
+            with patch('grocery.ocr.google.auth.default', return_value=(creds, None)):
+                _, project = _vertex_client()
+            self.assertEqual(project, 'xz12321')
+        finally:
+            _vertex_client.cache_clear()
