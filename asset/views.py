@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
 from xzapp.ordering import reorder
+from xzapp.sharing import SharingViewSetMixin
 
 from .csv_service import export_portfolio_csv, import_portfolio_csv
 from .models import AssetTransaction, AssetTransactionPhoto, AssetType, Portfolio
@@ -22,18 +23,26 @@ from .services import create_portfolio_with_defaults, get_portfolio_data, get_po
 METHODS_WITHOUT_PUT = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
 
-class PortfolioViewSet(viewsets.ModelViewSet):
+class PortfolioViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
     serializer_class = PortfolioSerializer
     http_method_names = METHODS_WITHOUT_PUT
 
     def get_queryset(self):
-        return Portfolio.objects.filter(user=self.request.user)
+        return Portfolio.accessible_to(self.request.user).select_related('user').prefetch_related('shared_with')
 
     def perform_create(self, serializer):
         serializer.instance = create_portfolio_with_defaults(
             user=self.request.user,
             name=serializer.validated_data['name'],
         )
+
+    def perform_update(self, serializer):
+        self.require_owner(serializer.instance, self.request, 'Only the owner can rename this portfolio.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self.require_owner(instance, self.request, 'Only the owner can delete this portfolio.')
+        instance.delete()
 
     @action(detail=True, methods=['get'])
     def data(self, request, pk=None):
@@ -69,7 +78,7 @@ class AssetTypeViewSet(viewsets.ModelViewSet):
     http_method_names = METHODS_WITHOUT_PUT
 
     def get_queryset(self):
-        qs = AssetType.objects.filter(portfolio__user=self.request.user)
+        qs = AssetType.objects.filter(portfolio__in=Portfolio.accessible_to(self.request.user))
         portfolio_id = self.request.query_params.get('portfolio')
         if portfolio_id:
             qs = qs.filter(portfolio_id=portfolio_id)
@@ -101,7 +110,7 @@ class AssetTransactionViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = (
-            AssetTransaction.objects.filter(portfolio__user=self.request.user)
+            AssetTransaction.objects.filter(portfolio__in=Portfolio.accessible_to(self.request.user))
             .select_related('asset_type')
             .prefetch_related('photos')
         )
@@ -122,4 +131,6 @@ class AssetTransactionViewSet(viewsets.ModelViewSet):
 
 class AssetTransactionPhotoViewSet(PhotoViewSet):
     def get_queryset(self):
-        return AssetTransactionPhoto.objects.filter(transaction__portfolio__user=self.request.user)
+        return AssetTransactionPhoto.objects.filter(
+            transaction__portfolio__in=Portfolio.accessible_to(self.request.user)
+        )

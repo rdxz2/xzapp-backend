@@ -2,18 +2,19 @@ import logging
 import mimetypes
 
 from django.db import transaction
-from django.db.models import Prefetch, RestrictedError
+from django.db.models import Prefetch, Q, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from xzapp.files import PhotoViewSet, make_thumbnail, reorder_photos, upload_photo, validate_image
 from xzapp.ordering import reorder
 from xzapp.places import PlaceSearchSerializer, search_places
+from xzapp.sharing import SharingViewSetMixin
 
-from .models import ItemPhoto, PriceRecord, PriceRecordPhoto, Store, TripItemPhoto, TripPhoto, Unit, collapse_spaces
+from .models import ItemPhoto, PriceRecord, PriceRecordPhoto, Store, Trip, TripItemPhoto, TripPhoto, Unit, collapse_spaces
 from .ocr import apply_receipt_ocr, scan_receipt
 from .serializers import (
     ItemDetailSerializer,
@@ -35,6 +36,7 @@ from .services import (
     copy_trip,
     find_or_create_store,
     finish_trip,
+    items_accessible_to,
     items_of,
     rows_of,
     start_trip,
@@ -82,6 +84,8 @@ class ItemViewSet(mixins.RetrieveModelMixin, NamedViewSet):
     """Master items are created by rows (`item_name`); here they are listed, read with history, renamed, deleted."""
 
     def get_queryset(self):
+        if self.action == 'retrieve':
+            return items_accessible_to(self.request.user)
         return self.search(items_of(self.request.user))
 
     def get_serializer_class(self):
@@ -130,7 +134,7 @@ class PlaceViewSet(viewsets.ViewSet):
         return Response(search_places(**serializer.validated_data, included_primary_types=STORE_TYPES))
 
 
-class TripViewSet(viewsets.ModelViewSet):
+class TripViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
     """Trips (`?status=` filters the list). Every write answers with the trip detail."""
 
     http_method_names = METHODS_WITHOUT_PUT
@@ -147,7 +151,12 @@ class TripViewSet(viewsets.ModelViewSet):
 
     def detail_response(self, trip, status_code=status.HTTP_200_OK):
         """The trip detail, read again after a change (totals, rows and photos)."""
-        return Response(TripDetailSerializer(self.get_queryset().get(pk=trip.pk)).data, status=status_code)
+        serializer = TripDetailSerializer(self.get_queryset().get(pk=trip.pk), context=self.get_serializer_context())
+        return Response(serializer.data, status=status_code)
+
+    def perform_destroy(self, instance):
+        self.require_owner(instance, self.request, 'Only the owner can delete this trip.')
+        instance.delete()
 
     def create(self, request):
         serializer = self.get_serializer(data=request.data)
@@ -179,7 +188,7 @@ class TripViewSet(viewsets.ModelViewSet):
         serializer = TripCopySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         source = self.get_object()
-        copy = copy_trip(source, serializer.validated_data['date'])
+        copy = copy_trip(source, serializer.validated_data['date'], user=request.user)
         logger.info('trip_copied source_trip_id=%d new_trip_id=%d user_id=%d', source.id, copy.id, request.user.id)
         return self.detail_response(copy, status.HTTP_201_CREATED)
 
@@ -274,20 +283,25 @@ class PriceRecordPhotoViewSet(PhotoViewSet):
 
 class TripPhotoViewSet(PhotoViewSet):
     def get_queryset(self):
-        return TripPhoto.objects.filter(trip__user=self.request.user)
+        return TripPhoto.objects.filter(trip__in=Trip.accessible_to(self.request.user))
 
 
 class TripItemPhotoViewSet(PhotoViewSet):
     def get_queryset(self):
-        return TripItemPhoto.objects.filter(trip_item__trip__user=self.request.user)
+        return TripItemPhoto.objects.filter(trip_item__trip__in=Trip.accessible_to(self.request.user))
 
 
 class ItemPhotoViewSet(PhotoViewSet):
     """Soft delete: a deleted photo is hidden from the API (its file URL too) and keeps its stored file."""
 
     def get_queryset(self):
-        return ItemPhoto.objects.filter(item__user=self.request.user, deleted_at=None)
+        return ItemPhoto.objects.filter(
+            Q(item__user=self.request.user) | Q(item__rows__trip__in=Trip.accessible_to(self.request.user)),
+            deleted_at=None,
+        ).distinct()
 
     def perform_destroy(self, photo):
+        if photo.item.user_id != self.request.user.id:
+            raise PermissionDenied('Only the owner can delete item photos.')
         photo.deleted_at = timezone.now()
         photo.save()

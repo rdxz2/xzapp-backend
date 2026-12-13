@@ -1398,3 +1398,51 @@ class TransactionOcrTests(FinanceTestCase):
             format="multipart",
         )
         self.assertEqual(res.status_code, 404)
+
+
+class BoardSharingTests(FinanceTestCase):
+    def test_share_unshare_permissions_and_errors(self):
+        board_id = self.make_board("Family Budget", categories=("Food",))
+        other = token_client("partner@example.com")
+
+        # Unknown email -> 400 "User does not exist"
+        res = self.client.post(f"/api/finance/boards/{board_id}/share/", {"email": "nobody@example.com"}, format="json")
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "User does not exist"))
+
+        # Self share -> 400
+        res = self.client.post(f"/api/finance/boards/{board_id}/share/", {"email": "owner@example.com"}, format="json")
+        self.assertEqual(res.status_code, 400)
+
+        # Share with registered user (case-insensitive)
+        res = self.client.post(f"/api/finance/boards/{board_id}/share/", {"email": "PARTNER@example.com"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([u["email"] for u in res.data["shared_with"]], ["partner@example.com"])
+
+        # Duplicate share -> 400
+        res = self.client.post(f"/api/finance/boards/{board_id}/share/", {"email": "partner@example.com"}, format="json")
+        self.assertEqual(res.status_code, 400)
+
+        # Shared user sees the board with is_owner=False and can read/write transactions & categories
+        boards = other.get("/api/finance/boards/").data
+        self.assertEqual(len(boards), 1)
+        self.assertEqual((boards[0]["id"], boards[0]["is_owner"], boards[0]["owner_email"]), (board_id, False, "owner@example.com"))
+
+        mob_res = other.get(f"/api/finance/boards/{board_id}/mob_data/?mob=2026-12&auto_create=true")
+        self.assertEqual(mob_res.status_code, 200)
+        cat_id = next(c["id"] for c in mob_res.data["categories"] if c["name"] == "Food")
+        tx_res = other.post("/api/finance/transactions/", {
+            "category": cat_id, "mob": mob_res.data["mob_id"], "date": "2026-12-05",
+            "name": "Lunch", "amount": "50000", "type": "expense",
+        }, format="json")
+        self.assertEqual(tx_res.status_code, 201)
+
+        # Shared user cannot rename, delete, or manage sharing
+        self.assertEqual(other.patch(f"/api/finance/boards/{board_id}/", {"name": "Hacked"}, format="json").status_code, 403)
+        self.assertEqual(other.delete(f"/api/finance/boards/{board_id}/").status_code, 403)
+        self.assertEqual(other.post(f"/api/finance/boards/{board_id}/share/", {"email": "owner@example.com"}, format="json").status_code, 403)
+        self.assertEqual(other.post(f"/api/finance/boards/{board_id}/unshare/", {"email": "partner@example.com"}, format="json").status_code, 403)
+
+        # Unshare removes access
+        res = self.client.post(f"/api/finance/boards/{board_id}/unshare/", {"email": "partner@example.com"}, format="json")
+        self.assertEqual((res.status_code, res.data["shared_with"]), (200, []))
+        self.assertEqual(other.get(f"/api/finance/boards/{board_id}/").status_code, 404)

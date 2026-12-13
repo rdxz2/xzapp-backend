@@ -99,6 +99,7 @@ class Trip(models.Model):
         DONE = 'done', 'Done'
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='grocery_trips')
+    shared_with = models.ManyToManyField(User, related_name='shared_grocery_trips', blank=True)
     status = models.CharField(max_length=7, choices=Status, default=Status.PLANNED)
     date = models.DateField()
     store = models.ForeignKey(Store, on_delete=models.RESTRICT, null=True, blank=True, related_name='trips')
@@ -109,6 +110,10 @@ class Trip(models.Model):
     finished_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def accessible_to(cls, user):
+        return cls.objects.filter(Q(user=user) | Q(pk__in=user.shared_grocery_trips.values('pk')))
 
     class Meta:
         ordering = ['-date', '-id']

@@ -288,3 +288,38 @@ class AssetApiTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIn('Row 3:', res.json()['detail'])
         self.assertEqual(AssetTransaction.objects.filter(portfolio_id=pid).count(), 0)
+
+    def test_portfolio_sharing_permissions_and_errors(self):
+        portfolio = self._create_portfolio('Asset Bersama')
+        pid = portfolio['id']
+
+        # Unknown user -> 400 "User does not exist"
+        res = self.client.post(f'/api/asset/portfolios/{pid}/share/', {'email': 'missing@example.com'}, format='json')
+        self.assertEqual((res.status_code, res.json()['detail']), (400, 'User does not exist'))
+
+        # Share with registered user
+        res = self.client.post(f'/api/asset/portfolios/{pid}/share/', {'email': 'other@example.com'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([u['email'] for u in res.json()['shared_with']], ['other@example.com'])
+
+        # Shared user sees portfolio (is_owner=False) and can add types & transactions
+        listed = self.other_client.get('/api/asset/portfolios/').json()
+        self.assertEqual(len(listed), 1)
+        self.assertEqual((listed[0]['id'], listed[0]['is_owner']), (pid, False))
+        type_id = AssetType.objects.get(portfolio_id=pid, name='Asset').id
+        txn_res = self.other_client.post(
+            '/api/asset/transactions/',
+            {'portfolio': pid, 'asset_type': type_id, 'description': 'Gold', 'amount': '5000000.00'},
+            format='json',
+        )
+        self.assertEqual(txn_res.status_code, 201)
+
+        # Shared user cannot rename, delete, or manage sharing
+        self.assertEqual(self.other_client.patch(f'/api/asset/portfolios/{pid}/', {'name': 'X'}, format='json').status_code, 403)
+        self.assertEqual(self.other_client.delete(f'/api/asset/portfolios/{pid}/').status_code, 403)
+        self.assertEqual(self.other_client.post(f'/api/asset/portfolios/{pid}/share/', {'email': 'owner@example.com'}, format='json').status_code, 403)
+
+        # Unshare removes access
+        res = self.client.post(f'/api/asset/portfolios/{pid}/unshare/', {'email': 'other@example.com'}, format='json')
+        self.assertEqual((res.status_code, res.json()['shared_with']), (200, []))
+        self.assertEqual(self.other_client.get(f'/api/asset/portfolios/{pid}/data/').status_code, 404)

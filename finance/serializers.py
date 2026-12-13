@@ -3,6 +3,7 @@ from django.db.models import Max
 from decimal import Decimal
 from rest_framework import serializers
 from xzapp.files import PhotoSerializer
+from xzapp.sharing import SharingSerializerMixin
 
 from .models import INCOME_CATEGORY_COLOR, Board, MOB, Category, Transaction, TransactionPhoto
 
@@ -56,9 +57,9 @@ class TransactionSerializer(serializers.ModelSerializer):
     def get_fields(self):
         fields = super().get_fields()
         if 'request' in self.context:
-            user = self.context['request'].user
-            fields['category'].queryset = Category.objects.filter(board__user=user)
-            fields['mob'].queryset = MOB.objects.filter(board__user=user)
+            boards = Board.accessible_to(self.context['request'].user)
+            fields['category'].queryset = Category.objects.filter(board__in=boards)
+            fields['mob'].queryset = MOB.objects.filter(board__in=boards)
         return fields
 
     def to_representation(self, instance):
@@ -109,7 +110,7 @@ class CategorySerializer(serializers.ModelSerializer):
     def get_fields(self):
         fields = super().get_fields()
         if 'request' in self.context:
-            fields['board'].queryset = Board.objects.filter(user=self.context['request'].user)
+            fields['board'].queryset = Board.accessible_to(self.context['request'].user)
         return fields
 
     def validate_color(self, value):
@@ -169,11 +170,11 @@ class CategorySerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class BoardSerializer(serializers.ModelSerializer):
+class BoardSerializer(SharingSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = Board
-        fields = ['id', 'user', 'name', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'user', 'created_at', 'updated_at']
+        fields = ['id', 'user', 'name', 'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'user', 'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at']
 
 
 class CategoryReorderSerializer(serializers.Serializer):

@@ -15,7 +15,7 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-aut
 
 ## Layout
 ```
-xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), models.py (`ExternalApiLog` table), admin.py, logging.py (shared external API logging + DB persistence helper), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), tests.py, wsgi.py
+xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), sharing.py (shared_with serialization, owner checks, share/unshare actions), models.py (`ExternalApiLog` table), admin.py, logging.py (shared external API logging + DB persistence helper), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), tests.py, wsgi.py
 accounts/     Google login, me, logout; Token model (knox, named); management command create_token
 finance/      models.py, serializers.py, views.py, urls.py, ocr.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
@@ -100,7 +100,8 @@ Request and response shapes: see `README.md` ("API contract").
 | Method | Path | Notes |
 | :--- | :--- | :--- |
 | GET, POST | `boards/` | the user's boards; create adds its Income category |
-| GET, PATCH, DELETE | `boards/{id}/` | rename, delete (cascades) |
+| GET, PATCH, DELETE | `boards/{id}/` | rename, delete (owner-only; cascades) |
+| POST | `boards/{id}/share/`, `unshare/` | owner-only; `{"email"}` -> `{"shared_with": [...]}`; unknown email = 400 `"User does not exist"` |
 | GET | `boards/{id}/mob_data/?mob=YYYY-MM[&auto_create=true]` | one month: categories with carry-over and rows, stats |
 | GET | `boards/{id}/suggestions/` | name suggestions |
 | GET | `boards/{id}/location_suggestions/` | past location suggestions (label, place id, coordinates) |
@@ -176,7 +177,8 @@ Request and response shapes: see `README.md` ("API contract", "Files", "Grocery"
 | GET | `places/?q=&session=[&lat=&lng=]` | Google Maps store search; nothing stored |
 | PATCH, DELETE | `stores/{id}/` | rename; delete refused while used |
 | GET, POST | `trips/?status=` | newest date first; create (`date`, `store_name?`, `google_place_id?`, `note?`) answers the trip detail |
-| GET, PATCH, DELETE | `trips/{id}/` | detail; `date`, `store_name`, `google_place_id`, `note`, `tax`, `discount`; delete cascades to rows and photos |
+| GET, PATCH, DELETE | `trips/{id}/` | detail; `date`, `store_name`, `google_place_id`, `note`, `tax`, `discount`; delete is owner-only (cascades to rows and photos) |
+| POST | `trips/{id}/share/`, `unshare/` | owner-only; `{"email"}` -> `{"shared_with": [...]}`; unknown email = 400 `"User does not exist"` |
 | POST | `trips/{id}/start/`, `trips/{id}/finish/` | status changes |
 | POST | `trips/{id}/copy/` | `{"date"}`; 201 new planned trip |
 | POST | `trips/{id}/reorder/` | `{"row_ids": [...]}` |

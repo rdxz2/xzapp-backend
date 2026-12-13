@@ -5,16 +5,17 @@ from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
 from xzapp.files import PhotoSerializer
+from xzapp.sharing import SharingSerializerMixin
 
 from .models import AssetTransaction, AssetTransactionPhoto, AssetType, Portfolio
 from .services import format_unit, next_ref_code, normalize_ref_prefix
 
 
-class PortfolioSerializer(serializers.ModelSerializer):
+class PortfolioSerializer(SharingSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = Portfolio
-        fields = ['id', 'name', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        fields = ['id', 'name', 'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at']
 
     def validate_name(self, value: str) -> str:
         name = value.strip()
@@ -34,7 +35,7 @@ class AssetTypeSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
         if user and user.is_authenticated:
-            fields['portfolio'].queryset = Portfolio.objects.filter(user=user)
+            fields['portfolio'].queryset = Portfolio.accessible_to(user)
         else:
             fields['portfolio'].queryset = Portfolio.objects.none()
         return fields
@@ -74,7 +75,7 @@ class AssetTypeReorderSerializer(serializers.Serializer):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
         if user and user.is_authenticated:
-            fields['portfolio'].queryset = Portfolio.objects.filter(user=user)
+            fields['portfolio'].queryset = Portfolio.accessible_to(user)
         return fields
 
 
@@ -117,8 +118,9 @@ class AssetTransactionSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
         if user and user.is_authenticated:
-            fields['portfolio'].queryset = Portfolio.objects.filter(user=user)
-            fields['asset_type'].queryset = AssetType.objects.filter(portfolio__user=user)
+            portfolios = Portfolio.accessible_to(user)
+            fields['portfolio'].queryset = portfolios
+            fields['asset_type'].queryset = AssetType.objects.filter(portfolio__in=portfolios)
         else:
             fields['portfolio'].queryset = Portfolio.objects.none()
             fields['asset_type'].queryset = AssetType.objects.none()

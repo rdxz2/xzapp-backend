@@ -3,6 +3,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
 from xzapp.files import PhotoSerializer
+from xzapp.sharing import SharingSerializerMixin
 
 from .models import (
     Item,
@@ -232,7 +233,7 @@ class RowSerializer(serializers.ModelSerializer):
     def get_fields(self):
         fields = super().get_fields()
         if 'request' in self.context:
-            fields['trip'].queryset = Trip.objects.filter(user=self.context['request'].user)
+            fields['trip'].queryset = Trip.accessible_to(self.context['request'].user)
         return fields
 
     def get_last(self, row):
@@ -265,7 +266,7 @@ class RowSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Enter a price to check this item.')
 
         if row is None:
-            item, _ = find_or_create(Item, self.context['request'].user, data.pop('item_name'))
+            item, _ = find_or_create(Item, trip.user, data.pop('item_name'))
             if trip.rows.filter(item=item).exists():
                 raise serializers.ValidationError(f'{item.display_name} is already in this trip.')
             data['item'] = item
@@ -282,7 +283,7 @@ class RowSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class TripSerializer(serializers.ModelSerializer):
+class TripSerializer(SharingSerializerMixin, serializers.ModelSerializer):
     """
     A trip (list item). Written with `date`, `note`, `tax`, `discount`, and `store_name` + `google_place_id?` (store
     linking: find_or_create_store; an empty `store_name` without a place = no store). Reads a trip of trips_of()
@@ -301,9 +302,13 @@ class TripSerializer(serializers.ModelSerializer):
         model = Trip
         fields = [
             'id', 'status', 'date', 'store', 'store_name', 'google_place_id', 'note', 'tax', 'discount', 'started_at',
-            'finished_at', 'row_count', 'checked_count', 'subtotal', 'grand_total', 'created_at', 'updated_at',
+            'finished_at', 'row_count', 'checked_count', 'subtotal', 'grand_total',
+            'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'status', 'started_at', 'finished_at', 'created_at', 'updated_at']
+        read_only_fields = [
+            'id', 'status', 'started_at', 'finished_at',
+            'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at',
+        ]
 
     def validate(self, data):
         if data.get('tax', 0) < 0:
@@ -315,8 +320,9 @@ class TripSerializer(serializers.ModelSerializer):
     def save(self, **kwargs):
         store_name = self.validated_data.pop('store_name', None)
         google_place_id = self.validated_data.pop('google_place_id', '')
+        owner = self.instance.user if self.instance else self.context['request'].user
         if store_name or google_place_id:
-            kwargs['store'] = find_or_create_store(self.context['request'].user, store_name or '', google_place_id)[0]
+            kwargs['store'] = find_or_create_store(owner, store_name or '', google_place_id)[0]
         elif store_name == '':
             kwargs['store'] = None
         return super().save(**kwargs)

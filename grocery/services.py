@@ -60,17 +60,12 @@ def price_event_sort_key(entry):
     return (entry.trip.date, entry.trip.finished_at or entry.created_at, entry.id)
 
 
-def items_of(user):
-    """
-    The user's items, by name, each with `purchase_count` (checked rows of finished trips + standalone price records),
-    `visible_photos` (in their order, soft-deleted ones left out), `latest_rows` (two latest trip purchases), and
-    `latest_price_records` (latest standalone price record); read the latest through `last_purchase`.
-    """
+def _annotate_items(queryset):
+    """Adds purchase_count, visible_photos, latest_rows and latest_price_records to an Item queryset."""
     done_rows = purchases().select_related('trip__store')
     latest_records = PriceRecord.objects.select_related('store').order_by(*PRICE_RECORD_LATEST_FIRST)[:1]
     return (
-        Item.objects.filter(user=user)
-        .annotate(
+        queryset.annotate(
             purchase_count=Count(
                 'rows', filter=Q(rows__trip__status=Trip.Status.DONE, rows__checked=True), distinct=True
             )
@@ -82,6 +77,22 @@ def items_of(user):
             Prefetch('rows', queryset=done_rows.order_by(*LATEST_FIRST)[:2], to_attr='latest_rows'),
             Prefetch('price_records', queryset=latest_records, to_attr='latest_price_records'),
         )
+    )
+
+
+def items_of(user):
+    """
+    The user's items, by name, each with `purchase_count` (checked rows of finished trips + standalone price records),
+    `visible_photos` (in their order, soft-deleted ones left out), `latest_rows` (two latest trip purchases), and
+    `latest_price_records` (latest standalone price record); read the latest through `last_purchase`.
+    """
+    return _annotate_items(Item.objects.filter(user=user))
+
+
+def items_accessible_to(user):
+    """Items owned by `user` or present in a trip shared with `user` (for reading price history on shared trips)."""
+    return _annotate_items(
+        Item.objects.filter(Q(user=user) | Q(rows__trip__in=Trip.accessible_to(user))).distinct()
     )
 
 
@@ -116,21 +127,22 @@ def item_history(item):
 
 
 def rows_of(user):
-    """The user's trip rows with their photos and their item (prefetched like items_of)."""
-    return TripItem.objects.filter(trip__user=user).prefetch_related(
-        'photos', Prefetch('item', queryset=items_of(user))
+    """Rows of trips accessible to `user`, with their photos and their item (prefetched like items_of)."""
+    return TripItem.objects.filter(trip__in=Trip.accessible_to(user)).prefetch_related(
+        'photos', Prefetch('item', queryset=_annotate_items(Item.objects.all()))
     )
 
 
 def trips_of(user):
     """
-    The user's trips, newest date first, with `row_count`, `checked_count`, `subtotal` (sum of the checked rows'
-    totals) and `grand_total`.
+    Trips owned by or shared with `user`, newest date first, with `row_count`, `checked_count`, `subtotal` (sum of the
+    checked rows' totals) and `grand_total`.
     """
     checked = Q(rows__checked=True)
     return (
-        Trip.objects.filter(user=user)
-        .select_related('store')
+        Trip.accessible_to(user)
+        .select_related('store', 'user')
+        .prefetch_related('shared_with')
         .annotate(
             row_count=Count('rows'),
             checked_count=Count('rows', filter=checked),
@@ -160,15 +172,37 @@ def finish_trip(trip: Trip) -> None:
 
 
 @transaction.atomic
-def copy_trip(trip: Trip, date) -> Trip:
+def copy_trip(trip: Trip, date, user=None) -> Trip:
     """
     A new planned trip on `date` with the same store and note, and the same items, units, quantities and order;
-    no prices, discounts, checks or photos.
+    no prices, discounts, checks or photos. When copied by a shared user, the copy belongs to that user with their own
+    master store and items.
     """
-    copy = Trip.objects.create(user_id=trip.user_id, date=date, store_id=trip.store_id, note=trip.note)
+    target_user = user or trip.user
+    if target_user.id == trip.user_id:
+        copy = Trip.objects.create(user_id=trip.user_id, date=date, store_id=trip.store_id, note=trip.note)
+        TripItem.objects.bulk_create(
+            TripItem(trip=copy, item_id=row.item_id, unit_id=row.unit_id, position=row.position, quantity=row.quantity)
+            for row in trip.rows.all()
+        )
+        return copy
+
+    store = None
+    if trip.store:
+        try:
+            store, _ = find_or_create_store(target_user, trip.store.display_name, trip.store.google_place_id)
+        except ValidationError:
+            store, _ = find_or_create(Store, target_user, trip.store.display_name)
+    copy = Trip.objects.create(user=target_user, date=date, store=store, note=trip.note)
     TripItem.objects.bulk_create(
-        TripItem(trip=copy, item_id=row.item_id, unit_id=row.unit_id, position=row.position, quantity=row.quantity)
-        for row in trip.rows.all()
+        TripItem(
+            trip=copy,
+            item=find_or_create(Item, target_user, row.item.display_name)[0],
+            unit_id=row.unit_id,
+            position=row.position,
+            quantity=row.quantity,
+        )
+        for row in trip.rows.select_related('item').all()
     )
     return copy
 

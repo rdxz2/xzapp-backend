@@ -2,7 +2,7 @@ import calendar
 import random
 from datetime import date
 from django.db import models
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from django.db.models.functions import Lower
 from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
@@ -13,9 +13,14 @@ from xzapp.files import Photo, delete_stored_files
 
 class Board(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='boards', null=True, blank=True)
+    shared_with = models.ManyToManyField(User, related_name='shared_boards', blank=True)
     name = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def accessible_to(cls, user):
+        return cls.objects.filter(Q(user=user) | Q(pk__in=user.shared_boards.values('pk')))
 
     def __str__(self):
         return self.name

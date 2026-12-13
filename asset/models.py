@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db import models
-from django.db.models import F
+from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.db.models.signals import post_delete
 
@@ -13,9 +13,14 @@ class Portfolio(models.Model):
     """A user-owned asset portfolio (e.g. 'Asset Bersama', 'Asset Perorangan')."""
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='asset_portfolios')
+    shared_with = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='shared_asset_portfolios', blank=True)
     name = models.CharField(max_length=120)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def accessible_to(cls, user):
+        return cls.objects.filter(Q(user=user) | Q(pk__in=user.shared_asset_portfolios.values('pk')))
 
     class Meta:
         ordering = ['created_at', 'id']

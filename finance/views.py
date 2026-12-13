@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from xzapp.files import PhotoViewSet, reorder_photos, upload_photo, validate_image
 from xzapp.places import PlaceSearchSerializer, get_place_location, search_places
+from xzapp.sharing import SharingViewSetMixin
 
 from .models import Board, Category, Transaction, TransactionPhoto
 from .ocr import scan_transaction_image
@@ -35,15 +36,23 @@ logger = logging.getLogger(__name__)
 # Every queryset is the request user's data only: another user's ids read as unknown (404 or a validation error)
 
 
-class BoardViewSet(viewsets.ModelViewSet):
+class BoardViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
     serializer_class = BoardSerializer
 
     def get_queryset(self):
-        return Board.objects.filter(user=self.request.user)
+        return Board.accessible_to(self.request.user).select_related('user').prefetch_related('shared_with')
 
     def perform_create(self, serializer):
         board = serializer.save(user=self.request.user)
         ensure_income_category(board)
+
+    def perform_update(self, serializer):
+        self.require_owner(serializer.instance, self.request, 'Only the owner can rename this board.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self.require_owner(instance, self.request, 'Only the owner can delete this board.')
+        instance.delete()
 
     @action(detail=True, methods=['get'])
     def mob_data(self, request, pk=None):
@@ -126,7 +135,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
     def get_queryset(self):
-        qs = Category.objects.filter(board__user=self.request.user)
+        qs = Category.objects.filter(board__in=Board.accessible_to(self.request.user))
         board_id = self.request.query_params.get('board')
         if board_id:
             qs = qs.filter(board_id=board_id)
@@ -185,7 +194,7 @@ class TransactionViewSet(
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
     def get_queryset(self):
-        return Transaction.objects.filter(mob__board__user=self.request.user)
+        return Transaction.objects.filter(mob__board__in=Board.accessible_to(self.request.user))
 
     @action(detail=False, methods=['post'])
     def bulk(self, request):
@@ -215,7 +224,7 @@ class TransactionViewSet(
 
 class TransactionPhotoViewSet(PhotoViewSet):
     def get_queryset(self):
-        return TransactionPhoto.objects.filter(transaction__mob__board__user=self.request.user)
+        return TransactionPhoto.objects.filter(transaction__mob__board__in=Board.accessible_to(self.request.user))
 
 
 class PlaceViewSet(viewsets.ViewSet):

@@ -450,7 +450,7 @@ class TripTests(GroceryTestCase):
             {
                 'status': 'planned', 'date': '2026-12-01', 'note': 'weekly', 'tax': '0.00', 'discount': '0.00',
                 'started_at': None, 'finished_at': None, 'row_count': 0, 'checked_count': 0, 'subtotal': '0.00',
-                'grand_total': '0.00',
+                'grand_total': '0.00', 'is_owner': True, 'owner_email': 'owner@example.com', 'shared_with': [],
                 'estimated_total': '0.00', 'estimated_rows': 0, 'rows': [], 'photos': [],
             },
         )
@@ -1166,3 +1166,50 @@ class PriceRecordTests(GroceryTestCase):
         other = token_client('other@example.com')
         self.assertEqual(self.patch(f'price-records/{rec_id}/', {'unit_price': '1'}, client=other).status_code, 404)
         self.assertEqual(self.delete(f'price-records/{rec_id}/', client=other).status_code, 404)
+
+
+class TripSharingTests(GroceryTestCase):
+    def test_trip_sharing_permissions_totals_and_errors(self):
+        trip = self.make_trip('2026-12-15', store_name='Superindo')
+        trip_id = trip['id']
+        self.row(trip_id, 'Milk', '2', 'L', unit_price='15000', checked=True)
+        other = token_client('partner@example.com')
+        third = token_client('third@example.com')
+
+        # Unknown user -> 400 "User does not exist"
+        res = self.post(f'trips/{trip_id}/share/', {'email': 'unknown@example.com'})
+        self.assertEqual((res.status_code, res.data['detail']), (400, 'User does not exist'))
+
+        # Share with two users -> totals must not be multiplied by M2M join
+        self.assertEqual(self.post(f'trips/{trip_id}/share/', {'email': 'partner@example.com'}).status_code, 200)
+        self.assertEqual(self.post(f'trips/{trip_id}/share/', {'email': 'third@example.com'}).status_code, 200)
+        owner_trip = self.get(f'trips/{trip_id}/').data
+        self.assertEqual((owner_trip['row_count'], owner_trip['subtotal'], owner_trip['grand_total']), (1, '30000.00', '30000.00'))
+
+        # Shared user sees trip (is_owner=False), can add rows, edit trip, and start/finish
+        listed = self.get('trips/', client=other).data
+        self.assertEqual(len(listed), 1)
+        self.assertEqual((listed[0]['id'], listed[0]['is_owner'], listed[0]['owner_email']), (trip_id, False, 'owner@example.com'))
+        added = self.post('trip-items/', {'trip': trip_id, 'item_name': 'Eggs', 'quantity': '1', 'unit': 'kg'}, client=other)
+        self.assertEqual(added.status_code, 201)
+        self.assertEqual(self.post(f'trips/{trip_id}/start/', client=other).status_code, 200)
+
+        # Shared user can view item detail for rows on the shared trip
+        item_id = added.data['item']['id']
+        self.assertEqual(self.get(f'items/{item_id}/', client=other).status_code, 200)
+
+        # Shared user cannot delete trip or manage sharing
+        self.assertEqual(self.delete(f'trips/{trip_id}/', client=other).status_code, 403)
+        self.assertEqual(self.post(f'trips/{trip_id}/share/', {'email': 'owner@example.com'}, client=other).status_code, 403)
+        self.assertEqual(self.post(f'trips/{trip_id}/unshare/', {'email': 'partner@example.com'}, client=other).status_code, 403)
+
+        # Shared user copying a shared trip gets their own owned copy
+        copied = self.post(f'trips/{trip_id}/copy/', {'date': '2026-12-20'}, client=other)
+        self.assertEqual(copied.status_code, 201)
+        self.assertEqual((copied.data['is_owner'], copied.data['row_count']), (True, 2))
+
+        # Unshare removes access
+        res = self.post(f'trips/{trip_id}/unshare/', {'email': 'partner@example.com'})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([u['email'] for u in res.data['shared_with']], ['third@example.com'])
+        self.assertEqual(self.get(f'trips/{trip_id}/', client=other).status_code, 404)
