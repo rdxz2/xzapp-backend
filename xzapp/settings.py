@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'todo',
     'grocery',
     'knowledge',
+    'asset',
 ]
 
 MIDDLEWARE = [

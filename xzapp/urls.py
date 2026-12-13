@@ -9,4 +9,5 @@ urlpatterns = [
     path('api/todo/', include('todo.urls')),
     path('api/grocery/', include('grocery.urls')),
     path('api/knowledge/', include('knowledge.urls')),
+    path('api/asset/', include('asset.urls')),
 ]
