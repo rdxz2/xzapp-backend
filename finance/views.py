@@ -1,4 +1,5 @@
 import logging
+import mimetypes
 
 from django.http import HttpResponse
 from rest_framework import mixins, viewsets, status
@@ -6,10 +7,11 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from xzapp.files import PhotoViewSet, reorder_photos, upload_photo
+from xzapp.files import PhotoViewSet, reorder_photos, upload_photo, validate_image
 from xzapp.places import PlaceSearchSerializer, get_place_location, search_places
 
 from .models import Board, Category, Transaction, TransactionPhoto
+from .ocr import scan_transaction_image
 from .serializers import (
     BoardSerializer,
     CategoryReorderSerializer,
@@ -93,6 +95,30 @@ class BoardViewSet(viewsets.ModelViewSet):
     def location_suggestions(self, request, pk=None):
         """Locations used on this board with their latest place id and coordinates (autocomplete)."""
         return Response(get_location_suggestions(self.get_object()))
+
+    @action(detail=True, methods=['post'])
+    def ocr(self, request, pk=None):
+        """Stateless OCR of a transaction image (multipart `file`, optional `mob`: YYYY-MM)."""
+        board = self.get_object()
+        image = validate_image(request.FILES.get('file'))
+        image_bytes = image.read()
+        mime_type = mimetypes.guess_type(image.name)[0] or 'image/jpeg'
+        mob = request.data.get('mob') or None
+        logger.info(
+            'transaction_ocr_started board_id=%d user_id=%d image_bytes=%d mime_type=%s',
+            board.id,
+            request.user.id,
+            len(image_bytes),
+            mime_type,
+        )
+        result = scan_transaction_image(board, image_bytes, mime_type, mob=mob)
+        logger.info(
+            'transaction_ocr_completed board_id=%d category=%s amount=%s',
+            board.id,
+            result['category'],
+            result['amount'],
+        )
+        return Response(result)
 
 
 class CategoryViewSet(viewsets.ModelViewSet):

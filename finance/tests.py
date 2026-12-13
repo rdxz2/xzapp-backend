@@ -1,6 +1,7 @@
 import csv
 import importlib
 import io
+import json
 from datetime import date
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
@@ -1259,3 +1260,141 @@ class FinancePlaceTests(FinanceTestCase):
             (res.status_code, res.data["detail"]),
             (400, "Google Maps place lookup failed: no answer from Google, try again."),
         )
+
+
+def _vertex_response(payload: dict, status_code: int = 200) -> MagicMock:
+    response = MagicMock()
+    response.ok = 200 <= status_code < 300
+    response.status_code = status_code
+    body = {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]} if response.ok else payload
+    response.json.return_value = body
+    response.content = json.dumps(body).encode("utf-8")
+    return response
+
+
+class TransactionOcrTests(FinanceTestCase):
+    """`POST finance/boards/{id}/ocr/`: stateless Vertex AI OCR for receipts and transfer proofs."""
+
+    def setUp(self):
+        super().setUp()
+        self.board_id = self.make_board(categories=("Food", "Transport"))
+        data = self.mob_data(self.board_id, "2026-12")
+        self.income_id = self.category(data, "Income")["id"]
+        self.food_id = self.category(data, "Food")["id"]
+        self.transport_id = self.category(data, "Transport")["id"]
+        self.mob_id = data["mob_id"]
+
+    def test_extracts_expense_fields_from_receipt(self):
+        session = MagicMock()
+        session.post.return_value = _vertex_response({
+            "date": "2026-12-10",
+            "name": "  Kopi   Tuku ",
+            "amount": 45500,
+            "is_income": False,
+            "category_id": self.food_id,
+            "location_name": "Kopi Tuku Cipete",
+        })
+        with patch("xzapp.vertex._vertex_client", return_value=(session, "test-project")):
+            res = self.client.post(
+                f"/api/finance/boards/{self.board_id}/ocr/",
+                {"file": image_file("JPEG"), "mob": "2026-12"},
+                format="multipart",
+            )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {
+            "date": "2026-12-10",
+            "name": "Kopi Tuku",
+            "amount": "-45500.00",
+            "category": self.food_id,
+            "location_name": "Kopi Tuku Cipete",
+        })
+        # Stateless: no transaction or photo created
+        self.assertEqual(Transaction.objects.count(), 0)
+        self.assertEqual(TransactionPhoto.objects.count(), 0)
+
+    def test_income_and_flow_category_consistency(self):
+        # Flow category cannot receive positive amounts: backend redirects to the board's income category
+        session = MagicMock()
+        session.post.return_value = _vertex_response({
+            "date": "2026-12-11",
+            "name": "Refund",
+            "amount": 120000.5,
+            "is_income": True,
+            "category_id": self.food_id,
+            "location_name": None,
+        })
+        with patch("xzapp.vertex._vertex_client", return_value=(session, "test-project")):
+            res = self.client.post(
+                f"/api/finance/boards/{self.board_id}/ocr/",
+                {"file": image_file("PNG")},
+                format="multipart",
+            )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["amount"], "120000.50")
+        self.assertEqual(res.data["category"], self.income_id)
+        self.assertIsNone(res.data["location_name"])
+
+    def test_sanitizes_invalid_date_amount_and_archived_or_foreign_category(self):
+        # Archive Transport from 2026-12 onward
+        Category.objects.filter(id=self.transport_id).update(archived_from="2026-12")
+        session = MagicMock()
+        session.post.return_value = _vertex_response({
+            "date": "not-a-date",
+            "name": "   ",
+            "amount": -50,
+            "is_income": False,
+            "category_id": self.transport_id,
+            "location_name": "",
+        })
+        with patch("xzapp.vertex._vertex_client", return_value=(session, "test-project")):
+            res = self.client.post(
+                f"/api/finance/boards/{self.board_id}/ocr/",
+                {"file": image_file(), "mob": "2026-12"},
+                format="multipart",
+            )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {
+            "date": None,
+            "name": None,
+            "amount": None,
+            "category": None,
+            "location_name": None,
+        })
+
+    def test_errors_and_permissions(self):
+        # Missing file -> 400
+        res = self.client.post(f"/api/finance/boards/{self.board_id}/ocr/", {}, format="multipart")
+        self.assertEqual(res.status_code, 400)
+
+        # Vertex AI error -> 400 with Transaction OCR failed prefix
+        session = MagicMock()
+        session.post.return_value = _vertex_response({"error": {"message": "Quota exceeded"}}, status_code=429)
+        with patch("xzapp.vertex._vertex_client", return_value=(session, "test-project")):
+            res = self.client.post(
+                f"/api/finance/boards/{self.board_id}/ocr/",
+                {"file": image_file()},
+                format="multipart",
+            )
+        self.assertEqual((res.status_code, res.data["detail"]), (400, "Transaction OCR failed: Quota exceeded"))
+
+        # Network timeout -> 400
+        session.post.side_effect = requests.Timeout()
+        with patch("xzapp.vertex._vertex_client", return_value=(session, "test-project")):
+            res = self.client.post(
+                f"/api/finance/boards/{self.board_id}/ocr/",
+                {"file": image_file()},
+                format="multipart",
+            )
+        self.assertEqual(
+            (res.status_code, res.data["detail"]),
+            (400, "Transaction OCR failed: no answer from Vertex AI, try again."),
+        )
+
+        # Another user's board -> 404
+        other = token_client("other@example.com")
+        res = other.post(
+            f"/api/finance/boards/{self.board_id}/ocr/",
+            {"file": image_file()},
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, 404)

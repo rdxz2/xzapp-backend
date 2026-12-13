@@ -4,6 +4,7 @@ Django REST API of the xzapp personal app suite, and the **single source of trut
 - **Finance**: personal financial ledger: boards, monthly ledgers (MOB), board-level categories with budget modes, planned vs. paid rows, carry-over. Per user.
 - **Grocery**: grocery trips from plan to receipt (planned -> running -> done), master items and stores, rows with quantity, unit and price, each item's last purchase and history, photos (receipts, rows, items). Per user.
 - **Knowledge**: plain-text knowledge base: entries with title, description and ordered photos, searched server-side by multi-keyword matching (`?q=`). Per user.
+- **Asset**: personal/shared asset portfolios with customizable types (seeded with Asset, Emergency Money), add/take transactions with signed high-precision units, prefix-based 5-digit auto-incrementing lot codes (`GLD00001`), server-computed summary/holdings/lots, photos, and CSV import/export. Per user.
 - **Todo**: projects -> tasks -> subtasks, tags, deadlines, priorities, markdown descriptions, task comments, plus an MCP server (`mcp/`) so Claude can manage tasks. Not per user.
 
 Client: the Flutter app at `~/Documents/Personal/repos/xzapp` (Android, iOS, macOS, web) uses Finance, Grocery, Knowledge and the auth endpoints. It follows the rules below; when a rule changes, it changes here first. Todo has no Flutter client yet (only the MCP server and the API).
@@ -16,10 +17,11 @@ Stack: Python 3.14 + `uv`, Django 6 + DRF, django-rest-knox (tokens), google-aut
 ```
 xzapp/        settings.py (all config from env), urls.py (everything under /api/), exceptions.py (error shape), files.py (uploaded files, every app), models.py (`ExternalApiLog` table), admin.py, logging.py (shared external API logging + DB persistence helper), ordering.py (reorder: user-chosen positions, every app), places.py (Google Maps Places API (New) autocomplete & location lookup), tests.py, wsgi.py
 accounts/     Google login, me, logout; Token model (knox, named); management command create_token
-finance/      models.py, serializers.py, views.py, urls.py, services/, management/commands/claim_data.py, tests.py
+finance/      models.py, serializers.py, views.py, urls.py, ocr.py, services/, management/commands/claim_data.py, tests.py
 todo/         models.py, serializers.py, views.py, urls.py, services.py, events.py (SSE), tests.py
 grocery/      models.py, serializers.py, views.py, urls.py, services.py, ocr.py, admin.py, migrations/0002_seed_units.py, tests.py
 knowledge/    models.py, serializers.py, views.py, urls.py, admin.py, tests.py
+asset/        models.py, services.py, csv_service.py, serializers.py, views.py, urls.py, admin.py, tests.py
 mcp/          Todo MCP server (stdio) -> mcp/README.md
 docs/         deploy.md (Cloud Run runbook, run by the owner), grocery-later.md (Grocery work planned for later)
 scripts/      gcloud-setup.sh (one-time gcloud CLI + ADC login into .config/gcloud, run by the owner)
@@ -102,6 +104,7 @@ Request and response shapes: see `README.md` ("API contract").
 | GET | `boards/{id}/mob_data/?mob=YYYY-MM[&auto_create=true]` | one month: categories with carry-over and rows, stats |
 | GET | `boards/{id}/suggestions/` | name suggestions |
 | GET | `boards/{id}/location_suggestions/` | past location suggestions (label, place id, coordinates) |
+| POST | `boards/{id}/ocr/` | stateless Vertex AI OCR (multipart `file`, optional `mob`); returns `{date, name, amount, category, location_name}` |
 | POST | `boards/{id}/import_csv/` | multipart field `file`; 201 `{success, count, message}` |
 | GET | `boards/{id}/export_csv/` | CSV file (`Content-Disposition` filename, exposed to CORS) |
 | GET, POST | `categories/?board={id}` | list (board order), create (`board`, `name`, `color?`, `budget_mode?`; archived name = restore) |

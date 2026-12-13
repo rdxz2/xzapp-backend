@@ -922,7 +922,7 @@ class ReceiptOcrTests(GroceryTestCase):
     def _upload_ocr(self, response, **fields):
         session = MagicMock()
         session.post.return_value = response
-        with patch('grocery.ocr._vertex_client', return_value=(session, 'test-project')):
+        with patch('xzapp.vertex._vertex_client', return_value=(session, 'test-project')):
             return self.upload(f'trips/{self.trip_id}/photos/', image_file('JPEG', name='receipt.jpg'), **fields), session
 
     def test_ocr_updates_existing_row_reuses_master_item_creates_new_and_sets_bill(self):
@@ -991,7 +991,7 @@ class ReceiptOcrTests(GroceryTestCase):
         self.assertEqual(len(self.get(f'trips/{self.trip_id}/').data['rows']), 3)
 
     def test_upload_without_ocr_does_not_call_vertex(self):
-        with patch('grocery.ocr._vertex_client') as mock_client:
+        with patch('xzapp.vertex._vertex_client') as mock_client:
             res = self.upload(f'trips/{self.trip_id}/photos/', image_file())
         self.assertEqual(res.status_code, 201)
         mock_client.assert_not_called()
@@ -1012,19 +1012,19 @@ class ReceiptOcrTests(GroceryTestCase):
     def test_ocr_timeout_returns_400(self):
         session = MagicMock()
         session.post.side_effect = requests.Timeout('timed out')
-        with patch('grocery.ocr._vertex_client', return_value=(session, 'test-project')):
+        with patch('xzapp.vertex._vertex_client', return_value=(session, 'test-project')):
             res = self.upload(f'trips/{self.trip_id}/photos/', image_file(), ocr='true')
         self.assertEqual(res.status_code, 400)
         self.assertIn('no answer from Vertex AI', res.data['detail'])
         self.assertEqual(TripPhoto.objects.count(), 0)
 
     def test_vertex_client_falls_back_to_quota_project_id(self):
-        from .ocr import _vertex_client
+        from xzapp.vertex import _vertex_client
 
         creds = MagicMock(quota_project_id='xz12321')
         _vertex_client.cache_clear()
         try:
-            with patch('grocery.ocr.google.auth.default', return_value=(creds, None)):
+            with patch('xzapp.vertex.google.auth.default', return_value=(creds, None)):
                 _, project = _vertex_client()
             self.assertEqual(project, 'xz12321')
         finally:
