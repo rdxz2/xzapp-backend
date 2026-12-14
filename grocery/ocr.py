@@ -57,7 +57,7 @@ def _build_prompt(trip: Trip) -> str:
     ]
     trip_item_ids = {row.item_id for row in trip.rows.all()}
     master_items = list(
-        Item.objects.filter(user_id=trip.user_id).exclude(id__in=trip_item_ids).values_list('display_name', flat=True)
+        Item.objects.filter(space_id=trip.space_id).exclude(id__in=trip_item_ids).values_list('display_name', flat=True)
     )
     return (
         'You are reading a grocery store receipt image (often Indonesian, e.g. Superindo, Alfamart, Indomaret, '
@@ -140,7 +140,7 @@ def apply_receipt_ocr(trip: Trip, parsed: dict) -> None:
         )
         item = None
         if row is None:
-            item, _ = find_or_create(Item, trip.user, name[:200])
+            item, _ = find_or_create(Item, trip.space, name[:200])
             row = rows_by_item_id.get(item.id)
 
         if row is not None:

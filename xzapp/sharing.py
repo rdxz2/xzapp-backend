@@ -1,5 +1,5 @@
 """
-Shared helpers for sharing user-owned resources (finance Board, asset Portfolio, grocery Trip) with other registered
+Shared helpers for sharing user-owned resources (finance Board, asset Portfolio, grocery Space) with other registered
 users by email. Shared users get full edit access to the resource's contents; only the owner can delete/rename the
 resource (where applicable) or manage sharing.
 """

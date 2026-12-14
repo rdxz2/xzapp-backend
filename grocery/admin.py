@@ -1,6 +1,23 @@
 from django.contrib import admin
 
-from .models import Item, ItemPhoto, PriceRecord, PriceRecordPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit
+from .models import (
+    Item,
+    ItemPhoto,
+    PriceRecord,
+    PriceRecordPhoto,
+    Space,
+    Store,
+    Trip,
+    TripItem,
+    TripItemPhoto,
+    TripPhoto,
+    Unit,
+)
+
+
+@admin.register(Space)
+class SpaceAdmin(admin.ModelAdmin):
+    list_display = ['name', 'user', 'created_at']
 
 
 @admin.register(Unit)
@@ -11,7 +28,7 @@ class UnitAdmin(admin.ModelAdmin):
 
 @admin.register(Item, Store)
 class NamedAdmin(admin.ModelAdmin):
-    list_display = ['display_name', 'name', 'user']
+    list_display = ['display_name', 'name', 'space']
     readonly_fields = ['name']
 
 
@@ -23,7 +40,7 @@ class TripItemInline(admin.TabularInline):
 
 @admin.register(Trip)
 class TripAdmin(admin.ModelAdmin):
-    list_display = ['date', 'store', 'status', 'user']
+    list_display = ['date', 'store', 'status', 'space']
     list_filter = ['status']
     inlines = [TripItemInline]
 

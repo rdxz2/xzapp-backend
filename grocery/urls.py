@@ -7,6 +7,7 @@ from .views import (
     PlaceViewSet,
     PriceRecordPhotoViewSet,
     PriceRecordViewSet,
+    SpaceViewSet,
     StoreViewSet,
     TripItemPhotoViewSet,
     TripItemViewSet,
@@ -17,6 +18,7 @@ from .views import (
 
 # Photo prefixes match their FileField upload_to (xzapp/files.py): grocery/<plural-model>/
 router = DefaultRouter()
+router.register(r'spaces', SpaceViewSet, basename='space')
 router.register(r'units', UnitViewSet, basename='unit')
 router.register(r'items', ItemViewSet, basename='item')
 router.register(r'item-photos', ItemPhotoViewSet, basename='item-photo')

@@ -42,13 +42,33 @@ class Unit(models.Model):
         return self.code
 
 
-class NamedByUser(models.Model):
+class Space(models.Model):
+    """A user-owned grocery space (e.g. 'Home', 'Office') holding its own items, stores, and trips."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='grocery_spaces')
+    shared_with = models.ManyToManyField(User, related_name='shared_grocery_spaces', blank=True)
+    name = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def accessible_to(cls, user):
+        return cls.objects.filter(Q(user=user) | Q(pk__in=user.shared_grocery_spaces.values('pk')))
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class NamedInSpace(models.Model):
     """
-    Per-user master row found by a typed name (Item, Store). `display_name` is kept as typed (trimmed, inner spaces
-    collapsed, case kept); `name` is that lowercased, unique per user. Both are set on every save.
+    Per-space master row found by a typed name (Item, Store). `display_name` is kept as typed (trimmed, inner spaces
+    collapsed, case kept); `name` is that lowercased, unique per space. Both are set on every save.
     """
 
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='grocery_%(class)ss')
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='%(class)ss')
     name = models.CharField(max_length=200)
     display_name = models.CharField(max_length=200)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -57,7 +77,7 @@ class NamedByUser(models.Model):
     class Meta:
         abstract = True
         ordering = ['name']
-        constraints = [models.UniqueConstraint(fields=['user', 'name'], name='unique_%(class)s_name_per_user')]
+        constraints = [models.UniqueConstraint(fields=['space', 'name'], name='unique_%(class)s_name_per_space')]
 
     def __str__(self):
         return self.display_name
@@ -68,24 +88,24 @@ class NamedByUser(models.Model):
         super().save(*args, **kwargs)
 
 
-class Item(NamedByUser):
+class Item(NamedInSpace):
     """Master item (e.g. "Telur Ayam"): every trip row points to one, so its purchase history follows its id."""
 
 
-class Store(NamedByUser):
+class Store(NamedInSpace):
     """
-    Master store: the user's own label (e.g. "Superindo Kemang"), optionally linked to a Google Maps place. Only the
+    Master store: the space's own label (e.g. "Superindo Kemang"), optionally linked to a Google Maps place. Only the
     place id is stored, never Google's name or address (Google Maps terms, see places.py).
     """
 
     # Google gives place ids no fixed length
     google_place_id = models.TextField(blank=True, default='', help_text='Google Maps place id; empty = not linked')
 
-    class Meta(NamedByUser.Meta):
+    class Meta(NamedInSpace.Meta):
         constraints = [
-            *NamedByUser.Meta.constraints,
+            *NamedInSpace.Meta.constraints,
             models.UniqueConstraint(
-                fields=['user', 'google_place_id'], condition=~Q(google_place_id=''), name='unique_store_place_per_user'
+                fields=['space', 'google_place_id'], condition=~Q(google_place_id=''), name='unique_store_place_per_space'
             ),
         ]
 
@@ -98,8 +118,7 @@ class Trip(models.Model):
         RUNNING = 'running', 'Running'
         DONE = 'done', 'Done'
 
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='grocery_trips')
-    shared_with = models.ManyToManyField(User, related_name='shared_grocery_trips', blank=True)
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='trips')
     status = models.CharField(max_length=7, choices=Status, default=Status.PLANNED)
     date = models.DateField()
     store = models.ForeignKey(Store, on_delete=models.RESTRICT, null=True, blank=True, related_name='trips')
@@ -113,7 +132,7 @@ class Trip(models.Model):
 
     @classmethod
     def accessible_to(cls, user):
-        return cls.objects.filter(Q(user=user) | Q(pk__in=user.shared_grocery_trips.values('pk')))
+        return cls.objects.filter(space__in=Space.accessible_to(user))
 
     class Meta:
         ordering = ['-date', '-id']

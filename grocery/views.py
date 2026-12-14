@@ -2,11 +2,11 @@ import logging
 import mimetypes
 
 from django.db import transaction
-from django.db.models import Prefetch, Q, RestrictedError
+from django.db.models import Prefetch, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from xzapp.files import PhotoViewSet, make_thumbnail, reorder_photos, upload_photo, validate_image
@@ -14,7 +14,18 @@ from xzapp.ordering import reorder
 from xzapp.places import PlaceSearchSerializer, search_places
 from xzapp.sharing import SharingViewSetMixin
 
-from .models import ItemPhoto, PriceRecord, PriceRecordPhoto, Store, Trip, TripItemPhoto, TripPhoto, Unit, collapse_spaces
+from .models import (
+    ItemPhoto,
+    PriceRecord,
+    PriceRecordPhoto,
+    Space,
+    Store,
+    Trip,
+    TripItemPhoto,
+    TripPhoto,
+    Unit,
+    collapse_spaces,
+)
 from .ocr import apply_receipt_ocr, scan_receipt
 from .serializers import (
     ItemDetailSerializer,
@@ -24,6 +35,7 @@ from .serializers import (
     PriceRecordSerializer,
     RowReorderSerializer,
     RowSerializer,
+    SpaceSerializer,
     StoreSerializer,
     TripCopySerializer,
     TripDetailSerializer,
@@ -36,7 +48,6 @@ from .services import (
     copy_trip,
     find_or_create_store,
     finish_trip,
-    items_accessible_to,
     items_of,
     rows_of,
     start_trip,
@@ -49,6 +60,27 @@ from .services import (
 logger = logging.getLogger(__name__)
 
 METHODS_WITHOUT_PUT = ['get', 'post', 'patch', 'delete', 'head', 'options']  # no PUT
+
+
+class SpaceViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
+    """Grocery spaces owned by or shared with the user. Only the owner can rename, delete, or manage sharing."""
+
+    serializer_class = SpaceSerializer
+    http_method_names = METHODS_WITHOUT_PUT
+
+    def get_queryset(self):
+        return Space.accessible_to(self.request.user).select_related('user').prefetch_related('shared_with')
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        self.require_owner(serializer.instance, self.request, 'Only the owner can rename this grocery.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self.require_owner(instance, self.request, 'Only the owner can delete this grocery.')
+        instance.delete()
 
 
 class UnitViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -84,9 +116,9 @@ class ItemViewSet(mixins.RetrieveModelMixin, NamedViewSet):
     """Master items are created by rows (`item_name`); here they are listed, read with history, renamed, deleted."""
 
     def get_queryset(self):
-        if self.action == 'retrieve':
-            return items_accessible_to(self.request.user)
-        return self.search(items_of(self.request.user))
+        space_id = self.request.query_params.get('space') if self.action == 'list' else None
+        qs = items_of(self.request.user, space_id=space_id)
+        return self.search(qs) if self.action == 'list' else qs
 
     def get_serializer_class(self):
         return ItemDetailSerializer if self.action == 'retrieve' else ItemSerializer
@@ -111,14 +143,18 @@ class StoreViewSet(NamedViewSet):
     serializer_class = StoreSerializer
 
     def get_queryset(self):
-        return self.search(Store.objects.filter(user=self.request.user))
+        qs = Store.objects.filter(space__in=Space.accessible_to(self.request.user))
+        space_id = self.request.query_params.get('space') if self.action == 'list' else None
+        if space_id:
+            qs = qs.filter(space_id=space_id)
+        return self.search(qs)
 
     def create(self, request):
         """Store linking by name and optional Google Maps place (201 when created, 200 when found)."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        store, created = find_or_create_store(request.user, data['display_name'], data.get('google_place_id', ''))
+        store, created = find_or_create_store(data['space'], data['display_name'], data.get('google_place_id', ''))
         return Response(StoreSerializer(store).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
@@ -134,13 +170,14 @@ class PlaceViewSet(viewsets.ViewSet):
         return Response(search_places(**serializer.validated_data, included_primary_types=STORE_TYPES))
 
 
-class TripViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
-    """Trips (`?status=` filters the list). Every write answers with the trip detail."""
+class TripViewSet(viewsets.ModelViewSet):
+    """Trips (`?space=` and `?status=` filter the list). Every write answers with the trip detail."""
 
     http_method_names = METHODS_WITHOUT_PUT
 
     def get_queryset(self):
-        trips = trips_of(self.request.user)
+        space_id = self.request.query_params.get('space') if self.action == 'list' else None
+        trips = trips_of(self.request.user, space_id=space_id)
         if self.action != 'list':
             return trips.prefetch_related(Prefetch('rows', queryset=rows_of(self.request.user)), 'photos')
         trip_status = self.request.query_params.get('status')
@@ -154,14 +191,10 @@ class TripViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
         serializer = TripDetailSerializer(self.get_queryset().get(pk=trip.pk), context=self.get_serializer_context())
         return Response(serializer.data, status=status_code)
 
-    def perform_destroy(self, instance):
-        self.require_owner(instance, self.request, 'Only the owner can delete this trip.')
-        instance.delete()
-
     def create(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        return self.detail_response(serializer.save(user=request.user), status.HTTP_201_CREATED)
+        return self.detail_response(serializer.save(), status.HTTP_201_CREATED)
 
     def partial_update(self, request, pk=None):
         serializer = self.get_serializer(self.get_object(), data=request.data, partial=True)
@@ -184,11 +217,11 @@ class TripViewSet(SharingViewSetMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def copy(self, request, pk=None):
-        """New planned trip from this one. Body: {"date": "YYYY-MM-DD"}"""
+        """New planned trip from this one in the same space. Body: {"date": "YYYY-MM-DD"}"""
         serializer = TripCopySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         source = self.get_object()
-        copy = copy_trip(source, serializer.validated_data['date'], user=request.user)
+        copy = copy_trip(source, serializer.validated_data['date'])
         logger.info('trip_copied source_trip_id=%d new_trip_id=%d user_id=%d', source.id, copy.id, request.user.id)
         return self.detail_response(copy, status.HTTP_201_CREATED)
 
@@ -266,8 +299,10 @@ class PriceRecordViewSet(
     http_method_names = METHODS_WITHOUT_PUT
 
     def get_queryset(self):
-        return PriceRecord.objects.filter(item__user=self.request.user).select_related('item', 'store').prefetch_related(
-            'photos'
+        return (
+            PriceRecord.objects.filter(item__space__in=Space.accessible_to(self.request.user))
+            .select_related('item', 'store')
+            .prefetch_related('photos')
         )
 
     @action(detail=True, methods=['post'])
@@ -278,7 +313,7 @@ class PriceRecordViewSet(
 
 class PriceRecordPhotoViewSet(PhotoViewSet):
     def get_queryset(self):
-        return PriceRecordPhoto.objects.filter(price_record__item__user=self.request.user)
+        return PriceRecordPhoto.objects.filter(price_record__item__space__in=Space.accessible_to(self.request.user))
 
 
 class TripPhotoViewSet(PhotoViewSet):
@@ -295,13 +330,8 @@ class ItemPhotoViewSet(PhotoViewSet):
     """Soft delete: a deleted photo is hidden from the API (its file URL too) and keeps its stored file."""
 
     def get_queryset(self):
-        return ItemPhoto.objects.filter(
-            Q(item__user=self.request.user) | Q(item__rows__trip__in=Trip.accessible_to(self.request.user)),
-            deleted_at=None,
-        ).distinct()
+        return ItemPhoto.objects.filter(item__space__in=Space.accessible_to(self.request.user), deleted_at=None)
 
     def perform_destroy(self, photo):
-        if photo.item.user_id != self.request.user.id:
-            raise PermissionDenied('Only the owner can delete item photos.')
         photo.deleted_at = timezone.now()
         photo.save()

@@ -17,7 +17,7 @@ from storages.backends.gcloud import GoogleCloudStorage
 
 from accounts.models import Token
 from xzapp.files import file_response
-from .models import Item, ItemPhoto, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, UnitCode
+from .models import Item, ItemPhoto, Space, Store, Trip, TripItem, TripItemPhoto, TripPhoto, Unit, UnitCode
 from xzapp.places import google_session
 
 API = '/api/grocery/'
@@ -47,6 +47,7 @@ def stored_image_size(name: str) -> tuple[int, int]:
 class GroceryTestCase(TestCase):
     def setUp(self):
         self.client = token_client()
+        self.space = Space.objects.create(user=self.client.user, name='Home')
 
     def get(self, path, client=None):
         return (client or self.client).get(API + path)
@@ -63,8 +64,10 @@ class GroceryTestCase(TestCase):
     def upload(self, path, file, client=None, **fields):
         return (client or self.client).post(API + path, {'file': file, **fields}, format='multipart')
 
-    def make_trip(self, date='2026-12-01', client=None, **extra):
-        res = self.post('trips/', {'date': date, **extra}, client=client)
+    def make_trip(self, date='2026-12-01', client=None, space_id=None, **extra):
+        if space_id is None and client is None:
+            space_id = self.space.id
+        res = self.post('trips/', {'space': space_id, 'date': date, **extra}, client=client)
         self.assertEqual(res.status_code, 201, res.data)
         return res.data
 
@@ -107,7 +110,7 @@ class ItemAndStoreTests(GroceryTestCase):
         trip_id = self.make_trip()['id']
         row = self.row(trip_id, '  Telur   Ayam ')
         item = Item.objects.get()
-        self.assertEqual((item.display_name, item.name, item.user), ('Telur Ayam', 'telur ayam', self.client.user))
+        self.assertEqual((item.display_name, item.name, item.space), ('Telur Ayam', 'telur ayam', self.space))
         self.assertEqual(row['item'], {'id': item.id, 'display_name': 'Telur Ayam'})
 
         # Another spelling finds the same item and keeps its stored display name
@@ -127,7 +130,7 @@ class ItemAndStoreTests(GroceryTestCase):
         self.assertEqual([i['display_name'] for i in res.data], ['Milk', 'Telur Ayam'])
         self.assertEqual(
             set(res.data[0]),
-            {'id', 'name', 'display_name', 'last', 'photo', 'purchase_count', 'created_at', 'updated_at'},
+            {'id', 'space', 'name', 'display_name', 'last', 'photo', 'purchase_count', 'created_at', 'updated_at'},
         )
         self.assertEqual(res.data[0]['purchase_count'], 0)
         self.assertEqual([i['name'] for i in self.get('items/?q=TELUR%20%20AY').data], ['telur ayam'])
@@ -155,12 +158,12 @@ class ItemAndStoreTests(GroceryTestCase):
         self.assertFalse(Item.objects.exists())
 
     def test_store_find_or_create_rename_and_delete(self):
-        res = self.post('stores/', {'display_name': ' Superindo   Kemang '})
+        res = self.post('stores/', {'space': self.space.id, 'display_name': ' Superindo   Kemang '})
         self.assertEqual((res.status_code, res.data['display_name'], res.data['name']), (201, 'Superindo Kemang', 'superindo kemang'))
         store_id = res.data['id']
-        res = self.post('stores/', {'display_name': 'SUPERINDO kemang'})
+        res = self.post('stores/', {'space': self.space.id, 'display_name': 'SUPERINDO kemang'})
         self.assertEqual((res.status_code, res.data['id'], res.data['display_name']), (200, store_id, 'Superindo Kemang'))
-        self.assertEqual(self.post('stores/', {'display_name': ' '}).status_code, 400)
+        self.assertEqual(self.post('stores/', {'space': self.space.id, 'display_name': ' '}).status_code, 400)
 
         # A trip's store_name finds the same store; empty = no store
         trip = self.make_trip(store_name='superindo  KEMANG')
@@ -171,7 +174,7 @@ class ItemAndStoreTests(GroceryTestCase):
         self.assertEqual(res.data['store']['display_name'], 'Hero')
         self.assertEqual(Store.objects.count(), 2)
 
-        self.post('stores/', {'display_name': 'Lotte'})
+        self.post('stores/', {'space': self.space.id, 'display_name': 'Lotte'})
         self.assertEqual([s['display_name'] for s in self.get('stores/').data], ['Hero', 'Lotte', 'Superindo Kemang'])
         self.assertEqual([s['display_name'] for s in self.get('stores/?q=lot').data], ['Lotte'])
         res = self.patch(f'stores/{store_id}/', {'display_name': 'hero'})
@@ -199,19 +202,19 @@ class StoreLinkingTests(GroceryTestCase):
         self.assertEqual(Store.objects.count(), 1)
 
     def test_the_store_found_by_name_gets_the_place(self):
-        store_id = self.post('stores/', {'display_name': 'Hero'}).data['id']
+        store_id = self.post('stores/', {'space': self.space.id, 'display_name': 'Hero'}).data['id']
         trip = self.make_trip(store_name='hero', google_place_id='P2')
         self.assertEqual(trip['store'], {'id': store_id, 'display_name': 'Hero', 'google_place_id': 'P2'})
 
         # Its name with another place is refused; without a place the name finds it as before
-        res = self.post('trips/', {'date': '2026-12-02', 'store_name': 'HERO', 'google_place_id': 'P3'})
+        res = self.post('trips/', {'space': self.space.id, 'date': '2026-12-02', 'store_name': 'HERO', 'google_place_id': 'P3'})
         self.assertEqual((res.status_code, res.data['detail']), (400, '"Hero" is already another place: change the name.'))
         self.assertEqual(self.make_trip('2026-12-03', store_name='hero')['store']['google_place_id'], 'P2')
         self.assertEqual((Store.objects.count(), Trip.objects.count()), (1, 2))
 
     def test_a_place_needs_a_store_name(self):
         for data in ({'google_place_id': 'P1'}, {'store_name': ' ', 'google_place_id': 'P1'}):
-            res = self.post('trips/', {'date': '2026-12-01', **data})
+            res = self.post('trips/', {'space': self.space.id, 'date': '2026-12-01', **data})
             self.assertEqual((res.status_code, res.data['detail']), (400, 'A store name is required with a Google Maps place.'))
         trip_id = self.make_trip(store_name='Hero')['id']
         res = self.patch(f'trips/{trip_id}/', {'google_place_id': 'P1'})
@@ -228,35 +231,41 @@ class StoreLinkingTests(GroceryTestCase):
         self.assertEqual(self.patch(f'trips/{trip_id}/', {'store_name': ''}).data['store'], None)
 
     def test_post_stores_with_a_place(self):
-        res = self.post('stores/', {'display_name': 'Superindo Kemang', 'google_place_id': 'P1'})
+        res = self.post('stores/', {'space': self.space.id, 'display_name': 'Superindo Kemang', 'google_place_id': 'P1'})
         self.assertEqual((res.status_code, res.data['google_place_id']), (201, 'P1'))
-        self.assertEqual(set(res.data), {'id', 'name', 'display_name', 'google_place_id', 'created_at', 'updated_at'})
+        self.assertEqual(set(res.data), {'id', 'space', 'name', 'display_name', 'google_place_id', 'created_at', 'updated_at'})
         store_id = res.data['id']
-        res = self.post('stores/', {'display_name': 'Superindo', 'google_place_id': 'P1'})
+        res = self.post('stores/', {'space': self.space.id, 'display_name': 'Superindo', 'google_place_id': 'P1'})
         self.assertEqual((res.status_code, res.data['id'], res.data['display_name']), (200, store_id, 'Superindo Kemang'))
 
-        hero = self.post('stores/', {'display_name': 'Hero'}).data
+        hero = self.post('stores/', {'space': self.space.id, 'display_name': 'Hero'}).data
         self.assertEqual(hero['google_place_id'], '')
-        res = self.post('stores/', {'display_name': 'hero', 'google_place_id': 'P2'})
+        res = self.post('stores/', {'space': self.space.id, 'display_name': 'hero', 'google_place_id': 'P2'})
         self.assertEqual((res.status_code, res.data['id'], res.data['google_place_id']), (200, hero['id'], 'P2'))
-        res = self.post('stores/', {'display_name': 'Hero', 'google_place_id': 'P3'})
+        res = self.post('stores/', {'space': self.space.id, 'display_name': 'Hero', 'google_place_id': 'P3'})
         self.assertEqual((res.status_code, res.data['detail']), (400, '"Hero" is already another place: change the name.'))
 
         # A rename keeps the link, which PATCH does not change
         res = self.patch(f'stores/{store_id}/', {'display_name': 'Superindo Raya', 'google_place_id': 'P9'})
         self.assertEqual((res.status_code, res.data['display_name'], res.data['google_place_id']), (200, 'Superindo Raya', 'P1'))
 
-    def test_a_place_is_linked_once_per_user(self):
-        mine = self.post('stores/', {'display_name': 'Hero', 'google_place_id': 'P1'}).data
-        theirs = self.post('stores/', {'display_name': 'Hero', 'google_place_id': 'P1'}, client=token_client('other@example.com'))
+    def test_a_place_is_linked_once_per_space(self):
+        mine = self.post('stores/', {'space': self.space.id, 'display_name': 'Hero', 'google_place_id': 'P1'}).data
+        other = token_client('other@example.com')
+        other_space = Space.objects.create(user=other.user, name='Other')
+        theirs = self.post(
+            'stores/', {'space': other_space.id, 'display_name': 'Hero', 'google_place_id': 'P1'}, client=other
+        )
         self.assertEqual(theirs.status_code, 201)
         self.assertNotEqual(theirs.data['id'], mine['id'])
 
-        # The database refuses a second store of the user on the same place; unlinked stores are not limited
-        user = self.client.user
-        Store.objects.bulk_create([Store(user=user, name='lotte', display_name='Lotte'), Store(user=user, name='alfa', display_name='Alfa')])
+        # The database refuses a second store of the space on the same place; unlinked stores are not limited
+        Store.objects.bulk_create([
+            Store(space=self.space, name='lotte', display_name='Lotte'),
+            Store(space=self.space, name='alfa', display_name='Alfa'),
+        ])
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Store.objects.create(user=user, display_name='Hero Kemang', google_place_id='P1')
+            Store.objects.create(space=self.space, display_name='Hero Kemang', google_place_id='P1')
 
 
 def google_response(status_code=200, body=None, text=None) -> requests.Response:
@@ -448,10 +457,10 @@ class TripTests(GroceryTestCase):
         self.assertEqual(
             {k: v for k, v in trip.items() if k not in ('id', 'store', 'created_at', 'updated_at')},
             {
-                'status': 'planned', 'date': '2026-12-01', 'note': 'weekly', 'tax': '0.00', 'discount': '0.00',
-                'started_at': None, 'finished_at': None, 'row_count': 0, 'checked_count': 0, 'subtotal': '0.00',
-                'grand_total': '0.00', 'is_owner': True, 'owner_email': 'owner@example.com', 'shared_with': [],
-                'estimated_total': '0.00', 'estimated_rows': 0, 'rows': [], 'photos': [],
+                'space': self.space.id, 'status': 'planned', 'date': '2026-12-01', 'note': 'weekly', 'tax': '0.00',
+                'discount': '0.00', 'started_at': None, 'finished_at': None, 'row_count': 0, 'checked_count': 0,
+                'subtotal': '0.00', 'grand_total': '0.00', 'estimated_total': '0.00', 'estimated_rows': 0, 'rows': [],
+                'photos': [],
             },
         )
         trip_id = trip['id']
@@ -878,9 +887,10 @@ class OwnershipTests(GroceryTestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIn('trip', res.data)
 
-    def test_names_are_per_user(self):
-        # The same names make the other user's own item and store
-        other_trip = self.make_trip(store_name='hero', client=self.other)
+    def test_names_are_per_space(self):
+        # The same names make the other space's own item and store
+        other_space = Space.objects.create(user=self.other.user, name='Other')
+        other_trip = self.make_trip(store_name='hero', client=self.other, space_id=other_space.id)
         other_row = self.add_row(other_trip['id'], 'telur', client=self.other).data
         self.assertNotEqual(other_trip['store']['id'], self.store_id)
         self.assertNotEqual(other_row['item']['id'], self.item_id)
@@ -904,7 +914,7 @@ class ReceiptOcrTests(GroceryTestCase):
         self.post(f'trips/{self.trip_id}/start/')
         self.milk_row = self.row(self.trip_id, 'Ultra Milk', quantity='1', unit='L')
         # Existing master item not yet in this trip
-        self.bread_item = Item.objects.create(user=self.client.user, display_name='Sari Roti')
+        self.bread_item = Item.objects.create(space=self.space, display_name='Sari Roti')
 
     @staticmethod
     def _vertex_response(payload: dict, ok: bool = True, status_code: int = 200, usage: dict | None = None):
@@ -1067,6 +1077,7 @@ class PriceRecordTests(GroceryTestCase):
     def test_create_edit_delete_and_validation(self):
         # Creates master item and store (with optional Google Maps place link)
         res = self.post('price-records/', {
+            'space': self.space.id,
             'item_name': '  Telur   Ayam ',
             'date': '2026-12-10',
             'store_name': 'Superindo',
@@ -1086,7 +1097,7 @@ class PriceRecordTests(GroceryTestCase):
 
         # Negative price refused
         bad = self.post('price-records/', {
-            'item_name': 'Telur Ayam', 'date': '2026-12-10', 'unit': 'kg', 'unit_price': '-1',
+            'space': self.space.id, 'item_name': 'Telur Ayam', 'date': '2026-12-10', 'unit': 'kg', 'unit_price': '-1',
         })
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(bad.data['detail'], 'Price cannot be negative.')
@@ -1118,6 +1129,7 @@ class PriceRecordTests(GroceryTestCase):
         trip_id = self.done_trip('2026-12-01', [('Telur', '1', 'kg', '30000')], 'Hero')
         # Newer standalone price record on Dec 5
         rec = self.post('price-records/', {
+            'space': self.space.id,
             'item_name': 'telur',
             'date': '2026-12-05',
             'store_name': 'Pasar',
@@ -1161,55 +1173,93 @@ class PriceRecordTests(GroceryTestCase):
 
     def test_ownership_isolation(self):
         rec_id = self.post('price-records/', {
-            'item_name': 'Milk', 'date': '2026-12-10', 'unit': 'L', 'unit_price': '20000',
+            'space': self.space.id, 'item_name': 'Milk', 'date': '2026-12-10', 'unit': 'L', 'unit_price': '20000',
         }).data['id']
         other = token_client('other@example.com')
         self.assertEqual(self.patch(f'price-records/{rec_id}/', {'unit_price': '1'}, client=other).status_code, 404)
         self.assertEqual(self.delete(f'price-records/{rec_id}/', client=other).status_code, 404)
 
 
-class TripSharingTests(GroceryTestCase):
-    def test_trip_sharing_permissions_totals_and_errors(self):
-        trip = self.make_trip('2026-12-15', store_name='Superindo')
-        trip_id = trip['id']
-        self.row(trip_id, 'Milk', '2', 'L', unit_price='15000', checked=True)
+class SpaceSharingTests(GroceryTestCase):
+    def test_space_crud_and_isolation(self):
+        second = self.post('spaces/', {'name': 'Office'})
+        self.assertEqual(second.status_code, 201)
+        second_id = second.data['id']
+
+        self.make_trip('2026-12-01', store_name='Superindo')
+        office_trip = self.make_trip('2026-12-02', store_name='Alfamart', space_id=second_id)
+        self.row(office_trip['id'], 'Coffee', '1', 'pcs', unit_price='25000', checked=True)
+
+        # Filtering by space isolates trips, items, and stores
+        self.assertEqual(len(self.get(f'trips/?space={self.space.id}').data), 1)
+        self.assertEqual([t['id'] for t in self.get(f'trips/?space={second_id}').data], [office_trip['id']])
+        self.assertEqual([i['display_name'] for i in self.get(f'items/?space={second_id}').data], ['Coffee'])
+        self.assertEqual([s['display_name'] for s in self.get(f'stores/?space={second_id}').data], ['Alfamart'])
+
+        # Rename and delete space
+        renamed = self.patch(f'spaces/{second_id}/', {'name': 'Work Pantry'})
+        self.assertEqual((renamed.status_code, renamed.data['name']), (200, 'Work Pantry'))
+        self.assertEqual(self.delete(f'spaces/{second_id}/').status_code, 204)
+        self.assertEqual(len(self.get('spaces/').data), 1)
+
+    def test_space_sharing_full_collaborative_access_and_owner_guards(self):
+        done_id = self.done_trip('2026-12-10', [('Milk', '2', 'L', '15000')], store_name='Superindo')
+        planned = self.make_trip('2026-12-15', store_name='Superindo')
+        trip_id = planned['id']
+        self.row(trip_id, 'Milk', '1', 'L', unit_price='16000', checked=True)
+        milk_id = Item.objects.get(space=self.space, name='milk').id
+        item_photo = self.upload(f'items/{milk_id}/photos/', image_file()).data
         other = token_client('partner@example.com')
         third = token_client('third@example.com')
 
         # Unknown user -> 400 "User does not exist"
-        res = self.post(f'trips/{trip_id}/share/', {'email': 'unknown@example.com'})
+        res = self.post(f'spaces/{self.space.id}/share/', {'email': 'unknown@example.com'})
         self.assertEqual((res.status_code, res.data['detail']), (400, 'User does not exist'))
 
-        # Share with two users -> totals must not be multiplied by M2M join
-        self.assertEqual(self.post(f'trips/{trip_id}/share/', {'email': 'partner@example.com'}).status_code, 200)
-        self.assertEqual(self.post(f'trips/{trip_id}/share/', {'email': 'third@example.com'}).status_code, 200)
+        # Share with two users -> trip totals must not be multiplied
+        self.assertEqual(self.post(f'spaces/{self.space.id}/share/', {'email': 'partner@example.com'}).status_code, 200)
+        self.assertEqual(self.post(f'spaces/{self.space.id}/share/', {'email': 'third@example.com'}).status_code, 200)
         owner_trip = self.get(f'trips/{trip_id}/').data
-        self.assertEqual((owner_trip['row_count'], owner_trip['subtotal'], owner_trip['grand_total']), (1, '30000.00', '30000.00'))
+        self.assertEqual((owner_trip['row_count'], owner_trip['subtotal'], owner_trip['grand_total']), (1, '16000.00', '16000.00'))
 
-        # Shared user sees trip (is_owner=False), can add rows, edit trip, and start/finish
-        listed = self.get('trips/', client=other).data
-        self.assertEqual(len(listed), 1)
-        self.assertEqual((listed[0]['id'], listed[0]['is_owner'], listed[0]['owner_email']), (trip_id, False, 'owner@example.com'))
-        added = self.post('trip-items/', {'trip': trip_id, 'item_name': 'Eggs', 'quantity': '1', 'unit': 'kg'}, client=other)
-        self.assertEqual(added.status_code, 201)
+        # Shared user sees space (is_owner=False), trips, items, stores, and full price history
+        spaces = self.get('spaces/', client=other).data
+        self.assertEqual(len(spaces), 1)
+        self.assertEqual((spaces[0]['id'], spaces[0]['is_owner'], spaces[0]['owner_email']), (self.space.id, False, 'owner@example.com'))
+        self.assertEqual(len(self.get(f'trips/?space={self.space.id}', client=other).data), 2)
+        self.assertEqual(len(self.get(f'items/?space={self.space.id}', client=other).data), 1)
+        self.assertEqual(len(self.get(f'stores/?space={self.space.id}', client=other).data), 1)
+        milk_detail = self.get(f'items/{milk_id}/', client=other).data
+        self.assertEqual(len(milk_detail['history']), 1)
+        self.assertEqual(milk_detail['history'][0]['trip'], done_id)
+
+        # Shared user can create/edit/start/copy/delete trips, rows, price records, and item photos
+        added_row = self.post('trip-items/', {'trip': trip_id, 'item_name': 'Eggs', 'quantity': '1', 'unit': 'kg'}, client=other)
+        self.assertEqual(added_row.status_code, 201)
         self.assertEqual(self.post(f'trips/{trip_id}/start/', client=other).status_code, 200)
-
-        # Shared user can view item detail for rows on the shared trip
-        item_id = added.data['item']['id']
-        self.assertEqual(self.get(f'items/{item_id}/', client=other).status_code, 200)
-
-        # Shared user cannot delete trip or manage sharing
-        self.assertEqual(self.delete(f'trips/{trip_id}/', client=other).status_code, 403)
-        self.assertEqual(self.post(f'trips/{trip_id}/share/', {'email': 'owner@example.com'}, client=other).status_code, 403)
-        self.assertEqual(self.post(f'trips/{trip_id}/unshare/', {'email': 'partner@example.com'}, client=other).status_code, 403)
-
-        # Shared user copying a shared trip gets their own owned copy
         copied = self.post(f'trips/{trip_id}/copy/', {'date': '2026-12-20'}, client=other)
-        self.assertEqual(copied.status_code, 201)
-        self.assertEqual((copied.data['is_owner'], copied.data['row_count']), (True, 2))
+        self.assertEqual((copied.status_code, copied.data['space'], copied.data['row_count']), (201, self.space.id, 2))
+        self.assertEqual(self.delete(f"trips/{copied.data['id']}/", client=other).status_code, 204)
 
-        # Unshare removes access
-        res = self.post(f'trips/{trip_id}/unshare/', {'email': 'partner@example.com'})
+        rec = self.post(
+            'price-records/',
+            {'space': self.space.id, 'item_name': 'Milk', 'date': '2026-12-12', 'unit': 'L', 'unit_price': '15500'},
+            client=other,
+        )
+        self.assertEqual(rec.status_code, 201)
+        self.assertEqual(self.delete(f"price-records/{rec.data['id']}/", client=other).status_code, 204)
+        self.assertEqual(self.delete(f"item-photos/{item_photo['id']}/", client=other).status_code, 204)
+
+        # Shared user cannot rename, delete, or manage sharing on the space itself
+        self.assertEqual(self.patch(f'spaces/{self.space.id}/', {'name': 'Hacked'}, client=other).status_code, 403)
+        self.assertEqual(self.delete(f'spaces/{self.space.id}/', client=other).status_code, 403)
+        self.assertEqual(self.post(f'spaces/{self.space.id}/share/', {'email': 'owner@example.com'}, client=other).status_code, 403)
+        self.assertEqual(self.post(f'spaces/{self.space.id}/unshare/', {'email': 'partner@example.com'}, client=other).status_code, 403)
+
+        # Unshare removes access to space, trips, and items
+        res = self.post(f'spaces/{self.space.id}/unshare/', {'email': 'partner@example.com'})
         self.assertEqual(res.status_code, 200)
         self.assertEqual([u['email'] for u in res.data['shared_with']], ['third@example.com'])
+        self.assertEqual(self.get(f'spaces/{self.space.id}/', client=other).status_code, 404)
         self.assertEqual(self.get(f'trips/{trip_id}/', client=other).status_code, 404)
+        self.assertEqual(self.get(f'items/{milk_id}/', client=other).status_code, 404)

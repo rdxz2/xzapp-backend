@@ -10,6 +10,7 @@ from .models import (
     ItemPhoto,
     PriceRecord,
     PriceRecordPhoto,
+    Space,
     Store,
     Trip,
     TripItem,
@@ -22,6 +23,19 @@ from .models import (
 from .services import find_or_create, find_or_create_store, item_history, last_purchase
 
 # Business-rule errors are raised from validate() (not per field), so their `detail` has no field prefix
+
+
+class SpaceSerializer(SharingSerializerMixin, serializers.ModelSerializer):
+    class Meta:
+        model = Space
+        fields = ['id', 'name', 'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at']
+
+    def validate_name(self, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError('Grocery name is required.')
+        return name
 
 
 class UnitSerializer(serializers.ModelSerializer):
@@ -105,11 +119,12 @@ def serialize_price_entry(entry, include_photos=False):
 
 class PriceRecordSerializer(serializers.ModelSerializer):
     """
-    A standalone price record (not part of a trip). Created with `item_name` (finds or creates the master item),
-    `date`, optional `store_name` + `google_place_id`, `unit`, `unit_price`, and optional `note`. `item_name` cannot
-    change on PATCH.
+    A standalone price record (not part of a trip). Created with `space`, `item_name` (finds or creates the master item
+    in that space), `date`, optional `store_name` + `google_place_id`, `unit`, `unit_price`, and optional `note`.
+    `space` and `item_name` cannot change on PATCH.
     """
 
+    space = serializers.PrimaryKeyRelatedField(queryset=Space.objects.none(), write_only=True, required=False)
     item_name = serializers.CharField(write_only=True, max_length=200)
     item = RefSerializer(read_only=True)
     store = StoreRefSerializer(read_only=True)
@@ -120,46 +135,58 @@ class PriceRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = PriceRecord
         fields = [
-            'id', 'item', 'item_name', 'date', 'store', 'store_name', 'google_place_id', 'unit', 'unit_price', 'note',
-            'photos', 'created_at', 'updated_at',
+            'id', 'space', 'item', 'item_name', 'date', 'store', 'store_name', 'google_place_id', 'unit', 'unit_price',
+            'note', 'photos', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if 'request' in self.context:
+            fields['space'].queryset = Space.accessible_to(self.context['request'].user)
+        return fields
 
     def validate(self, data):
         record = self.instance
         if record and 'item_name' in data:
             raise serializers.ValidationError('The item of a price record cannot change: delete and add a new one.')
+        if record and 'space' in data and data['space'] != record.item.space:
+            raise serializers.ValidationError('Cannot move a price record to another grocery.')
         unit_price = data.get('unit_price', record.unit_price if record else None)
         if unit_price is not None and unit_price < 0:
             raise serializers.ValidationError('Price cannot be negative.')
         if record is None:
-            item, _ = find_or_create(Item, self.context['request'].user, data.pop('item_name'))
+            space = data.get('space')
+            if space is None:
+                raise serializers.ValidationError('Space is required.')
+            item, _ = find_or_create(Item, space, data.pop('item_name'))
             data['item'] = item
         return data
 
     def save(self, **kwargs):
+        space = self.validated_data.pop('space', None) or self.instance.item.space
         store_name = self.validated_data.pop('store_name', None)
         google_place_id = self.validated_data.pop('google_place_id', '')
         if store_name or google_place_id:
-            kwargs['store'] = find_or_create_store(self.context['request'].user, store_name or '', google_place_id)[0]
+            kwargs['store'] = find_or_create_store(space, store_name or '', google_place_id)[0]
         elif store_name == '':
             kwargs['store'] = None
         return super().save(**kwargs)
 
 
 class NamedSerializer(serializers.ModelSerializer):
-    """Item and Store: shown and renamed through `display_name`; `name` follows it (see NamedByUser)."""
+    """Item and Store: shown and renamed through `display_name`; `name` follows it (see NamedInSpace)."""
 
     class Meta:
-        fields = ['id', 'name', 'display_name', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'name', 'created_at', 'updated_at']
+        fields = ['id', 'space', 'name', 'display_name', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'space', 'name', 'created_at', 'updated_at']
 
     def validate(self, data):
         # A rename may not take another row's name (a store create finds that row instead, in the view)
         if not self.instance or 'display_name' not in data:
             return data
         same_name = type(self.instance).objects.filter(
-            user_id=self.instance.user_id, name=collapse_spaces(data['display_name']).lower()
+            space_id=self.instance.space_id, name=collapse_spaces(data['display_name']).lower()
         )
         conflict = same_name.exclude(pk=self.instance.pk).first()
         if conflict:
@@ -170,11 +197,22 @@ class NamedSerializer(serializers.ModelSerializer):
 class StoreSerializer(NamedSerializer):
     """`google_place_id` is written on create only (store linking, in the view); a rename keeps the link."""
 
+    space = serializers.PrimaryKeyRelatedField(queryset=Space.objects.none())
+
     class Meta(NamedSerializer.Meta):
         model = Store
-        fields = ['id', 'name', 'display_name', 'google_place_id', 'created_at', 'updated_at']
+        fields = ['id', 'space', 'name', 'display_name', 'google_place_id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'name', 'created_at', 'updated_at']
+        validators = []
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if 'request' in self.context:
+            fields['space'].queryset = Space.accessible_to(self.context['request'].user)
+        return fields
 
     def update(self, instance, validated_data):
+        validated_data.pop('space', None)
         validated_data.pop('google_place_id', None)
         return super().update(instance, validated_data)
 
@@ -188,7 +226,7 @@ class ItemSerializer(NamedSerializer):
 
     class Meta(NamedSerializer.Meta):
         model = Item
-        fields = ['id', 'name', 'display_name', 'last', 'photo', 'purchase_count', 'created_at', 'updated_at']
+        fields = ['id', 'space', 'name', 'display_name', 'last', 'photo', 'purchase_count', 'created_at', 'updated_at']
 
     def get_last(self, item):
         last = last_purchase(item)
@@ -266,7 +304,7 @@ class RowSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Enter a price to check this item.')
 
         if row is None:
-            item, _ = find_or_create(Item, trip.user, data.pop('item_name'))
+            item, _ = find_or_create(Item, trip.space, data.pop('item_name'))
             if trip.rows.filter(item=item).exists():
                 raise serializers.ValidationError(f'{item.display_name} is already in this trip.')
             data['item'] = item
@@ -283,13 +321,14 @@ class RowSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class TripSerializer(SharingSerializerMixin, serializers.ModelSerializer):
+class TripSerializer(serializers.ModelSerializer):
     """
-    A trip (list item). Written with `date`, `note`, `tax`, `discount`, and `store_name` + `google_place_id?` (store
-    linking: find_or_create_store; an empty `store_name` without a place = no store). Reads a trip of trips_of()
+    A trip (list item). Written with `space`, `date`, `note`, `tax`, `discount`, and `store_name` + `google_place_id?`
+    (store linking: find_or_create_store; an empty `store_name` without a place = no store). Reads a trip of trips_of()
     (row_count, subtotal and grand_total annotated).
     """
 
+    space = serializers.PrimaryKeyRelatedField(queryset=Space.objects.none())
     store = StoreRefSerializer(read_only=True)
     store_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=200)
     google_place_id = serializers.CharField(write_only=True, required=False, allow_blank=True)
@@ -301,16 +340,21 @@ class TripSerializer(SharingSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = Trip
         fields = [
-            'id', 'status', 'date', 'store', 'store_name', 'google_place_id', 'note', 'tax', 'discount', 'started_at',
-            'finished_at', 'row_count', 'checked_count', 'subtotal', 'grand_total',
-            'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at',
+            'id', 'space', 'status', 'date', 'store', 'store_name', 'google_place_id', 'note', 'tax', 'discount',
+            'started_at', 'finished_at', 'row_count', 'checked_count', 'subtotal', 'grand_total',
+            'created_at', 'updated_at',
         ]
-        read_only_fields = [
-            'id', 'status', 'started_at', 'finished_at',
-            'is_owner', 'owner_email', 'shared_with', 'created_at', 'updated_at',
-        ]
+        read_only_fields = ['id', 'status', 'started_at', 'finished_at', 'created_at', 'updated_at']
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if 'request' in self.context:
+            fields['space'].queryset = Space.accessible_to(self.context['request'].user)
+        return fields
 
     def validate(self, data):
+        if self.instance and 'space' in data and data['space'] != self.instance.space:
+            raise serializers.ValidationError('Cannot move a trip to another grocery.')
         if data.get('tax', 0) < 0:
             raise serializers.ValidationError('Tax cannot be negative.')
         if data.get('discount', 0) < 0:
@@ -320,9 +364,9 @@ class TripSerializer(SharingSerializerMixin, serializers.ModelSerializer):
     def save(self, **kwargs):
         store_name = self.validated_data.pop('store_name', None)
         google_place_id = self.validated_data.pop('google_place_id', '')
-        owner = self.instance.user if self.instance else self.context['request'].user
+        space = self.instance.space if self.instance else self.validated_data['space']
         if store_name or google_place_id:
-            kwargs['store'] = find_or_create_store(owner, store_name or '', google_place_id)[0]
+            kwargs['store'] = find_or_create_store(space, store_name or '', google_place_id)[0]
         elif store_name == '':
             kwargs['store'] = None
         return super().save(**kwargs)
